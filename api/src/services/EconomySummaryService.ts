@@ -17,6 +17,8 @@ export const RECEIVED_MAX_WINDOW_MS = 8 * 24 * 60 * 60 * 1000;
 /** Maior janela aceita em /internal/economy/players (8 dias). */
 export const PLAYERS_MAX_WINDOW_MS = 8 * 24 * 60 * 60 * 1000;
 
+export const PLAYERS_PAGE_MAX = 1000;
+
 /** Tolerância de relógio para `to` no futuro. */
 export const FUTURE_TOLERANCE_MS = 60_000;
 
@@ -186,6 +188,12 @@ export interface EconomyPlayers {
   ledger: { available: true };
   players: EconomyPlayer[];
   flows: EconomyPlayerFlow[];
+  nextCursor: string | null;
+}
+
+export interface EconomyPlayersPage {
+  limit: number;
+  after: string | null;
 }
 
 const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
@@ -469,15 +477,19 @@ export class EconomySummaryService {
    * janela (balanceAtWindowEnd) diferente de zero ou com pelo menos uma linha do extrato em [from, to), e os fluxos de cada um por motivo na janela. A soma dos fluxos de todos os
    * jogadores bate com a soma de ledger.flows do resumo na mesma janela (mesma chave de motivo).
    */
-  async getPlayers(from: number, to: number, now: number = Date.now()): Promise<EconomyPlayers> {
+  async getPlayers(
+    from: number,
+    to: number,
+    now: number,
+    page: EconomyPlayersPage
+  ): Promise<EconomyPlayers> {
     const fromTs = tsFromMs(from);
     const toTs = tsFromMs(to);
+    const after = page.after === null ? Prisma.empty : Prisma.sql`AND u.id > ${page.after}`;
 
     // balanceAtWindowEnd: saldo atual − Σ amount do jogador com createdAt >= to, sem HOSTING_FEE_WAIFU
     // (mesma regra e mesma ressalva de balances.totalAtWindowEnd).
-    const playersQuery = this.prisma.$queryRaw<
-      Array<{ id: string; name: string; platform: string; balance: bigint; balance_at_end: bigint; last_active_at: bigint | null }>
-    >`
+    const pageSql = (limit: number) => Prisma.sql`
       SELECT
         u.id,
         u.name,
@@ -486,21 +498,26 @@ export class EconomySummaryService {
         (u.kakera - COALESCE(a.after_to, 0))::bigint AS balance_at_end,
         (EXTRACT(EPOCH FROM u.last_active_at) * 1000)::bigint AS last_active_at
       FROM users u
-      LEFT JOIN (
-        SELECT "userId", SUM(amount)::bigint AS after_to
-        FROM kakera_transactions
-        WHERE "createdAt" >= ${toTs} AND reason <> 'HOSTING_FEE_WAIFU'
-        GROUP BY "userId"
-      ) a ON a."userId" = u.id
-      WHERE u.kakera <> 0
+      LEFT JOIN LATERAL (
+        SELECT SUM(t.amount)::bigint AS after_to
+        FROM kakera_transactions t
+        WHERE t."userId" = u.id AND t."createdAt" >= ${toTs} AND t.reason <> 'HOSTING_FEE_WAIFU'
+      ) a ON true
+      WHERE (
+         u.kakera <> 0
          -- Tinha saldo no fim da janela e gastou tudo depois: entra no dia mesmo sem movimento nele.
          OR u.kakera - COALESCE(a.after_to, 0) <> 0
          OR EXISTS (
            SELECT 1 FROM kakera_transactions t
            WHERE t."userId" = u.id AND t."createdAt" >= ${fromTs} AND t."createdAt" < ${toTs}
          )
+      ) ${after}
       ORDER BY u.id
+      LIMIT ${limit}
     `;
+    const playersQuery = this.prisma.$queryRaw<
+      Array<{ id: string; name: string; platform: string; balance: bigint; balance_at_end: bigint; last_active_at: bigint | null }>
+    >(pageSql(page.limit + 1));
     const flowsQuery = this.prisma.$queryRaw<
       Array<{ id: string; reason: string; amount_in: bigint; amount_out: bigint; tx_count: bigint }>
     >`
@@ -512,12 +529,16 @@ export class EconomySummaryService {
         COUNT(*)::bigint AS tx_count
       FROM kakera_transactions
       WHERE "createdAt" >= ${fromTs} AND "createdAt" < ${toTs}
+        AND "userId" IN (SELECT p.id FROM (${pageSql(page.limit)}) p)
       GROUP BY 1, 2
       ORDER BY 1, 2
     `;
 
-    // Um único retrato (REPEATABLE READ): todo jogador com fluxo na janela está em players.
+    // Um único retrato (REPEATABLE READ): as duas consultas veem a mesma página, e todo jogador com fluxo na
+    // janela está em players.
     const [playerRows, flowRows] = await this.readOnlySnapshot('players', [playersQuery, flowsQuery]);
+    const rows = playerRows.slice(0, page.limit);
+    const last = rows[rows.length - 1];
 
     return {
       currency: 'zinthos',
@@ -525,7 +546,7 @@ export class EconomySummaryService {
       generatedAt: now,
       window: { from, to },
       ledger: { available: true },
-      players: playerRows.map((r) => ({
+      players: rows.map((r) => ({
         id: r.id,
         name: r.name,
         platform: r.platform,
@@ -540,6 +561,7 @@ export class EconomySummaryService {
         amountOut: num(r.amount_out),
         count: num(r.tx_count),
       })),
+      nextCursor: playerRows.length > page.limit && last ? last.id : null,
     };
   }
 }
