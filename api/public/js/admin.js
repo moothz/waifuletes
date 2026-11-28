@@ -129,6 +129,8 @@ function setupAdminEvents() {
       } else if (targetId === 'tab-inactivity') {
         loadAdminInactivity();
         loadAdminCurrentInactivePlayers();
+      } else if (targetId === 'tab-chat-reports') {
+        loadChatReports();
       }
     });
   });
@@ -154,6 +156,37 @@ function setupAdminEvents() {
       loadSuggestions();
     });
   });
+
+  // Fila de denúncias de mensagem do chat
+  const chatReportListEl = document.getElementById('chat-report-list');
+  if (chatReportListEl) {
+    chatReportListEl.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-report][data-action]');
+      if (btn) {
+        resolveChatReport(btn.dataset.report, btn.dataset.action, btn.dataset.duration, btn);
+        return;
+      }
+      const unblock = event.target.closest('[data-unblock]');
+      if (unblock) unblockChatPlayer(unblock.dataset.unblock, unblock);
+    });
+  }
+
+  const chatReportBtnRefresh = document.getElementById('chat-report-btn-refresh');
+  if (chatReportBtnRefresh) {
+    chatReportBtnRefresh.addEventListener('click', () => loadChatReports());
+  }
+
+  let chatReportSearchTimer = null;
+  const chatReportSearchInput = document.getElementById('chat-report-search-input');
+  if (chatReportSearchInput) {
+    chatReportSearchInput.addEventListener('input', () => {
+      clearTimeout(chatReportSearchTimer);
+      chatReportSearchTimer = setTimeout(() => {
+        chatReportState.search = chatReportSearchInput.value.trim();
+        renderChatReports();
+      }, 200);
+    });
+  }
 
   // Filtros do catálogo admin
   let searchTimer = null;
@@ -2801,4 +2834,148 @@ function closeModal(id) {
 // precisam chegar a handlers, use data-* + addEventListener em vez de JS inline.
 function escapeHtml(str) {
   return Api.escapeHtml(str);
+}
+
+// ---------------------------------------------------------------------------
+// Fila de denúncias de mensagem do chat (/admin)
+// ---------------------------------------------------------------------------
+const chatReportState = { reports: [], durations: ['24h', '7d', '30d', 'forever'], search: '' };
+
+const CHAT_REPORT_REASON_LABELS = {
+  SPAM: 'Spam',
+  HARASSMENT: 'Assédio',
+  SCAM: 'Golpe',
+  INAPPROPRIATE: 'Conteúdo inadequado',
+  OTHER: 'Outro',
+};
+
+const CHAT_DURATION_LABELS = { '24h': '24h', '7d': '7d', '30d': '30d', forever: 'pra sempre' };
+
+async function loadChatReports() {
+  const listEl = document.getElementById('chat-report-list');
+  const badgeEl = document.getElementById('chat-report-badge');
+  const summaryEl = document.getElementById('chat-report-summary');
+  if (!listEl || listEl.dataset.loading === '1') return;
+
+  listEl.dataset.loading = '1';
+  try {
+    const res = await Api.get('/api/admin/chat/reports?limit=100', {
+      'Authorization': `Bearer ${adminToken}`,
+      'Cache-Control': 'no-cache',
+    });
+    if (!res?.success) {
+      listEl.innerHTML = `<div style="text-align:center;padding:24px;">${escapeHtml(res?.error?.message || 'Não foi possível carregar as denúncias.')}</div>`;
+      return;
+    }
+
+    chatReportState.reports = res.data?.reports || [];
+    chatReportState.durations = res.data?.durations?.length ? res.data.durations : chatReportState.durations;
+
+    const openReports = chatReportState.reports.reduce((total, r) => total + (r.reportCount || 1), 0);
+    if (badgeEl) badgeEl.textContent = String(openReports);
+    if (summaryEl) {
+      summaryEl.textContent = `${openReports} denúncia(s) em ${chatReportState.reports.length} mensagem(ns)`;
+    }
+    renderChatReports();
+  } finally {
+    listEl.dataset.loading = '0';
+  }
+}
+
+function renderChatReports() {
+  const listEl = document.getElementById('chat-report-list');
+  if (!listEl) return;
+
+  const term = chatReportState.search.trim().toLowerCase();
+  const reports = term
+    ? chatReportState.reports.filter((r) => `${r.author?.name || ''} ${r.body || ''}`.toLowerCase().includes(term))
+    : chatReportState.reports;
+
+  if (!reports.length) {
+    listEl.innerHTML = '<div style="text-align:center;padding:24px;">Nenhuma denúncia aberta.</div>';
+    return;
+  }
+
+  listEl.innerHTML = reports.map((report) => {
+    const reportId = report.reportIds?.[0] || '';
+    const reasons = (report.reasons || []).map((r) => CHAT_REPORT_REASON_LABELS[r] || r).join(', ');
+    const sentAt = report.sentAt ? new Date(report.sentAt).toLocaleString('pt-BR') : '-';
+    const where = report.inPublicRoom ? 'sala pública' : 'chat privado';
+    const reporters = (report.reporters || []).join(', ');
+    const blocked = report.blocked
+      ? `<span class="chat-report-blocked">🚫 bloqueado${report.blockedUntil === 'forever' ? ' pra sempre' : ` até ${new Date(report.blockedUntil).toLocaleString('pt-BR')}`}</span>`
+      : '';
+
+    const blockButtons = chatReportState.durations
+      .map((duration) => `<button class="btn-retro btn-sm" data-report="${escapeHtml(reportId)}" data-action="block" data-duration="${escapeHtml(duration)}">🚫 Bloquear ${escapeHtml(CHAT_DURATION_LABELS[duration] || duration)}</button>`)
+      .join('');
+
+    const unblockButton = report.blocked
+      ? `<button class="btn-retro btn-sm" data-unblock="${escapeHtml(report.author?.publicId || '')}">🔓 Desbloquear</button>`
+      : '';
+
+    return `
+      <article class="chat-report-card">
+        <div class="chat-report-head">
+          <strong>${escapeHtml(report.author?.name || 'sem nome')}</strong>
+          <span>· ${report.reportCount || 1} denúncia(s)</span>
+          <span>· ${escapeHtml(where)}</span>
+          ${blocked}
+        </div>
+        <div class="chat-report-body">${escapeHtml(report.body || '[sem texto]')}</div>
+        <div class="chat-report-meta">
+          motivo: ${escapeHtml(reasons || '-')} · enviado em ${escapeHtml(sentAt)} · denunciado por: ${escapeHtml(reporters || '-')}
+        </div>
+        <div class="chat-report-actions">
+          <button class="btn-retro btn-sm" data-report="${escapeHtml(reportId)}" data-action="delete">🗑️ Apagar mensagem</button>
+          ${blockButtons}
+          <button class="btn-retro btn-sm" data-report="${escapeHtml(reportId)}" data-action="dismiss">✔️ Descartar</button>
+          ${unblockButton}
+        </div>
+      </article>`;
+  }).join('');
+}
+
+async function resolveChatReport(reportId, action, duration, btn) {
+  const questions = {
+    delete: 'Apagar esta mensagem do chat?',
+    block: `Bloquear o autor de usar o chat por ${CHAT_DURATION_LABELS[duration] || duration}?`,
+    dismiss: 'Descartar esta denúncia?',
+  };
+  if (!window.confirm(questions[action] || 'Confirmar a ação?')) return;
+
+  if (btn) btn.disabled = true;
+  try {
+    const body = { action };
+    if (duration) body.duration = duration;
+    const res = await Api.post(
+      `/api/admin/chat/reports/${encodeURIComponent(reportId)}/resolve`,
+      body,
+      { 'Authorization': `Bearer ${adminToken}` }
+    );
+    if (!res?.success) {
+      window.alert(res?.error?.message || 'Não foi possível aplicar a ação.');
+      if (btn) btn.disabled = false;
+      return;
+    }
+    await loadChatReports();
+  } catch (err) {
+    window.alert('Erro ao aplicar a ação.');
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function unblockChatPlayer(publicId, btn) {
+  if (!window.confirm('Tirar o bloqueio de chat deste jogador?')) return;
+
+  if (btn) btn.disabled = true;
+  const res = await Api.post(`/api/admin/chat/users/${encodeURIComponent(publicId)}/unblock`, {}, {
+    'Authorization': `Bearer ${adminToken}`,
+  });
+  if (!res?.success) {
+    window.alert(res?.error?.message || 'Não foi possível desbloquear.');
+    if (btn) btn.disabled = false;
+    return;
+  }
+  await loadChatReports();
 }

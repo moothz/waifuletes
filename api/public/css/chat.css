@@ -111,6 +111,20 @@
 }
 .chat-del-btn { background: none; border: none; cursor: pointer; color: var(--text-muted); font-size: 11px; padding: 0; }
 .chat-del-btn:hover { color: #ef4444; }
+.chat-report-btn { background: none; border: none; cursor: pointer; color: var(--text-muted); font-size: 11px; padding: 0; margin-left: 6px; }
+.chat-report-btn:hover { color: #f59e0b; }
+.chat-report-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chat-report-option {
+  font-size: 11px;
+  padding: 3px 8px;
+  background: var(--bg-card);
+  border: var(--border-retro);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.chat-report-option:hover { background: var(--bg-card-subtle); }
+.chat-report-option:disabled { opacity: .5; cursor: default; }
+.chat-report-cancel { opacity: .7; }
 
 /* @personagem: verde = seu harém, azul = harém do destinatário, roxo = de ninguém */
 .chat-mention { font-weight: 800; text-decoration: none; }

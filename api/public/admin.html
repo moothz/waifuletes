@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel de Administração • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261128-mobile-buffs">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261128-denuncias">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
@@ -66,6 +66,9 @@
         </button>
         <button class="retro-tab" data-tab="tab-inactivity">
           <i class="fas fa-user-clock"></i> Inatividade
+        </button>
+        <button class="retro-tab" data-tab="tab-chat-reports">
+          <i class="fas fa-flag"></i> Denúncias do Chat <span id="chat-report-badge" class="badge-rarity" style="position: static; font-size: 11px; margin-left: 6px;">0</span>
         </button>
       </div>
 
@@ -225,6 +228,26 @@
             <span class="page-indicator" id="admin-users-page-indicator">1 / 1</span>
             <button class="btn-retro btn-sm" id="admin-users-btn-next" disabled>Próxima <i class="fas fa-angle-right"></i></button>
           </div>
+        </div>
+      </div>
+
+      <!-- Aba: Denúncias de mensagem do chat -->
+      <div class="tab-content hidden" id="tab-chat-reports">
+        <div class="search-panel" style="margin-bottom: 20px;">
+          <div class="search-input-group" style="margin-bottom: 0;">
+            <i class="fas fa-search"></i>
+            <input type="text" id="chat-report-search-input" class="retro-input" placeholder="Filtrar por autor ou texto da mensagem...">
+          </div>
+          <div class="filters-row" style="margin-top: 12px; gap: 12px; align-items: center;">
+            <button class="btn-retro btn-sm" id="chat-report-btn-refresh">
+              <i class="fas fa-rotate"></i> Atualizar fila
+            </button>
+            <span id="chat-report-summary" style="font-size: 13px;">0 denúncias abertas</span>
+          </div>
+        </div>
+
+        <div id="chat-report-list" style="display: grid; gap: 14px;">
+          <div style="text-align: center; padding: 24px;">Carregando denúncias...</div>
         </div>
       </div>
 
@@ -720,6 +743,6 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/admin.js?v=20261123-inactivity-current"></script>
+  <script src="/js/admin.js?v=20261128-denuncias"></script>
 </body>
 </html>

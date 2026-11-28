@@ -117,11 +117,14 @@
     const del = m.mine && opts.canDelete
       ? `<button type="button" class="chat-del-btn" data-msg="${esc(m.id)}" title="Apagar mensagem"><i class="fas fa-trash"></i></button>`
       : '';
+    const flag = !m.mine
+      ? `<button type="button" class="chat-report-btn" data-msg="${esc(m.id)}" title="Denunciar mensagem"><i class="fas fa-flag"></i></button>`
+      : '';
     const content = m.kind === 'LISTING' ? listingHtml(m.listingId, refs, canOffer) : bodyHtml(m.body, refs, opts.peerId);
     return `
       <div class="chat-msg ${m.mine ? 'mine' : ''}" data-id="${esc(m.id)}">
         ${author}
-        <div class="chat-bubble">${content}<div class="chat-msg-time">${fmtTime(m.createdAt)}${del}</div></div>
+        <div class="chat-bubble">${content}<div class="chat-msg-time">${fmtTime(m.createdAt)}${del}${flag}</div></div>
       </div>`;
   }
 
@@ -139,6 +142,51 @@
         if (!res.success) toast(res);
         else loadPublicRoom(true);
       });
+    });
+    container.querySelectorAll('.chat-report-btn').forEach(btn => {
+      btn.addEventListener('click', () => openReportMenu(btn));
+    });
+  }
+
+  const REPORT_REASONS = [
+    { value: 'SPAM', label: 'Spam' },
+    { value: 'HARASSMENT', label: 'Assédio' },
+    { value: 'SCAM', label: 'Golpe' },
+    { value: 'INAPPROPRIATE', label: 'Conteúdo inadequado' },
+    { value: 'OTHER', label: 'Outro' },
+  ];
+
+  function openReportMenu(btn) {
+    const msg = btn.closest('.chat-msg');
+    if (!msg) return;
+
+    const existing = msg.querySelector('.chat-report-menu');
+    if (existing) {
+      existing.remove();
+      return;
+    }
+
+    const menu = document.createElement('div');
+    menu.className = 'chat-report-menu';
+    menu.innerHTML = REPORT_REASONS
+      .map(r => `<button type="button" class="chat-report-option" data-reason="${r.value}">${r.label}</button>`)
+      .join('') + '<button type="button" class="chat-report-option chat-report-cancel">Cancelar</button>';
+    msg.appendChild(menu);
+
+    menu.addEventListener('click', async (event) => {
+      const option = event.target.closest('.chat-report-option');
+      if (!option || option.classList.contains('chat-report-cancel')) {
+        menu.remove();
+        return;
+      }
+      menu.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      const res = await Api.post(withQuery(`/messages/${encodeURIComponent(btn.dataset.msg)}/report`), {
+        token: ownerToken(),
+        reason: option.dataset.reason,
+      });
+      menu.remove();
+      if (!res.success) toast(res);
+      else Api.showToast('Denúncia enviada para a moderação.', '🚩');
     });
   }
 

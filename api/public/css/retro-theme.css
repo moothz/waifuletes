@@ -3503,3 +3503,55 @@ body.dark-mode .sell-keys-warning-title {
   text-align: center;
 }
 
+/* Denúncias de mensagem do chat (aba do /admin) */
+.chat-report-card {
+  background: var(--bg-card);
+  border: var(--border-retro);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.chat-report-body {
+  background: var(--bg-card-subtle);
+  border: var(--border-retro);
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-report-meta {
+  font-size: 12px;
+  opacity: 0.8;
+  overflow-wrap: anywhere;
+}
+
+.chat-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-report-blocked {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+@media (max-width: 420px) {
+  .chat-report-actions .btn-retro {
+    flex: 1 1 44%;
+  }
+}
+
