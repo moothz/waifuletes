@@ -1,8 +1,14 @@
-import { Prisma, PrismaClient, ChatMessage, ChatMessageKind } from '@prisma/client';
+import { Prisma, PrismaClient, ChatMessage, ChatMessageKind, ChatReportReason, ChatReportStatus } from '@prisma/client';
 import type { Redis } from 'ioredis';
 import { DomainError } from '../errors/DomainError.js';
 import { CharacterService } from './CharacterService.js';
 import { NotificationService } from './NotificationService.js';
+import { TelegramNotificationService } from './TelegramNotificationService.js';
+import {
+  BLOCK_SECONDS,
+  BLOCK_DURATIONS,
+  type SuggestionBlockDuration,
+} from './SuggestionService.js';
 import { withBusinessSpan, withSpan, userIdAttr, setAttrs } from '../telemetry.js';
 
 export const CHAT_LIMITS = {
@@ -18,9 +24,40 @@ const RATE_LIMITS = {
   dm: { limit: 30, windowSec: 60 },
   request: { limit: 10, windowSec: 3600 },
   public: { limit: 6, windowSec: 30 },
+  report: { limit: 10, windowSec: 3600 },
 } as const;
 
 type RateLimitKind = keyof typeof RATE_LIMITS;
+
+/** Motivos curtos que o jogador escolhe ao denunciar. O texto livre nao entra aqui. */
+export const CHAT_REPORT_REASONS = [
+  'SPAM',
+  'HARASSMENT',
+  'SCAM',
+  'INAPPROPRIATE',
+  'OTHER',
+] as const satisfies readonly ChatReportReason[];
+
+export const REPORT_REASON_LABELS: Record<ChatReportReason, string> = {
+  SPAM: 'Spam',
+  HARASSMENT: 'Assedio',
+  SCAM: 'Golpe',
+  INAPPROPRIATE: 'Conteudo inadequado',
+  OTHER: 'Outro',
+};
+
+/** Tempos de bloqueio do chat: os mesmos do bloqueio por sugestao (BLOCK_SECONDS). */
+export const CHAT_BLOCK_DURATIONS = BLOCK_DURATIONS;
+export type ChatBlockDuration = SuggestionBlockDuration;
+
+export interface ChatBlockInfo {
+  userId: string;
+  duration: ChatBlockDuration;
+  blockedAt: string;
+  expiresAt: string | null;
+  reason: string;
+  moderatedBy: string;
+}
 
 export const MENTION_TOKEN = /\[\[c:(\d{1,9})\]\]/g;
 
@@ -50,6 +87,7 @@ function countMentions(body: string): number {
 
 export class ChatService {
   private notifications: NotificationService;
+  private telegramService: TelegramNotificationService;
 
   constructor(
     private prisma: PrismaClient,
@@ -57,6 +95,7 @@ export class ChatService {
     private characterService: CharacterService
   ) {
     this.notifications = new NotificationService(prisma);
+    this.telegramService = new TelegramNotificationService(redis);
   }
 
   private pair(a: string, b: string) {
@@ -93,6 +132,30 @@ export class ChatService {
       blockedByMe: rows.some((r) => r.blockerId === meId),
       blockedMe: rows.some((r) => r.blockerId === peerId),
     };
+  }
+
+  /**
+   * Bloqueio aplicado pela moderacao. Mesmo mecanismo e mesmos tempos do bloqueio por
+   * sugestao (`SuggestionService.blockUserFromSuggestions`): chave no Redis por id interno
+   * e por publicId, com TTL nos temporarios e sem TTL no `forever`.
+   */
+  private async adminBlockInfo(userKey: string): Promise<ChatBlockInfo | null> {
+    const raw = await this.redis.get(`chat:block:${userKey}`);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as ChatBlockInfo;
+    } catch {
+      return null;
+    }
+  }
+
+  private async assertNotModerationBlocked(userId: string) {
+    const info = await this.adminBlockInfo(userId);
+    if (!info) return;
+    const when = info.expiresAt
+      ? ` ate ${new Date(info.expiresAt).toLocaleString('pt-BR')}`
+      : ' permanentemente';
+    throw new DomainError('CHAT_MODERATION_BLOCKED', `Voce esta bloqueado do chat${when}.`, 403);
   }
 
   private async rateLimit(kind: RateLimitKind, userId: string) {
@@ -304,6 +367,7 @@ export class ChatService {
       if (flags.blockedMe) {
         throw new DomainError('CHAT_BLOCKED', 'Não é possível enviar mensagens para este jogador.', 403);
       }
+      await this.assertNotModerationBlocked(meId);
 
       const message = await this.prepareMessage(meId, input);
       const pair = this.pair(meId, peer.id);
@@ -449,6 +513,252 @@ export class ChatService {
       }
       return { deleted: true };
     });
+  }
+
+  /** Bloqueia um jogador de enviar mensagem no chat (privado ou sala pública). */
+  async blockFromChat(
+    userIdOrPublicId: string,
+    duration: ChatBlockDuration,
+    moderatedBy: string,
+    reason = 'Denúncia de mensagem'
+  ) {
+    return withBusinessSpan('chat moderation.block', { 'waifu.user.id': userIdAttr(userIdOrPublicId) }, async () => {
+      const user = await this.prisma.user.findFirst({
+        where: { OR: [{ id: userIdOrPublicId }, { publicId: userIdOrPublicId }] },
+        select: { id: true, publicId: true },
+      });
+      if (!user) {
+        throw new DomainError('USER_NOT_FOUND', 'Usuário não encontrado.', 404);
+      }
+
+      const seconds = BLOCK_SECONDS[duration];
+      if (seconds === undefined) {
+        throw new DomainError(
+          'INVALID_DURATION',
+          `Duração de bloqueio inválida. Use: ${CHAT_BLOCK_DURATIONS.join(', ')}.`,
+          400
+        );
+      }
+
+      const now = new Date();
+      const expiresAt = seconds > 0 ? new Date(now.getTime() + seconds * 1000).toISOString() : null;
+      const payload = JSON.stringify({
+        userId: user.id,
+        duration,
+        blockedAt: now.toISOString(),
+        expiresAt,
+        reason,
+        moderatedBy,
+      } satisfies ChatBlockInfo);
+
+      for (const key of [`chat:block:${user.id}`, `chat:block:${user.publicId}`]) {
+        if (seconds > 0) await this.redis.set(key, payload, 'EX', seconds);
+        else await this.redis.set(key, payload);
+      }
+
+      setAttrs({ 'waifu.chat.block_duration': duration });
+      return { blocked: true, publicId: user.publicId, duration, expiresAt };
+    });
+  }
+
+  async unblockFromChat(userIdOrPublicId: string) {
+    return withBusinessSpan('chat moderation.unblock', { 'waifu.user.id': userIdAttr(userIdOrPublicId) }, async () => {
+      const user = await this.prisma.user.findFirst({
+        where: { OR: [{ id: userIdOrPublicId }, { publicId: userIdOrPublicId }] },
+        select: { id: true, publicId: true },
+      });
+      if (!user) {
+        throw new DomainError('USER_NOT_FOUND', 'Usuário não encontrado.', 404);
+      }
+      const removed = await this.redis.del(`chat:block:${user.id}`, `chat:block:${user.publicId}`);
+      setAttrs({ 'waifu.chat.block_removed': removed });
+      return { blocked: false };
+    });
+  }
+
+  /** O jogador denuncia uma mensagem. Denunciar de novo a mesma mensagem não duplica. */
+  async reportMessage(meId: string, messageId: string, reason: string) {
+    return withBusinessSpan('chat report.create', { 'waifu.user.id': userIdAttr(meId) }, async () => {
+      const chosen: ChatReportReason | null = (CHAT_REPORT_REASONS as readonly string[]).includes(reason)
+        ? (reason as ChatReportReason)
+        : null;
+      if (!chosen) {
+        throw new DomainError('CHAT_REPORT_REASON', `Motivo inválido. Use: ${CHAT_REPORT_REASONS.join(', ')}.`, 400);
+      }
+
+      const message = await this.prisma.chatMessage.findUnique({
+        where: { id: messageId },
+        select: { id: true, authorId: true },
+      });
+      if (!message) {
+        throw new DomainError('CHAT_MESSAGE_NOT_FOUND', 'Mensagem não encontrada.', 404);
+      }
+      if (message.authorId === meId) {
+        throw new DomainError('CHAT_REPORT_SELF', 'Você não pode denunciar a própria mensagem.', 400);
+      }
+
+      await this.rateLimit('report', meId);
+
+      const existing = await this.prisma.chatReport.findUnique({
+        where: { messageId_reporterId: { messageId, reporterId: meId } },
+        select: { id: true },
+      });
+      const report = existing
+        ? await this.prisma.chatReport.update({ where: { id: existing.id }, data: { reason: chosen } })
+        : await this.prisma.chatReport.create({
+            data: { messageId, reporterId: meId, authorId: message.authorId, reason: chosen },
+          });
+
+      const openCount = await this.prisma.chatReport.count({ where: { messageId, status: 'OPEN' } });
+      setAttrs({
+        'waifu.chat.report_reason': chosen.toLowerCase(),
+        'waifu.chat.report_open': openCount,
+        'waifu.chat.report_duplicated': existing ? 1 : 0,
+      });
+
+      if (!existing) {
+        await this.notifyReportInTelegram(report.id);
+      }
+      return { reportId: report.id, duplicated: Boolean(existing) };
+    });
+  }
+
+  /** Fila de denúncias abertas, agrupada por mensagem, para o /admin. */
+  async listReports(limit = 60) {
+    const rows = await this.prisma.chatReport.findMany({
+      where: { status: 'OPEN' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+      include: {
+        message: { select: { id: true, body: true, kind: true, createdAt: true, threadId: true } },
+        author: { select: { publicId: true, name: true } },
+        reporter: { select: { publicId: true, name: true } },
+      },
+    });
+
+    type Row = typeof rows[number];
+    type Group = {
+      messageId: string;
+      body: string;
+      kind: ChatMessageKind;
+      sentAt: string;
+      inPublicRoom: boolean;
+      author: { publicId: string; name: string };
+      reportIds: string[];
+      reasons: ChatReportReason[];
+      reporters: string[];
+      reportCount: number;
+      firstReportAt: string;
+      lastReportAt: string;
+    };
+
+    const groups = new Map<string, Group>();
+    for (const row of rows) {
+      const group = groups.get(row.messageId) ?? {
+        messageId: row.messageId,
+        body: row.message.body,
+        kind: row.message.kind,
+        sentAt: row.message.createdAt.toISOString(),
+        inPublicRoom: row.message.threadId === null,
+        author: { publicId: row.author.publicId, name: row.author.name },
+        reportIds: [],
+        reasons: [],
+        reporters: [],
+        reportCount: 0,
+        firstReportAt: row.createdAt.toISOString(),
+        lastReportAt: row.createdAt.toISOString(),
+      };
+      group.reportIds.push(row.id);
+      if (!group.reasons.includes(row.reason)) group.reasons.push(row.reason);
+      if (group.reporters.length < 5) group.reporters.push(row.reporter.name);
+      group.reportCount += 1;
+      if (row.createdAt.toISOString() < group.firstReportAt) group.firstReportAt = row.createdAt.toISOString();
+      groups.set(row.messageId, group);
+    }
+
+    const reports: Array<Group & { blocked: boolean; blockedUntil: string | null }> = [];
+    for (const group of groups.values()) {
+      const block = await this.adminBlockInfo(group.author.publicId);
+      reports.push({
+        ...group,
+        blocked: Boolean(block),
+        blockedUntil: block ? (block.expiresAt ?? 'forever') : null,
+      });
+    }
+
+    return {
+      reports,
+      durations: CHAT_BLOCK_DURATIONS,
+      reasons: CHAT_REPORT_REASONS.map((reason) => ({ value: reason, label: REPORT_REASON_LABELS[reason] })),
+    };
+  }
+
+  /** Decide uma denúncia: apaga a mensagem, bloqueia o autor ou descarta a denúncia. */
+  async resolveReport(
+    reportId: string,
+    action: 'delete' | 'block' | 'dismiss',
+    moderatedBy: string,
+    duration: ChatBlockDuration = '24h'
+  ) {
+    return withBusinessSpan('chat report.resolve', {}, async () => {
+      const report = await this.prisma.chatReport.findUnique({
+        where: { id: reportId },
+        select: { id: true, messageId: true, authorId: true },
+      });
+      if (!report) {
+        throw new DomainError('CHAT_REPORT_NOT_FOUND', 'Denúncia não encontrada.', 404);
+      }
+      setAttrs({ 'waifu.chat.report_action': action });
+
+      if (action === 'delete') {
+        // A mensagem sai do banco e as denúncias dela vão junto (FK cascade). O registro do
+        // que foi apagado fica no cartão do Telegram e no span; é o que o painel precisa.
+        await this.prisma.chatMessage.delete({ where: { id: report.messageId } });
+        return { resolved: 'deleted' as const, closedReports: 0 };
+      }
+
+      let blockResult: { expiresAt: string | null } | null = null;
+      if (action === 'block') {
+        blockResult = await this.blockFromChat(report.authorId, duration, moderatedBy);
+      }
+
+      const status: ChatReportStatus = action === 'block' ? 'BLOCKED' : 'DISMISSED';
+      const { count } = await this.prisma.chatReport.updateMany({
+        where: { messageId: report.messageId, status: 'OPEN' },
+        data: { status, resolvedBy: moderatedBy, resolvedAt: new Date() },
+      });
+      return { resolved: action, closedReports: count, blockedUntil: blockResult?.expiresAt ?? null };
+    });
+  }
+
+  private async notifyReportInTelegram(reportId: string) {
+    const report = await this.prisma.chatReport.findUnique({
+      where: { id: reportId },
+      include: {
+        message: { select: { id: true, body: true, kind: true } },
+        author: { select: { publicId: true, name: true } },
+        reporter: { select: { publicId: true, name: true } },
+      },
+    });
+    if (!report) return;
+    const openCount = await this.prisma.chatReport.count({ where: { messageId: report.messageId, status: 'OPEN' } });
+    try {
+      await this.telegramService.notifyChatReport({
+        reportId: report.id,
+        messageId: report.messageId,
+        body: report.message.body,
+        kind: report.message.kind,
+        reasonLabel: REPORT_REASON_LABELS[report.reason],
+        authorName: report.author.name,
+        authorPublicId: report.author.publicId,
+        reporterName: report.reporter.name,
+        openCount,
+        durations: CHAT_BLOCK_DURATIONS,
+      });
+    } catch (err) {
+      // O Telegram fora do ar não pode impedir a denúncia de entrar na fila do /admin.
+      console.warn('[ChatService] falha ao notificar denúncia no Telegram:', (err as Error).message);
+    }
   }
 
   async searchMentions(meId: string, query: string, peerPublicId?: string) {

@@ -1,7 +1,7 @@
 import { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { WebSessionService } from '../../services/WebSessionService.js';
 import { CharacterService } from '../../services/CharacterService.js';
-import { ChatService, ChatInput } from '../../services/ChatService.js';
+import { ChatService, ChatInput, CHAT_REPORT_REASONS } from '../../services/ChatService.js';
 import { DomainError } from '../../errors/DomainError.js';
 
 const idString = { type: 'string', minLength: 1, maxLength: 64 } as const;
@@ -49,6 +49,23 @@ const messageBody = {
     text: { type: 'string', maxLength: 600 },
     listingId: idString,
   },
+} as const;
+
+const reportBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['reason'],
+  properties: {
+    token: tokenString,
+    reason: { type: 'string', enum: [...CHAT_REPORT_REASONS] },
+  },
+} as const;
+
+const messageParams = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['publicId', 'messageId'],
+  properties: { publicId: idString, messageId: idString },
 } as const;
 
 export const chatWebRoutes: FastifyPluginAsync = async (fastify) => {
@@ -212,6 +229,21 @@ export const chatWebRoutes: FastifyPluginAsync = async (fastify) => {
       const meId = await sessionUserId(request);
       const { messageId } = request.params as { messageId: string };
       return { success: true, data: await chatService.deletePublic(meId, messageId) };
+    },
+  });
+
+  fastify.post('/api/web/user/:publicId/chats/messages/:messageId/report', {
+    schema: {
+      description: 'Denuncia uma mensagem (privada ou da sala pública) para a moderação',
+      tags: ['Chat (Web)'],
+      params: messageParams,
+      body: reportBody,
+    },
+    handler: async (request) => {
+      const meId = await sessionUserId(request);
+      const { messageId } = request.params as { messageId: string };
+      const { reason } = request.body as { reason: string };
+      return { success: true, data: await chatService.reportMessage(meId, messageId, reason) };
     },
   });
 

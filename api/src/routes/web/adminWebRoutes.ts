@@ -11,6 +11,7 @@ import { CooldownService } from '../../services/CooldownService.js';
 import { MarryService } from '../../services/MarryService.js';
 import { UserService } from '../../services/UserService.js';
 import { MarketService } from '../../services/MarketService.js';
+import { ChatService, CHAT_BLOCK_DURATIONS } from '../../services/ChatService.js';
 import { DivorceService } from '../../services/DivorceService.js';
 import { simulateInactiveLoss, haremValueWithDiscount, DEFAULT_MAX_SIMULATION_DAYS } from '../../services/InactiveProjectionService.js';
 import { withBusinessSpan, setAttrs } from '../../telemetry.js';
@@ -22,6 +23,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   const suggestionService = new SuggestionService(fastify.prisma, fastify.redis, characterService);
   const userService = new UserService(fastify.prisma, fastify.redis);
   const marketService = new MarketService(fastify.prisma, characterService);
+  const chatService = new ChatService(fastify.prisma, fastify.redis, characterService);
 
   /**
    * Middleware para checar autenticação de administrador
@@ -732,6 +734,81 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           message: 'Usuário desbloqueado com sucesso.',
         },
       });
+    },
+  });
+
+  /**
+   * Fila de denúncias de mensagem do chat (aba "Denúncias do chat" do /admin)
+   */
+  fastify.get('/api/admin/chat/reports', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Lista as denúncias de mensagem abertas, agrupadas por mensagem',
+      tags: ['Admin (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { limit: { type: 'integer', minimum: 1, maximum: 200 } },
+      },
+    },
+    handler: async (request) => {
+      const { limit } = request.query as { limit?: number };
+      return { success: true, data: await chatService.listReports(limit ?? 60) };
+    },
+  });
+
+  /**
+   * Decide uma denúncia: apaga a mensagem, bloqueia o autor do chat ou descarta a denúncia
+   */
+  fastify.post('/api/admin/chat/reports/:reportId/resolve', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Aplica a decisão do administrador sobre uma denúncia de mensagem',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['reportId'],
+        properties: { reportId: { type: 'string', minLength: 1, maxLength: 64 } },
+      },
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['action'],
+        properties: {
+          action: { type: 'string', enum: ['delete', 'block', 'dismiss'] },
+          duration: { type: 'string', enum: [...CHAT_BLOCK_DURATIONS] },
+        },
+      },
+    },
+    handler: async (request) => {
+      const { reportId } = request.params as { reportId: string };
+      const { action, duration } = request.body as { action: 'delete' | 'block' | 'dismiss'; duration?: any };
+      return {
+        success: true,
+        data: await chatService.resolveReport(reportId, action, 'admin:web', duration),
+      };
+    },
+  });
+
+  /**
+   * Desbloqueia um usuário do chat (o bloqueio vem da moderação de denúncias)
+   */
+  fastify.post('/api/admin/chat/users/:userKey/unblock', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Remove o bloqueio de chat de um usuário',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['userKey'],
+        properties: { userKey: { type: 'string', minLength: 1, maxLength: 64 } },
+      },
+    },
+    handler: async (request) => {
+      const { userKey } = request.params as { userKey: string };
+      return { success: true, data: await chatService.unblockFromChat(userKey) };
     },
   });
 

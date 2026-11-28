@@ -2,10 +2,13 @@ import { FastifyPluginAsync } from 'fastify';
 import { TelegramNotificationService } from '../../services/TelegramNotificationService.js';
 import { SuggestionService } from '../../services/SuggestionService.js';
 import { CharacterService } from '../../services/CharacterService.js';
+import { ChatService } from '../../services/ChatService.js';
+import { withSpan } from '../../telemetry.js';
 
 export const telegramRoutes: FastifyPluginAsync = async (fastify) => {
   const characterService = new CharacterService(fastify.prisma, fastify.redis);
   const suggestionService = new SuggestionService(fastify.prisma, fastify.redis, characterService);
+  const chatService = new ChatService(fastify.prisma, fastify.redis, characterService);
   const telegramService = new TelegramNotificationService(fastify.redis);
 
   fastify.post('/api/telegram/webhook', {
@@ -33,7 +36,9 @@ export const telegramRoutes: FastifyPluginAsync = async (fastify) => {
 
       if (update?.callback_query) {
         // Processa o clique no botão inline em segundo plano
-        telegramService.handleCallback(update.callback_query, suggestionService).catch((err) => {
+        withSpan('chat telegram.callback', { attributes: { 'waifu.telegram.update': 'callback_query' } }, () =>
+          telegramService.handleCallback(update.callback_query, suggestionService, chatService)
+        ).catch((err) => {
           request.log.error(err, 'Erro no processamento do callback_query do Telegram');
         });
       }
