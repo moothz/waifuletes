@@ -495,6 +495,7 @@ export class ChatService {
 
   async sendPublic(meId: string, input: ChatInput) {
     return withBusinessSpan('chat public.send', { 'waifu.user.id': userIdAttr(meId) }, async () => {
+      await this.assertNotModerationBlocked(meId);
       const message = await this.prepareMessage(meId, input);
       setAttrs({ 'waifu.chat.kind': message.kind.toLowerCase() });
       await this.rateLimit('public', meId);
