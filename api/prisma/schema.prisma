@@ -76,6 +76,8 @@ model User {
   chatMessages    ChatMessage[]
   chatBlocksGiven ChatBlock[]          @relation("ChatBlocker")
   chatBlocksTaken ChatBlock[]          @relation("ChatBlocked")
+  chatReportsGiven ChatReport[]        @relation("ChatReporter")
+  chatReportsOn    ChatReport[]        @relation("ChatReportedAuthor")
 
   @@index([lastActiveAt])
   @@index([kakera(sort: Desc)])
@@ -474,6 +476,21 @@ enum ChatMessageKind {
   LISTING
 }
 
+enum ChatReportStatus {
+  OPEN
+  DELETED
+  BLOCKED
+  DISMISSED
+}
+
+enum ChatReportReason {
+  SPAM
+  HARASSMENT
+  SCAM
+  INAPPROPRIATE
+  OTHER
+}
+
 model ChatThread {
   id            String           @id @default(cuid())
   userLowId     String           @map("user_low_id")
@@ -505,6 +522,7 @@ model ChatMessage {
   thread    ChatThread?     @relation(fields: [threadId], references: [id], onDelete: Cascade)
   author    User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
   listing   MarketListing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  reports   ChatReport[]
 
   @@index([threadId, createdAt])
   @@index([authorId])
@@ -522,4 +540,26 @@ model ChatBlock {
   @@id([blockerId, blockedId])
   @@index([blockedId])
   @@map("chat_blocks")
+}
+
+model ChatReport {
+  id         String           @id @default(cuid())
+  messageId  String           @map("message_id")
+  reporterId String           @map("reporter_id")
+  authorId   String           @map("author_id")
+  reason     ChatReportReason
+  status     ChatReportStatus @default(OPEN)
+  note       String?
+  resolvedBy String?          @map("resolved_by")
+  resolvedAt DateTime?        @map("resolved_at")
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  message  ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reporter User        @relation("ChatReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  author   User        @relation("ChatReportedAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, reporterId])
+  @@index([status, createdAt])
+  @@index([authorId])
+  @@map("chat_reports")
 }
