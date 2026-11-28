@@ -3,7 +3,7 @@
 /* Layout IRC: conversa à esquerda, pessoas à direita (desktop e celular deitado) */
 #tab-chat .chat-private-layout {
   display: grid;
-  grid-template-columns: 1fr 280px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   grid-template-areas: "conv people";
   gap: 14px;
   align-items: stretch;
@@ -12,15 +12,16 @@
 /* Celular em pé: nomes separados em cima, conversa abaixo (mais simples e funcional) */
 @media (max-width: 880px) and (orientation: portrait) {
   #tab-chat .chat-private-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "people" "conv";
   }
-  .chat-people { display: flex; flex-wrap: wrap; gap: 10px; }
-  .chat-people-group { flex: 1 1 100%; }
+  .chat-people-group { min-width: 0; }
+  .chat-composer-row .chat-input { flex: 1 1 150px; min-width: 120px; }
+  .chat-composer-btns { flex: 1 1 100%; justify-content: flex-end; }
 }
 @media (orientation: landscape) and (max-height: 620px) {
   #tab-chat .chat-private-layout {
-    grid-template-columns: 1fr 240px;
+    grid-template-columns: minmax(0, 1fr) 240px;
     grid-template-areas: "conv people";
   }
   #tab-chat .chat-messages { max-height: 46vh; }
@@ -28,6 +29,7 @@
 
 .chat-conversation,
 .chat-public-room {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-card);
@@ -137,6 +139,7 @@ body.dark-mode .chat-mention-none { color: #c4b5fd; }
 
 /* Lista de pessoas (direita) */
 .chat-people {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
