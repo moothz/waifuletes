@@ -382,6 +382,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         isFavorite: item.isFavorite,
         isSoulmate: Boolean(item.isSoulmate),
         claimedAt: item.claimedAt,
+        marriedAt: item.marriedAt || item.claimedAt,
         collectionId: item.collectionId,
         collection: item.collection,
         pinnedPhoto: item.pinnedPhoto || null,

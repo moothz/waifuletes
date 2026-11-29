@@ -1320,6 +1320,7 @@ export class MarketService {
             collectionId: null,
             isFavorite: false,
             keys: 1,
+            marriedAt: new Date(),
           },
         });
         if (movedListed.count !== 1) {
@@ -1351,6 +1352,7 @@ export class MarketService {
               collectionId: null,
               isFavorite: false,
               keys: 1,
+              marriedAt: new Date(),
             },
           });
           if (movedOffered.count !== 1) {

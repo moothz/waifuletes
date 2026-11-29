@@ -426,6 +426,18 @@ const Api = {
   },
 
   /**
+   * Data/hora do casamento (ou da compra por cotas/classificados) em pt-BR: "29/11/2026 às 23:30".
+   * Devolve '' quando não há data válida.
+   */
+  formatMarriedAt(iso) {
+    const d = iso ? new Date(iso) : null;
+    if (!d || Number.isNaN(d.getTime())) return '';
+    const day = d.toLocaleDateString('pt-BR');
+    const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return `${day} às ${hm}`;
+  },
+
+  /**
    * Escapa um valor para uma string JS entre aspas simples embutida em atributo HTML
    * entre aspas duplas, ex.: onclick="f('${Api.escapeJsAttr(x)}')".
    * Primeiro escapa para JS (o parser HTML decodifica entidades antes do JS rodar),

@@ -12,6 +12,7 @@
   let peer = null;
   let convState = null;
   let convSince = '';
+  let lastUnreadTotal = null;
   let roomSince = '';
   const convSeen = new Set();
   const roomSeen = new Set();
@@ -120,22 +121,32 @@
     const flag = !m.mine
       ? `<button type="button" class="chat-report-btn" data-msg="${esc(m.id)}" title="Denunciar mensagem"><i class="fas fa-flag"></i></button>`
       : '';
-    const content = m.kind === 'LISTING' ? listingHtml(m.listingId, refs, canOffer) : bodyHtml(m.body, refs, opts.peerId);
+    const text = m.body ? bodyHtml(m.body, refs, opts.peerId) : '';
+    const content = m.kind === 'LISTING'
+      ? `${text ? `<div class="chat-listing-text">${text}</div>` : ''}${listingHtml(m.listingId, refs, canOffer)}`
+      : text;
+    const cls = ['chat-msg', m.mine ? 'mine' : '', opts.grouped ? 'grouped' : '', opts.animate ? 'chat-msg-new' : ''].filter(Boolean).join(' ');
     return `
-      <div class="chat-msg ${m.mine ? 'mine' : ''}" data-id="${esc(m.id)}">
-        ${author}
+      <div class="${cls}" data-id="${esc(m.id)}">
+        ${opts.grouped ? '' : author}
         <div class="chat-bubble">${content}<div class="chat-msg-time">${fmtTime(m.createdAt)}${del}${flag}</div></div>
       </div>`;
   }
 
   function wireMessageActions(container) {
-    container.querySelectorAll('.chat-author-btn').forEach(btn => {
+    /* Só liga os botões das mensagens novas: o poll chama isto a cada rodada. */
+    const fresh = sel => [...container.querySelectorAll(sel)].filter(btn => {
+      if (btn.dataset.wired) return false;
+      btn.dataset.wired = '1';
+      return true;
+    });
+    fresh('.chat-author-btn').forEach(btn => {
       btn.addEventListener('click', () => openChatWith(btn.dataset.peer));
     });
-    container.querySelectorAll('.chat-offer-btn').forEach(btn => {
+    fresh('.chat-offer-btn').forEach(btn => {
       btn.addEventListener('click', () => openListingFromChat(btn.dataset.listing, container));
     });
-    container.querySelectorAll('.chat-del-btn').forEach(btn => {
+    fresh('.chat-del-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
         if (!window.confirm('Apagar esta mensagem da sala pública?')) return;
         const res = await Api.delete(withQuery(`/public/messages/${encodeURIComponent(btn.dataset.msg)}`));
@@ -143,7 +154,7 @@
         else loadPublicRoom(true);
       });
     });
-    container.querySelectorAll('.chat-report-btn').forEach(btn => {
+    fresh('.chat-report-btn').forEach(btn => {
       btn.addEventListener('click', () => openReportMenu(btn));
     });
   }
@@ -203,6 +214,99 @@
   function stickToBottom(el) {
     const threshold = 60;
     return el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
+  }
+
+  /* ── agrupamento de mensagens seguidas do mesmo autor ──────────────────── */
+
+  const GROUP_WINDOW_MS = 5 * 60 * 1000;
+  const lastByContainer = new WeakMap();
+
+  function authorKey(m) {
+    if (m.author && m.author.publicId) return m.author.publicId;
+    return m.mine ? 'me' : 'peer';
+  }
+
+  /* Diz se a mensagem continua o bloco da anterior (mesmo autor, até 5 min depois). */
+  function groupWithPrevious(container, m) {
+    const prev = lastByContainer.get(container);
+    const key = authorKey(m);
+    const ts = new Date(m.createdAt).getTime();
+    const grouped = Boolean(prev && prev.key === key && Number.isFinite(ts) && ts - prev.ts >= 0 && ts - prev.ts <= GROUP_WINDOW_MS);
+    lastByContainer.set(container, { key, ts });
+    return grouped;
+  }
+
+  function resetGrouping(container) {
+    lastByContainer.delete(container);
+  }
+
+  /* ── som das mensagens e botão de mudo ─────────────────────────────────── */
+
+  const MUTE_KEY = 'waifu_chat_muted';
+  let audioCtx = null;
+
+  function isMuted() {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  }
+
+  /* Bipe curto gerado na hora (sem arquivo de áudio). 'in' = recebida, 'out' = enviada. */
+  function playSound(kind) {
+    if (isMuted() || document.hidden) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const notes = kind === 'out' ? [[660, 0]] : [[880, 0], [1320, 0.09]];
+      for (const [freq, delay] of notes) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, now + delay);
+        gain.gain.exponentialRampToValueAtTime(kind === 'out' ? 0.05 : 0.09, now + delay + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.16);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + 0.18);
+      }
+    } catch (e) {}
+  }
+
+  function renderMuteButton(btn) {
+    const muted = isMuted();
+    btn.innerHTML = muted ? '<i class="fas fa-volume-mute"></i>' : '<i class="fas fa-volume-up"></i>';
+    btn.title = muted ? 'Ativar sons do chat' : 'Silenciar sons do chat';
+    btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    btn.classList.toggle('muted', muted);
+  }
+
+  function buildMuteButton() {
+    const tab = document.getElementById('tab-chat');
+    if (!tab || document.getElementById('chat-mute-btn')) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'chat-mute-btn';
+    btn.className = 'chat-mute-btn';
+    renderMuteButton(btn);
+    btn.addEventListener('click', () => {
+      localStorage.setItem(MUTE_KEY, isMuted() ? '0' : '1');
+      renderMuteButton(btn);
+      if (!isMuted()) playSound('in');
+    });
+    tab.prepend(btn);
+  }
+
+  /* Acrescenta as mensagens novas no container; devolve quantas chegaram de outras pessoas. */
+  function appendMessages(container, messages, refs, seen, baseOpts, animate) {
+    let incoming = 0;
+    for (const m of messages) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      const grouped = groupWithPrevious(container, m);
+      container.insertAdjacentHTML('beforeend', messageHtml(m, refs, { ...baseOpts, grouped, animate }));
+      if (!m.mine) incoming += 1;
+    }
+    return incoming;
   }
 
   /* ── composer (menções + classificado) ─────────────────────────────────── */
@@ -306,7 +410,9 @@
       return out;
     }
 
+    let sending = false;
     async function send() {
+      if (sending) return;
       const text = applyMentions(textarea.value.trim());
       if (!text && !state.listingId) return;
       if ((text.match(TOKEN_RE) || []).length > 5) {
@@ -316,8 +422,15 @@
       const payload = { token: ownerToken() };
       if (text) payload.text = text;
       if (state.listingId) payload.listingId = state.listingId;
-      const ok = await onSend(payload);
+      sending = true;
+      let ok = false;
+      try {
+        ok = await onSend(payload);
+      } finally {
+        sending = false;
+      }
       if (ok) {
+        playSound('out');
         textarea.value = '';
         setListing(null);
         closePopup();
@@ -336,13 +449,21 @@
         Api.showToast('Você não tem classificados ativos. Crie um na aba Classificados.', 'ℹ️');
         return;
       }
+      if (active.length === 1) {
+        setListing(active[0]);
+        send();
+        return;
+      }
       chip.classList.remove('hidden');
-      chip.innerHTML = active.map(l => `<button type="button" class="chat-listing-option" data-listing="${esc(l.id)}"><i class="fas fa-tag"></i> ${esc(l.character?.name || 'Classificado')}</button>`).join('') + '<button type="button" class="chat-listing-cancel" title="Cancelar">&times;</button>';
+      chip.innerHTML = '<span class="chat-listing-pick-hint">Escolha o anúncio para enviar:</span>' + active.map(l => `<button type="button" class="chat-listing-option" data-listing="${esc(l.id)}"><i class="fas fa-tag"></i> ${esc(l.character?.name || 'Classificado')}</button>`).join('') + '<button type="button" class="chat-listing-cancel" title="Cancelar">&times;</button>';
       chip.querySelector('.chat-listing-cancel').addEventListener('click', () => setListing(null));
       chip.querySelectorAll('.chat-listing-option').forEach(btn => {
         btn.addEventListener('click', () => {
+          /* Escolher o anúncio já envia (junto com o texto digitado, se houver):
+             antes ele só ficava anexado e muita gente clicava em Enviar sem escolher. */
           const listing = active.find(l => l.id === btn.dataset.listing);
           setListing(listing);
+          send();
         });
       });
     });
@@ -387,6 +508,12 @@
     });
 
     const total = (data.unreadTotal || 0) + (data.requests || 0);
+    // Som só para novidades fora da conversa aberta (essa já toca ao carregar as mensagens)
+    const unreadElsewhere = data.threads
+      .filter(t => !peer || t.peer.publicId !== peer)
+      .reduce((sum, t) => sum + (t.unread || 0), 0) + requests.length;
+    if (lastUnreadTotal !== null && unreadElsewhere > lastUnreadTotal) playSound('in');
+    lastUnreadTotal = unreadElsewhere;
     const badge = document.getElementById('chat-tab-badge');
     const subBadge = document.getElementById('chat-private-badge');
     for (const el of [badge, subBadge]) {
@@ -461,16 +588,15 @@
     const data = res.data;
     convState = data.state;
     const messagesEl = document.getElementById('chat-conv-messages');
-    if (!convSince) {
+    const firstLoad = !convSince;
+    if (firstLoad) {
       messagesEl.innerHTML = '';
       convSeen.clear();
+      resetGrouping(messagesEl);
     }
     const atBottom = stickToBottom(messagesEl);
-    for (const m of data.messages) {
-      if (convSeen.has(m.id)) continue;
-      convSeen.add(m.id);
-      messagesEl.insertAdjacentHTML('beforeend', messageHtml(m, data, { peerId: peer }));
-    }
+    const incoming = appendMessages(messagesEl, data.messages, data, convSeen, { peerId: peer }, !firstLoad);
+    if (!firstLoad && incoming) playSound('in');
     if (data.messages.length) convSince = data.messages[data.messages.length - 1].createdAt;
     wireMessageActions(messagesEl);
     if (atBottom || data.messages.length) messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -491,6 +617,7 @@
     peer = peerPublicId;
     convSince = '';
     convSeen.clear();
+    resetGrouping(document.getElementById('chat-conv-messages'));
     document.getElementById('chat-conv-empty').classList.add('hidden');
     document.getElementById('chat-conv-body').classList.remove('hidden');
     loadConversation();
@@ -501,6 +628,7 @@
     peer = null;
     convSince = '';
     convSeen.clear();
+    resetGrouping(document.getElementById('chat-conv-messages'));
     document.getElementById('chat-conv-body').classList.add('hidden');
     document.getElementById('chat-conv-empty').classList.remove('hidden');
     syncPolling();
@@ -521,10 +649,13 @@
 
   async function loadPublicRoom(reset) {
     if (reset) {
-      document.getElementById('chat-public-messages').innerHTML = '';
+      const el = document.getElementById('chat-public-messages');
+      el.innerHTML = '';
       roomSeen.clear();
       roomSince = '';
+      resetGrouping(el);
     }
+    const firstLoad = !roomSince;
     const since = roomSince ? `&since=${encodeURIComponent(roomSince)}` : '';
     const res = await getJson('/public', since);
     if (!res.success) {
@@ -533,11 +664,8 @@
     }
     const messagesEl = document.getElementById('chat-public-messages');
     const atBottom = stickToBottom(messagesEl);
-    for (const m of res.data.messages) {
-      if (roomSeen.has(m.id)) continue;
-      roomSeen.add(m.id);
-      messagesEl.insertAdjacentHTML('beforeend', messageHtml(m, res.data, { showAuthor: true, canDelete: true }));
-    }
+    const incoming = appendMessages(messagesEl, res.data.messages, res.data, roomSeen, { showAuthor: true, canDelete: true }, !firstLoad);
+    if (!firstLoad && incoming) playSound('in');
     if (res.data.messages.length) roomSince = res.data.messages[res.data.messages.length - 1].createdAt;
     wireMessageActions(messagesEl);
     if (atBottom || res.data.messages.length) messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -623,6 +751,7 @@
   function initChat() {
     if (initialized) return;
     initialized = true;
+    buildMuteButton();
     buildComposer(document.getElementById('chat-composer-private'), payload => sendPrivateMessage(payload), true);
     buildComposer(document.getElementById('chat-composer-public'), payload => sendPublicMessage(payload), false);
     document.querySelectorAll('#chat-subtabs .retro-subtab').forEach(btn => {

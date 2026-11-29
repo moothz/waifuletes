@@ -64,7 +64,8 @@ const currentInactiveState = {
   page: 1,
   limit: 20,
   total: 0,
-  totalPages: 1
+  totalPages: 1,
+  search: ''
 };
 
 let selectedMarryTargetUser = null;
@@ -479,6 +480,20 @@ function setupAdminEvents() {
         currentInactiveState.page++;
         loadAdminCurrentInactivePlayers();
       }
+    });
+  }
+
+  // Busca dos jogadores inativos agora
+  let currentInactiveSearchTimer = null;
+  const currentInactiveSearchInput = document.getElementById('admin-inactivity-current-search-input');
+  if (currentInactiveSearchInput) {
+    currentInactiveSearchInput.addEventListener('input', () => {
+      clearTimeout(currentInactiveSearchTimer);
+      currentInactiveSearchTimer = setTimeout(() => {
+        currentInactiveState.search = currentInactiveSearchInput.value.trim();
+        currentInactiveState.page = 1;
+        loadAdminCurrentInactivePlayers();
+      }, 300);
     });
   }
 
@@ -2440,6 +2455,7 @@ async function loadAdminCurrentInactivePlayers() {
       page: currentInactiveState.page,
       limit: currentInactiveState.limit,
     });
+    if (currentInactiveState.search) params.append('search', currentInactiveState.search);
 
     const res = await Api.get(`/api/admin/inactivity/current?${params.toString()}`, {
       Authorization: `Bearer ${adminToken}`,

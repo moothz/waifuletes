@@ -1520,6 +1520,12 @@ function initCardSlideshow(card, imgEl, imageUrls, isPinned) {
   }
 }
 
+/** Linha discreta com a data do casamento (ou compra por cotas/classificados) nos cards do harém. */
+function marriedAtCardHtml(entry) {
+  const text = Api.formatMarriedAt(entry?.marriedAt);
+  return text ? `<div class="card-married-at" title="Casou em ${text}">💍 ${text}</div>` : '';
+}
+
 function createPrivateHaremCard(entry, options = {}) {
   const char = entry.character;
   const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
@@ -1604,6 +1610,7 @@ function createPrivateHaremCard(entry, options = {}) {
         <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="${escapeHtml(char.name)}">${escapeHtml(char.name)}</div>
         <div class="soulmate-bottom-badge" onclick="openWaifuPreview('${char.id}')" title="💖 Alma Gêmea (Vínculo Máximo)">💖 Soulmate</div>
         <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
+        ${marriedAtCardHtml(entry)}
         <div class="card-actions" style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
           ${colBtnHtml}
           <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800;" onclick="openCardOptionsModal('${char.id}')">
@@ -1627,6 +1634,7 @@ function createPrivateHaremCard(entry, options = {}) {
       <div class="card-info">
         <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')">${escapeHtml(char.name)}</div>
         <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
+        ${marriedAtCardHtml(entry)}
         <div class="card-actions" style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
           ${colBtnHtml}
           <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800;" onclick="openCardOptionsModal('${char.id}')">
@@ -2979,6 +2987,7 @@ function createPublicHaremCard(entry) {
         <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="${escapeHtml(char.name)}">${escapeHtml(char.name)}</div>
         <div class="soulmate-bottom-badge" onclick="openWaifuPreview('${char.id}')" title="💖 Alma Gêmea (Vínculo Máximo)">💖 Soulmate</div>
         <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
+        ${marriedAtCardHtml(entry)}
       </div>
     `;
   } else {
@@ -2998,6 +3007,7 @@ function createPublicHaremCard(entry) {
       <div class="card-info">
         <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')">${escapeHtml(char.name)}</div>
         <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
+        ${marriedAtCardHtml(entry)}
       </div>
     `;
   }
@@ -5140,11 +5150,13 @@ async function openWaifuPreview(charId, charName, charImg, series, rarity, gende
     } else if (isClaimed) {
       const ownerName = cOwner?.name || (typeof cOwner === 'string' ? cOwner : 'Outro jogador');
       const ownerPublicId = cOwner?.publicId || null;
+      const marriedAtText = (typeof Api !== 'undefined' && Api.formatMarriedAt) ? Api.formatMarriedAt(fullChar?.marriedAt) : '';
+      const marriedAtSuffix = marriedAtText ? `<div class="married-at-line" style="font-size: 12px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">📅 desde ${marriedAtText}</div>` : '';
       if (ownerPublicId) {
         const ownerHref = typeof Api !== 'undefined' && Api.getShareUrl ? Api.getShareUrl(`/user/${encodeURIComponent(ownerPublicId)}`) : `/user/${encodeURIComponent(ownerPublicId)}`;
-        marriageLineEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>`;
+        marriageLineEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>` + marriedAtSuffix;
       } else {
-        marriageLineEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>`;
+        marriageLineEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>` + marriedAtSuffix;
       }
     } else {
       marriageLineEl.innerHTML = `<span style="color: #22c55e; font-weight: 800;">💍 Solteira(o) (Livre para casamento!)</span>`;

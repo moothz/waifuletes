@@ -173,6 +173,8 @@ model HaremEntry {
   userId         String
   characterId    String
   claimedAt      DateTime        @default(now())
+  /// Quando o dono atual ficou com o personagem (casamento, cotas ou classificados)
+  marriedAt      DateTime        @default(now()) @map("married_at")
   claimedInGroup String
   keys           Int             @default(1)
   isFavorite     Boolean         @default(false)

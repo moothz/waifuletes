@@ -206,11 +206,13 @@ const CharacterPage = {
       } else if (isClaimed) {
         const ownerName = cOwner?.name || (typeof cOwner === 'string' ? cOwner : 'Outro jogador');
         const ownerPublicId = cOwner?.publicId || null;
+        const marriedAtText = (typeof Api !== 'undefined' && Api.formatMarriedAt) ? Api.formatMarriedAt(c?.marriedAt) : '';
+        const marriedAtSuffix = marriedAtText ? `<div class="married-at-line" style="font-size: 12px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">📅 desde ${marriedAtText}</div>` : '';
         if (ownerPublicId) {
           const ownerHref = typeof Api !== 'undefined' && Api.getShareUrl ? Api.getShareUrl(`/user/${encodeURIComponent(ownerPublicId)}`) : `/user/${encodeURIComponent(ownerPublicId)}`;
-          marriageEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>`;
+          marriageEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>` + marriedAtSuffix;
         } else {
-          marriageEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>`;
+          marriageEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>` + marriedAtSuffix;
         }
       } else {
         marriageEl.innerHTML = `<span style="color: var(--text-success, #22c55e); font-weight: 800;">💍 Solteira(o) (Livre para casamento!)</span>`;

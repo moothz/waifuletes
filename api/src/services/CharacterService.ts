@@ -390,6 +390,7 @@ export class CharacterService {
             owner,
             creator,
             claimedInGroup: isTrusted ? (c.haremEntries?.[0]?.claimedInGroup ?? null) : null,
+          marriedAt: c.haremEntries?.[0]?.marriedAt ?? null,
             wishlistCount: c._count?.wishlists ?? 0,
           };
         }),
@@ -465,6 +466,7 @@ export class CharacterService {
           owner,
           creator,
           claimedInGroup: isTrusted ? (c.haremEntries?.[0]?.claimedInGroup ?? null) : null,
+          marriedAt: c.haremEntries?.[0]?.marriedAt ?? null,
           wishlistCount: c._count?.wishlists ?? 0,
         };
       }),
@@ -594,6 +596,7 @@ export class CharacterService {
       owner,
       creator,
       claimedInGroup: isTrusted ? (character.haremEntries[0]?.claimedInGroup ?? null) : null,
+      marriedAt: character.haremEntries[0]?.marriedAt ?? null,
       wishlistCount: character._count?.wishlists ?? 0,
     };
   }

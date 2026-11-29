@@ -247,3 +247,49 @@ body.dark-mode .chat-mention-none { color: #c4b5fd; }
   font-weight: 800;
 }
 .chat-public-hint { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+
+/* Mensagens seguidas do mesmo autor ficam num bloco só */
+.chat-msg.grouped { margin-top: -5px; }
+.chat-msg.grouped .chat-bubble { border-top-left-radius: 4px; }
+.chat-msg.mine.grouped .chat-bubble { border-top-left-radius: var(--radius-retro); border-top-right-radius: 4px; }
+.chat-listing-text { margin-bottom: 6px; }
+
+/* Animação de mensagem nova */
+@keyframes chat-msg-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.chat-msg-new { animation: chat-msg-in 0.22s ease-out; }
+.chat-msg-new:not(.mine) .chat-bubble { animation: chat-bubble-flash 1.2s ease-out; }
+@keyframes chat-bubble-flash {
+  0% { box-shadow: 0 0 0 3px var(--accent-gold, #f59e0b); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-msg-new, .chat-msg-new .chat-bubble { animation: none; }
+}
+
+/* Botão de mudo no canto superior direito da aba Chats */
+#tab-chat { position: relative; }
+.chat-mute-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-card);
+  border: var(--border-retro);
+  border-radius: var(--radius-retro);
+  box-shadow: var(--shadow-retro-sm);
+  color: var(--text-main);
+  cursor: pointer;
+}
+.chat-mute-btn.muted { color: var(--text-muted); }
+.chat-mute-btn:hover { background: var(--bg-card-subtle); }
+#chat-subtabs { padding-right: 44px; }
+
+.chat-listing-pick-hint { background: none !important; border: none !important; padding: 4px 0 !important; color: var(--text-muted); font-weight: 800; }

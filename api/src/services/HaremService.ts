@@ -74,6 +74,7 @@ export class HaremService {
       return {
         id: e.id,
         claimedAt: e.claimedAt,
+        marriedAt: e.marriedAt,
         claimedInGroup: e.claimedInGroup,
         keys: e.keys,
         isFavorite: e.isFavorite,

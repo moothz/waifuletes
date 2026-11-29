@@ -2152,13 +2152,15 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           page: { type: 'integer', minimum: 1, default: 1 },
           limit: { type: 'integer', minimum: 1, maximum: 100, default: 25 },
+          search: { type: 'string', maxLength: 100 },
         },
       },
     },
     handler: async (request, reply) => {
-      const query = request.query as { page?: number; limit?: number };
+      const query = request.query as { page?: number; limit?: number; search?: string };
       const page = Math.max(1, Number(query.page) || 1);
       const limit = Math.min(100, Math.max(1, Number(query.limit) || 25));
+      const search = (query.search || '').trim();
 
       const now = new Date();
       const graceMs = config.HOSTING_GRACE_HOURS * 3600 * 1000;
@@ -2174,13 +2176,27 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
             { lastActiveAt: { lt: graceDate } },
             { lastActiveAt: null, updatedAt: { lt: graceDate } },
           ],
+          // Busca por nome, publicId ou id do jogador
+          ...(search
+            ? {
+                AND: [
+                  {
+                    OR: [
+                      { name: { contains: search, mode: 'insensitive' as const } },
+                      { publicId: { contains: search, mode: 'insensitive' as const } },
+                      { id: { contains: search } },
+                    ],
+                  },
+                ],
+              }
+            : {}),
         },
         select: { id: true, name: true, publicId: true, platform: true, kakera: true, lastActiveAt: true, updatedAt: true },
       });
 
       const enriched = await withBusinessSpan(
         'inactivity projection',
-        { 'waifu.inactivity.users_evaluated': candidates.length },
+        { 'waifu.inactivity.users_evaluated': candidates.length, 'waifu.inactivity.searched': Boolean(search) },
         async () => {
           const results = await Promise.all(candidates.map(async (user) => {
             const lastActive = user.lastActiveAt ?? user.updatedAt;

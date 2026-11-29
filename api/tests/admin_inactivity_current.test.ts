@@ -188,6 +188,21 @@ describe.skipIf(!process.env.DATABASE_URL)('GET /api/admin/inactivity/current', 
     expect(body.data.pagination.page).toBe(1);
   });
 
+  it('deve filtrar por nome ou id com search', async () => {
+    const byName = await fetchCurrent(`limit=100&search=${encodeURIComponent('inatv teste a')}`);
+    expect(byName.statusCode).toBe(200);
+    const ids = (byName.body.data.items as any[]).map((i: any) => i.userId);
+    expect(ids).toContain(USER_A);
+    expect(ids).not.toContain(USER_B);
+
+    const byId = await fetchCurrent(`limit=100&search=${encodeURIComponent(USER_B)}`);
+    expect(byId.statusCode).toBe(200);
+    expect((byId.body.data.items as any[]).map((i: any) => i.userId)).toEqual([USER_B]);
+
+    const none = await fetchCurrent(`limit=100&search=${encodeURIComponent(`nao_existe_${SUFFIX}`)}`);
+    expect(none.body.data.pagination.total).toBe(0);
+  });
+
   it('deve rejeitar parâmetros inválidos (page não inteiro)', async () => {
     const res = await server.inject({
       method: 'GET',

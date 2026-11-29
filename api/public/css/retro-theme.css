@@ -1198,6 +1198,18 @@ body.dark-mode .user-zinthos-pill {
   margin-top: 2px;
 }
 
+/* Data do casamento nos cards do harém */
+.card-married-at {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+  opacity: 0.85;
+}
+
 .card-actions {
   display: flex;
   flex-direction: column;
