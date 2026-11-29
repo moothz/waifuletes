@@ -24,7 +24,7 @@ import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/image
 import { config, activeHostingRates, inactiveHostingRates, ravenaMarketHeaders } from '../../config.js';
 import { calculateInactiveMultiplier } from '../../services/HostingFeeService.js';
 import { getDailyDivorceRate, calculateWeeklyLegendaryMultiplier } from '../../utils/rarityCalculator.js';
-import { toPublicListing, toPublicOffer } from '../../utils/marketPublic.js';
+import { publicPerson, toPublicListing, toPublicOffer } from '../../utils/marketPublic.js';
 import {
   fetchRavenaRollContext,
   reserveRavenaFarmBonus,
@@ -1520,6 +1520,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               success: true,
               data: {
                 ...data,
+                owner: publicPerson(data.owner),
+                wishlistUsers: data.wishlistUsers.map(({ name, isStarWish }) => ({ name, isStarWish })),
                 ...marriedStatusFlags,
                 claimLockSeconds: config.CLAIM_LOCK_SECONDS,
                 claimCooldowns,
@@ -1645,7 +1647,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
                 },
               });
             }
-            return reply.status(400).send(marryResult);
+            return reply.status(400).send({
+              ...marryResult,
+              error: { ...marryResult.error, owner: publicPerson(marryResult.error?.owner) },
+            });
           }
 
           if (marryResult.data?.character?.rarity === 'LEGENDARY') {
@@ -3311,7 +3316,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const listings = await marketService.getWishlistListings(session.userId);
-      return reply.send({ success: true, data: listings });
+      return reply.send({ success: true, data: listings.map((l) => toPublicListing(l)) });
     },
   });
 
@@ -3678,7 +3683,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         offeredItems,
       });
 
-      return reply.send({ success: true, data: offer });
+      return reply.send({ success: true, data: toPublicOffer(offer) });
     },
   });
 
@@ -3760,7 +3765,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const offer = await marketService.rejectOffer(session.userId, offerId, reason);
-      return reply.send({ success: true, data: offer });
+      return reply.send({ success: true, data: toPublicOffer(offer) });
     },
   });
 
@@ -3800,7 +3805,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       const offer = await marketService.cancelOffer(session.userId, offerId);
-      return reply.send({ success: true, data: offer });
+      return reply.send({ success: true, data: toPublicOffer(offer) });
     },
   });
 
@@ -3857,6 +3862,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         success: true,
         data: {
           ...quote,
+          character: { ...quote.character, owner: publicPerson(quote.character.owner) },
+          investments: quote.investments.map(({ userName, shares, totalZinthos, percent }) => ({
+            userName,
+            shares,
+            totalZinthos,
+            percent,
+          })),
           userShares: existingInvestment?.shares ?? 0,
           userKakera: user?.kakera ?? 0,
         },
@@ -3921,6 +3933,12 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         success: true,
         data: {
           ...result,
+          character: { ...result.character, owner: publicPerson(result.character.owner) },
+          refundedCompetitors: result.refundedCompetitors?.map(({ name, refundedZinthos, shares }) => ({
+            name,
+            refundedZinthos,
+            shares,
+          })),
           remainingKakera: updatedUser?.kakera ?? 0,
         },
       });
@@ -3964,7 +3982,19 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
       try {
         const result = await covetService.covet(session.userId, characterId);
-        return reply.send({ success: true, data: result });
+        return reply.send({
+          success: true,
+          data: {
+            ...result,
+            covet: {
+              id: result.covet.id,
+              characterId: result.covet.characterId,
+              status: result.covet.status,
+              createdAt: result.covet.createdAt,
+            },
+            owner: publicPerson(result.owner),
+          },
+        });
       } catch (err: any) {
         return reply.status(400).send({
           success: false,
@@ -4011,7 +4041,16 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
       try {
         const covets = await covetService.getCharacterCovets(session.userId, characterId);
-        return reply.send({ success: true, data: covets });
+        return reply.send({
+          success: true,
+          data: covets.map(({ id, userName, userPublicId, status, createdAt }) => ({
+            id,
+            userName,
+            userPublicId,
+            status,
+            createdAt,
+          })),
+        });
       } catch (err: any) {
         return reply.status(400).send({
           success: false,

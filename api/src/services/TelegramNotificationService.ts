@@ -1252,7 +1252,7 @@ export class TelegramNotificationService {
     const markup = newReplyMarkup !== undefined ? newReplyMarkup : { inline_keyboard: [] };
     const isPhoto = Boolean(originalMsg?.photo);
     if (isPhoto) {
-      const originalCaption = originalMsg?.caption || '';
+      const originalCaption = this.escapeHtml(originalMsg?.caption || '');
       const newCaption = `${originalCaption}${appendText}`;
       const url = `https://api.telegram.org/bot${this.botToken}/editMessageCaption`;
       await fetch(url, {
@@ -1267,7 +1267,7 @@ export class TelegramNotificationService {
         }),
       });
     } else {
-      const originalText = originalMsg?.text || '';
+      const originalText = this.escapeHtml(originalMsg?.text || '');
       const newText = `${originalText}${appendText}`;
       const url = `https://api.telegram.org/bot${this.botToken}/editMessageText`;
       await fetch(url, {
