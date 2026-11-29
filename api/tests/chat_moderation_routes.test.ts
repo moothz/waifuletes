@@ -58,7 +58,6 @@ describe('Moderação do chat: denúncia, fila no admin, bloqueio com tempo e bo
     try {
       if (server?.prisma) {
         const userIds = Object.values(ids);
-        // Apagar a mensagem leva as denúncias junto (FK cascade), mas cobrimos os dois lados.
         await server.prisma.chatReport.deleteMany({
           where: { OR: [{ reporterId: { in: userIds } }, { authorId: { in: userIds } }] },
         });
@@ -175,7 +174,7 @@ describe('Moderação do chat: denúncia, fila no admin, bloqueio com tempo e bo
     expect(row).toMatchObject({ status: 'DISMISSED' });
   });
 
-  it('apagar a mensagem pela denuncia remove a mensagem e as denuncias dela', async () => {
+  it('apagar a mensagem pela denuncia remove a mensagem e fecha as denuncias dela', async () => {
     const { a, b, c } = players;
     const sent = await post(`${base(a)}/public/messages`, a, { text: 'apagar via denuncia' });
     const messageId = sent.json().data.messageId as string;
@@ -185,11 +184,84 @@ describe('Moderação do chat: denúncia, fila no admin, bloqueio com tempo e bo
     const deleted = await adminPost(`/api/admin/chat/reports/${r1.json().data.reportId}/resolve`, { action: 'delete' });
     expect(deleted.statusCode).toBe(200);
     expect(deleted.json().data.resolved).toBe('deleted');
+    expect(deleted.json().data.closedReports).toBe(2);
 
     const room = await getRoom(b);
     expect(room.some((m: any) => m.id === messageId)).toBe(false);
     expect(await server.prisma.chatMessage.count({ where: { id: messageId } })).toBe(0);
-    expect(await server.prisma.chatReport.count({ where: { messageId } })).toBe(0);
+    const rows = await server.prisma.chatReport.findMany({ where: { originalMessageId: messageId } });
+    expect(rows.map((r: any) => r.status)).toEqual(['DELETED', 'DELETED']);
+    expect(rows.every((r: any) => r.messageId === null && r.messageBody === 'apagar via denuncia')).toBe(true);
+  });
+
+  it('bloquear o autor depois de denunciar apaga a conversa, mas a denuncia fica na fila e ainda se resolve', async () => {
+    const { a, b } = players;
+    const sent = await post(`${base(b)}/with/${encodeURIComponent(a.publicId)}/messages`, b, {
+      text: 'privada denunciada antes do bloqueio',
+    });
+    expect(sent.statusCode).toBe(200);
+    const messageId = sent.json().data.messageId as string;
+    const report = await post(`${base(a)}/messages/${messageId}/report`, a, { reason: 'HARASSMENT' });
+    expect(report.statusCode).toBe(200);
+    const reportId = report.json().data.reportId as string;
+
+    const blocked = await post(`${base(a)}/with/${encodeURIComponent(b.publicId)}/block`, a);
+    expect(blocked.statusCode).toBe(200);
+    expect(await server.prisma.chatMessage.count({ where: { id: messageId } })).toBe(0);
+
+    const list = await adminGet('/api/admin/chat/reports');
+    expect(list.statusCode).toBe(200);
+    const group = list.json().data.reports.find((r: any) => r.messageId === messageId);
+    expect(group).toMatchObject({
+      body: 'privada denunciada antes do bloqueio',
+      kind: 'TEXT',
+      inPublicRoom: false,
+      messageGone: true,
+      reportCount: 1,
+      reportIds: [reportId],
+    });
+    expect(group.author.publicId).toBe(b.publicId);
+
+    const resolved = await adminPost(`/api/admin/chat/reports/${reportId}/resolve`, { action: 'block', duration: '24h' });
+    expect(resolved.statusCode).toBe(200);
+    expect(resolved.json().data).toMatchObject({ resolved: 'block', closedReports: 1 });
+    const row = await server.prisma.chatReport.findUnique({ where: { id: reportId } });
+    expect(row).toMatchObject({ status: 'BLOCKED', resolvedBy: 'admin:web' });
+
+    const blockedSend = await post(`${base(b)}/public/messages`, b, { text: 'bloqueado pela denuncia' });
+    expect(blockedSend.statusCode).toBe(403);
+
+    await adminPost(`/api/admin/chat/users/${encodeURIComponent(b.publicId)}/unblock`, {});
+    await server.inject({ method: 'DELETE', url: `${base(a)}/with/${encodeURIComponent(b.publicId)}/block${q(a)}` });
+  });
+
+  it('o autor cancelar a conversa nao apaga a denuncia, e o botao do Telegram ainda decide', async () => {
+    const { a, c } = players;
+    const sent = await post(`${base(c)}/with/${encodeURIComponent(a.publicId)}/messages`, c, {
+      text: 'privada cancelada pelo autor',
+    });
+    const messageId = sent.json().data.messageId as string;
+    const report = await post(`${base(a)}/messages/${messageId}/report`, a, { reason: 'SCAM' });
+    const reportId = report.json().data.reportId as string;
+
+    const closed = await server.inject({
+      method: 'DELETE',
+      url: `${base(c)}/with/${encodeURIComponent(a.publicId)}${q(c)}`,
+    });
+    expect(closed.statusCode).toBe(200);
+    expect(await server.prisma.chatMessage.count({ where: { id: messageId } })).toBe(0);
+
+    const { telegram, answered, updated } = await fakeTelegram();
+    await telegram.handleCallback(
+      { id: 'q3', data: `chr_dis:${reportId}`, message: { chat: { id: 1 }, message_id: 3 } },
+      null,
+      await newChatService()
+    );
+
+    expect(answered).toEqual(['✔️ Denúncia descartada.']);
+    expect(updated.join('')).toContain('DENÚNCIA DESCARTADA');
+    const row = await server.prisma.chatReport.findUnique({ where: { id: reportId } });
+    expect(row).toMatchObject({ status: 'DISMISSED', messageId: null, messageBody: 'privada cancelada pelo autor' });
   });
 
   it('o botao do Telegram bloqueia e apaga, sem sair do chat do admin', async () => {
@@ -199,22 +271,8 @@ describe('Moderação do chat: denúncia, fila no admin, bloqueio com tempo e bo
     const report = await post(`${base(a)}/messages/${messageId}/report`, a, { reason: 'HARASSMENT' });
     const reportId = report.json().data.reportId as string;
 
-    const { TelegramNotificationService } = await import('../src/services/TelegramNotificationService.js');
-    const { ChatService } = await import('../src/services/ChatService.js');
-    const { CharacterService } = await import('../src/services/CharacterService.js');
-
-    const telegram = new TelegramNotificationService(server.redis);
-    (telegram as any).botToken = 'token-de-teste';
-    const answered: string[] = [];
-    const updated: string[] = [];
-    (telegram as any).answerCallback = async (_q: string, text: string) => {
-      answered.push(text);
-    };
-    (telegram as any).updateTelegramMessage = async (_c: any, _m: any, _msg: any, appendText: string) => {
-      updated.push(appendText);
-    };
-
-    const chatService = new ChatService(server.prisma, server.redis, new CharacterService(server.prisma, server.redis));
+    const { telegram, answered, updated } = await fakeTelegram();
+    const chatService = await newChatService();
     const callback = { id: 'q1', data: `chr_blk:${reportId}:7d`, message: { chat: { id: 1 }, message_id: 1 } };
     await telegram.handleCallback(callback, null, chatService);
 
@@ -257,6 +315,27 @@ describe('Moderação do chat: denúncia, fila no admin, bloqueio com tempo e bo
     const row = await server.prisma.chatReport.findFirst({ where: { id: report.json().data.reportId } });
     expect(row?.status).toBe('OPEN');
   });
+
+  async function fakeTelegram() {
+    const { TelegramNotificationService } = await import('../src/services/TelegramNotificationService.js');
+    const telegram = new TelegramNotificationService(server.redis);
+    (telegram as any).botToken = 'token-de-teste';
+    const answered: string[] = [];
+    const updated: string[] = [];
+    (telegram as any).answerCallback = async (_q: string, text: string) => {
+      answered.push(text);
+    };
+    (telegram as any).updateTelegramMessage = async (_c: any, _m: any, _msg: any, appendText: string) => {
+      updated.push(appendText);
+    };
+    return { telegram, answered, updated };
+  }
+
+  async function newChatService() {
+    const { ChatService } = await import('../src/services/ChatService.js');
+    const { CharacterService } = await import('../src/services/CharacterService.js');
+    return new ChatService(server.prisma, server.redis, new CharacterService(server.prisma, server.redis));
+  }
 
   async function getRoom(p: Player) {
     const res = await server.inject({ method: 'GET', url: `${base(p)}/public${q(p)}` });

@@ -2901,6 +2901,7 @@ function renderChatReports() {
     const reasons = (report.reasons || []).map((r) => CHAT_REPORT_REASON_LABELS[r] || r).join(', ');
     const sentAt = report.sentAt ? new Date(report.sentAt).toLocaleString('pt-BR') : '-';
     const where = report.inPublicRoom ? 'sala pública' : 'chat privado';
+    const gone = report.messageGone ? '<span>· mensagem já saiu do chat</span>' : '';
     const reporters = (report.reporters || []).join(', ');
     const blocked = report.blocked
       ? `<span class="chat-report-blocked">🚫 bloqueado${report.blockedUntil === 'forever' ? ' pra sempre' : ` até ${new Date(report.blockedUntil).toLocaleString('pt-BR')}`}</span>`
@@ -2920,6 +2921,7 @@ function renderChatReports() {
           <strong>${escapeHtml(report.author?.name || 'sem nome')}</strong>
           <span>· ${report.reportCount || 1} denúncia(s)</span>
           <span>· ${escapeHtml(where)}</span>
+          ${gone}
           ${blocked}
         </div>
         <div class="chat-report-body">${escapeHtml(report.body || '[sem texto]')}</div>

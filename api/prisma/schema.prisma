@@ -543,22 +543,28 @@ model ChatBlock {
 }
 
 model ChatReport {
-  id         String           @id @default(cuid())
-  messageId  String           @map("message_id")
-  reporterId String           @map("reporter_id")
-  authorId   String           @map("author_id")
-  reason     ChatReportReason
-  status     ChatReportStatus @default(OPEN)
-  note       String?
-  resolvedBy String?          @map("resolved_by")
-  resolvedAt DateTime?        @map("resolved_at")
-  createdAt  DateTime         @default(now()) @map("created_at")
+  id                String           @id @default(cuid())
+  messageId         String?          @map("message_id")
+  originalMessageId String           @map("original_message_id")
+  reporterId        String           @map("reporter_id")
+  authorId          String           @map("author_id")
+  messageBody       String           @map("message_body")
+  messageKind       ChatMessageKind  @map("message_kind")
+  messageSentAt     DateTime         @map("message_sent_at")
+  inPublicRoom      Boolean          @map("in_public_room")
+  reason            ChatReportReason
+  status            ChatReportStatus @default(OPEN)
+  note              String?
+  resolvedBy        String?          @map("resolved_by")
+  resolvedAt        DateTime?        @map("resolved_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
 
-  message  ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  reporter User        @relation("ChatReporter", fields: [reporterId], references: [id], onDelete: Cascade)
-  author   User        @relation("ChatReportedAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  message  ChatMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  reporter User         @relation("ChatReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  author   User         @relation("ChatReportedAuthor", fields: [authorId], references: [id], onDelete: Cascade)
 
-  @@unique([messageId, reporterId])
+  @@unique([originalMessageId, reporterId])
+  @@index([messageId])
   @@index([status, createdAt])
   @@index([authorId])
   @@map("chat_reports")

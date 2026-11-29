@@ -46,6 +46,12 @@ export const REPORT_REASON_LABELS: Record<ChatReportReason, string> = {
   OTHER: 'Outro',
 };
 
+const REPORT_ACTION_STATUS = {
+  delete: 'DELETED',
+  block: 'BLOCKED',
+  dismiss: 'DISMISSED',
+} as const satisfies Record<string, ChatReportStatus>;
+
 /** Tempos de bloqueio do chat: os mesmos do bloqueio por sugestao (BLOCK_SECONDS). */
 export const CHAT_BLOCK_DURATIONS = BLOCK_DURATIONS;
 export type ChatBlockDuration = SuggestionBlockDuration;
@@ -589,7 +595,7 @@ export class ChatService {
 
       const message = await this.prisma.chatMessage.findUnique({
         where: { id: messageId },
-        select: { id: true, authorId: true },
+        select: { id: true, authorId: true, body: true, kind: true, createdAt: true, threadId: true },
       });
       if (!message) {
         throw new DomainError('CHAT_MESSAGE_NOT_FOUND', 'Mensagem não encontrada.', 404);
@@ -601,16 +607,28 @@ export class ChatService {
       await this.rateLimit('report', meId);
 
       const existing = await this.prisma.chatReport.findUnique({
-        where: { messageId_reporterId: { messageId, reporterId: meId } },
+        where: { originalMessageId_reporterId: { originalMessageId: messageId, reporterId: meId } },
         select: { id: true },
       });
       const report = existing
         ? await this.prisma.chatReport.update({ where: { id: existing.id }, data: { reason: chosen } })
         : await this.prisma.chatReport.create({
-            data: { messageId, reporterId: meId, authorId: message.authorId, reason: chosen },
+            data: {
+              messageId,
+              originalMessageId: messageId,
+              reporterId: meId,
+              authorId: message.authorId,
+              messageBody: message.body,
+              messageKind: message.kind,
+              messageSentAt: message.createdAt,
+              inPublicRoom: message.threadId === null,
+              reason: chosen,
+            },
           });
 
-      const openCount = await this.prisma.chatReport.count({ where: { messageId, status: 'OPEN' } });
+      const openCount = await this.prisma.chatReport.count({
+        where: { originalMessageId: messageId, status: 'OPEN' },
+      });
       setAttrs({
         'waifu.chat.report_reason': chosen.toLowerCase(),
         'waifu.chat.report_open': openCount,
@@ -631,19 +649,18 @@ export class ChatService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit,
       include: {
-        message: { select: { id: true, body: true, kind: true, createdAt: true, threadId: true } },
         author: { select: { publicId: true, name: true } },
         reporter: { select: { publicId: true, name: true } },
       },
     });
 
-    type Row = typeof rows[number];
     type Group = {
       messageId: string;
       body: string;
       kind: ChatMessageKind;
       sentAt: string;
       inPublicRoom: boolean;
+      messageGone: boolean;
       author: { publicId: string; name: string };
       reportIds: string[];
       reasons: ChatReportReason[];
@@ -655,12 +672,13 @@ export class ChatService {
 
     const groups = new Map<string, Group>();
     for (const row of rows) {
-      const group = groups.get(row.messageId) ?? {
-        messageId: row.messageId,
-        body: row.message.body,
-        kind: row.message.kind,
-        sentAt: row.message.createdAt.toISOString(),
-        inPublicRoom: row.message.threadId === null,
+      const group = groups.get(row.originalMessageId) ?? {
+        messageId: row.originalMessageId,
+        body: row.messageBody,
+        kind: row.messageKind,
+        sentAt: row.messageSentAt.toISOString(),
+        inPublicRoom: row.inPublicRoom,
+        messageGone: row.messageId === null,
         author: { publicId: row.author.publicId, name: row.author.name },
         reportIds: [],
         reasons: [],
@@ -674,7 +692,7 @@ export class ChatService {
       if (group.reporters.length < 5) group.reporters.push(row.reporter.name);
       group.reportCount += 1;
       if (row.createdAt.toISOString() < group.firstReportAt) group.firstReportAt = row.createdAt.toISOString();
-      groups.set(row.messageId, group);
+      groups.set(row.originalMessageId, group);
     }
 
     const reports: Array<Group & { blocked: boolean; blockedUntil: string | null }> = [];
@@ -697,25 +715,32 @@ export class ChatService {
   /** Decide uma denúncia: apaga a mensagem, bloqueia o autor ou descarta a denúncia. */
   async resolveReport(
     reportId: string,
-    action: 'delete' | 'block' | 'dismiss',
+    action: keyof typeof REPORT_ACTION_STATUS,
     moderatedBy: string,
     duration: ChatBlockDuration = '24h'
   ) {
     return withBusinessSpan('chat report.resolve', {}, async () => {
       const report = await this.prisma.chatReport.findUnique({
         where: { id: reportId },
-        select: { id: true, messageId: true, authorId: true },
+        select: { messageId: true, originalMessageId: true, authorId: true },
       });
       if (!report) {
         throw new DomainError('CHAT_REPORT_NOT_FOUND', 'Denúncia não encontrada.', 404);
       }
-      setAttrs({ 'waifu.chat.report_action': action });
+      setAttrs({ 'waifu.chat.report_action': action, 'waifu.chat.report_message_gone': report.messageId === null });
+
+      const closeOpenReports = () =>
+        this.prisma.chatReport.updateMany({
+          where: { originalMessageId: report.originalMessageId, status: 'OPEN' },
+          data: { status: REPORT_ACTION_STATUS[action], resolvedBy: moderatedBy, resolvedAt: new Date() },
+        });
 
       if (action === 'delete') {
-        // A mensagem sai do banco e as denúncias dela vão junto (FK cascade). O registro do
-        // que foi apagado fica no cartão do Telegram e no span; é o que o painel precisa.
-        await this.prisma.chatMessage.delete({ where: { id: report.messageId } });
-        return { resolved: 'deleted' as const, closedReports: 0 };
+        const [, closed] = await this.prisma.$transaction([
+          this.prisma.chatMessage.deleteMany({ where: { id: report.originalMessageId } }),
+          closeOpenReports(),
+        ]);
+        return { resolved: 'deleted' as const, closedReports: closed.count };
       }
 
       let blockResult: { expiresAt: string | null } | null = null;
@@ -723,11 +748,7 @@ export class ChatService {
         blockResult = await this.blockFromChat(report.authorId, duration, moderatedBy);
       }
 
-      const status: ChatReportStatus = action === 'block' ? 'BLOCKED' : 'DISMISSED';
-      const { count } = await this.prisma.chatReport.updateMany({
-        where: { messageId: report.messageId, status: 'OPEN' },
-        data: { status, resolvedBy: moderatedBy, resolvedAt: new Date() },
-      });
+      const { count } = await closeOpenReports();
       return { resolved: action, closedReports: count, blockedUntil: blockResult?.expiresAt ?? null };
     });
   }
@@ -736,19 +757,20 @@ export class ChatService {
     const report = await this.prisma.chatReport.findUnique({
       where: { id: reportId },
       include: {
-        message: { select: { id: true, body: true, kind: true } },
         author: { select: { publicId: true, name: true } },
         reporter: { select: { publicId: true, name: true } },
       },
     });
     if (!report) return;
-    const openCount = await this.prisma.chatReport.count({ where: { messageId: report.messageId, status: 'OPEN' } });
+    const openCount = await this.prisma.chatReport.count({
+      where: { originalMessageId: report.originalMessageId, status: 'OPEN' },
+    });
     try {
       await this.telegramService.notifyChatReport({
         reportId: report.id,
-        messageId: report.messageId,
-        body: report.message.body,
-        kind: report.message.kind,
+        messageId: report.originalMessageId,
+        body: report.messageBody,
+        kind: report.messageKind,
         reasonLabel: REPORT_REASON_LABELS[report.reason],
         authorName: report.author.name,
         authorPublicId: report.author.publicId,
