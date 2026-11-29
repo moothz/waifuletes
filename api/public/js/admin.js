@@ -2992,3 +2992,45 @@ async function unblockChatPlayer(publicId, btn) {
   }
   await loadChatReports();
 }
+
+// Lightbox: clicar numa imagem da aba Sugestões amplia ela quase na altura toda da janela (Esc ou clique fecha)
+(function setupSuggestionImageLightbox() {
+  let overlay = null;
+
+  function close() {
+    if (overlay) overlay.classList.add('hidden');
+  }
+
+  function open(src) {
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'suggestion-image-lightbox';
+      overlay.className = 'hidden';
+      overlay.style.cssText = 'position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,0.85); display: flex; align-items: center; justify-content: center; cursor: zoom-out;';
+      const img = document.createElement('img');
+      img.alt = '';
+      // Estica até a altura da janela (inclusive imagens pequenas) mantendo a proporção
+      img.style.cssText = 'height: 96vh; width: auto; max-width: 96vw; object-fit: contain; border-radius: 6px; box-shadow: 0 0 24px rgba(0,0,0,0.6);';
+      overlay.appendChild(img);
+      overlay.addEventListener('click', close);
+      document.body.appendChild(overlay);
+    }
+    overlay.querySelector('img').src = src;
+    overlay.classList.remove('hidden');
+  }
+
+  document.addEventListener('click', (e) => {
+    const img = e.target.closest && e.target.closest('#suggestions-list img');
+    if (!img) return;
+    e.preventDefault();
+    e.stopPropagation();
+    open(img.currentSrc || img.src);
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Escape' || e.key === 'Esc') && overlay && !overlay.classList.contains('hidden')) {
+      e.stopPropagation();
+      close();
+    }
+  }, true);
+})();

@@ -3757,3 +3757,8 @@ body.dark-mode .notification-mute-btn.is-muted {
   background: rgba(100, 116, 139, 0.18);
   color: var(--text-muted);
 }
+
+/* Aba Sugestões do admin: imagens ampliam no lightbox */
+#suggestions-list img {
+  cursor: zoom-in;
+}
