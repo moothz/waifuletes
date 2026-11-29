@@ -132,8 +132,12 @@ const envSchema = z.object({
   RANK_MULTIPLIER_MAX: z.coerce.number().min(1).default(5.0),
   DIVORCE_PAYOUT_MULTIPLIER: z.coerce.number().min(0.1).default(1.0),
   // Compensação ao dono quando uma denúncia de remoção é aprovada (múltiplo do valor cheio do divórcio)
+  // Comum, Incomum e Raro
   REPORT_REMOVAL_COMPENSATION_MULTIPLIER: z.coerce.number().min(0).default(20),
   REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER: z.coerce.number().min(0).default(30),
+  // Épico e Lendário
+  REPORT_REMOVAL_COMPENSATION_MULTIPLIER_HIGH: z.coerce.number().min(0).default(15),
+  REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER_HIGH: z.coerce.number().min(0).default(20),
 
   // Flags dos Classificados (Mercado)
   MARKET_ALLOW_RUNAS_OFFER: z.preprocess(

@@ -78,7 +78,7 @@ describe('🔞 Compensação por denúncia de remoção aprovada', () => {
       character: {
         id: 'char_x',
         name: 'Personagem X',
-        baseRarity: 'EPIC',
+        baseRarity: 'RARE',
         rarityRank: 1,
       },
     };
@@ -90,7 +90,7 @@ describe('🔞 Compensação por denúncia de remoção aprovada', () => {
     return service
       .getCharacterRarityRankAndTotal(haremEntry.character)
       .then(({ multiplier }) =>
-        calculateDivorceRefund('EPIC' as any, 2, {
+        calculateDivorceRefund(haremEntry.character.baseRarity as any, 2, {
           isSoulmate: false,
           inflationMultiplier: 1.0,
           dailyDivorceRate: 1.0,
@@ -133,6 +133,19 @@ describe('🔞 Compensação por denúncia de remoção aprovada', () => {
     expect(res!.selfReported).toBe(true);
     expect(res!.compensationMultiplier).toBe(30);
     expect(res!.compensation).toBe(base * 30);
+  });
+
+  it('Épico e Lendário usam 15x (20x na autodenúncia)', async () => {
+    haremEntry.character.baseRarity = 'EPIC';
+    const base = await expectedDivorceValue();
+
+    const other = await new DivorceService(buildMockPrisma()).compensateReportRemoval('char_x', 'reporter_other');
+    expect(other!.compensationMultiplier).toBe(15);
+    expect(other!.compensation).toBe(base * 15);
+
+    haremEntry.character.baseRarity = 'LEGENDARY';
+    const self = await new DivorceService(buildMockPrisma()).compensateReportRemoval('char_x', 'owner1');
+    expect(self!.compensationMultiplier).toBe(20);
   });
 
   it('não paga nada se ninguém for casado com o personagem', async () => {

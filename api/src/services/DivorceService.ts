@@ -546,8 +546,9 @@ export class DivorceService {
   /**
    * Compensa o dono quando o admin aprova uma denúncia que remove o personagem do catálogo.
    * O personagem sai do harém (como um divórcio) e o dono recebe o valor cheio do divórcio
-   * (sem o soft limite diário) vezes REPORT_REMOVAL_COMPENSATION_MULTIPLIER, ou vezes
-   * REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER se foi o próprio dono quem denunciou.
+   * (sem o soft limite diário) vezes REPORT_REMOVAL_COMPENSATION_MULTIPLIER (20x), ou vezes
+   * REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER (30x) se foi o próprio dono quem denunciou.
+   * Épico e Lendário usam as variantes _HIGH (15x / 20x).
    * Não conta no limite diário de divórcios. Deve rodar antes de desativar o personagem,
    * para que a posição no rank da raridade ainda o considere.
    * Retorna null se ninguém for casado com o personagem.
@@ -589,9 +590,10 @@ export class DivorceService {
     });
 
     const selfReported = Boolean(reporterUserId && reporterUserId === userId);
-    const compensationMultiplier = selfReported
-      ? config.REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER
-      : config.REPORT_REMOVAL_COMPENSATION_MULTIPLIER;
+    const highRarity = character.baseRarity === 'EPIC' || character.baseRarity === 'LEGENDARY';
+    const compensationMultiplier = highRarity
+      ? (selfReported ? config.REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER_HIGH : config.REPORT_REMOVAL_COMPENSATION_MULTIPLIER_HIGH)
+      : (selfReported ? config.REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER : config.REPORT_REMOVAL_COMPENSATION_MULTIPLIER);
     const compensation = Math.max(0, Math.round(refund.fullNetKakera * compensationMultiplier));
 
     setAttrs({
