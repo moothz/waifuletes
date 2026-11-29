@@ -12,7 +12,9 @@ import {
 } from '../src/services/MarketInvestmentService.js';
 import {
   SOULMATE_DIVORCE_VALUES,
-  SOULMATE_RANKING_SCORES,
+  KEY_RANKING_FULL_POINTS,
+  SOULMATE_RANKING_BONUS_RATE,
+  keyRankingPoints,
   MARRIED_KEY_PROGRESSION_WEIGHTS,
   calculateCharacterSharePricing,
 } from '../src/utils/rarityCalculator.js';
@@ -126,16 +128,21 @@ describe('💎 Cotas, Escalonamento de Preços e Rebalanceamento de Soulmates', 
     expect(fallbackWeights[8]).toBe(1.00);
   });
 
-  it('deve ter SOULMATE_RANKING_SCORE configurado como 2100 (redução de 30% em relação a 3000)', () => {
-    expect(config.SOULMATE_RANKING_SCORE).toBe(2100);
-    expect(3000 * 0.70).toBe(2100);
-  });
-
-  it('deve ter SOULMATE_RANKING_SCORES escalonados por raridade', () => {
-    expect(SOULMATE_RANKING_SCORES.LEGENDARY).toBe(2200);
-    expect(SOULMATE_RANKING_SCORES.EPIC).toBe(1300);
-    expect(SOULMATE_RANKING_SCORES.RARE).toBe(800);
-    expect(SOULMATE_RANKING_SCORES.UNCOMMON).toBe(500);
-    expect(SOULMATE_RANKING_SCORES.COMMON).toBe(200);
+  it('chaves pontuam por raridade a partir da 2ª e o Soulmate ganha +30%', () => {
+    expect(KEY_RANKING_FULL_POINTS).toEqual({ LEGENDARY: 2200, EPIC: 1300, RARE: 800, UNCOMMON: 500, COMMON: 200 });
+    expect(SOULMATE_RANKING_BONUS_RATE).toBe(0.3);
+    // 1ª chave vem com o casamento e não pontua
+    expect(keyRankingPoints('LEGENDARY', 1, false)).toBe(0);
+    // cada chave extra vale 1/9 do valor cheio
+    expect(keyRankingPoints('RARE', 4, false)).toBe(Math.floor((3 * 800) / 9));
+    expect(keyRankingPoints('COMMON', 9, false)).toBe(Math.floor((8 * 200) / 9));
+    // Soulmate: valor cheio +30%
+    expect(keyRankingPoints('COMMON', 10, true)).toBe(260);
+    expect(keyRankingPoints('UNCOMMON', 10, true)).toBe(650);
+    expect(keyRankingPoints('RARE', 10, true)).toBe(1040);
+    expect(keyRankingPoints('EPIC', 10, true)).toBe(1690);
+    expect(keyRankingPoints('LEGENDARY', 10, true)).toBe(2860);
+    // registro de Soulmate conta cheio mesmo com menos chaves
+    expect(keyRankingPoints('EPIC', 3, true)).toBe(1690);
   });
 });

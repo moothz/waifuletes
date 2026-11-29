@@ -51,14 +51,30 @@ export const SOULMATE_DIVORCE_VALUES: Record<Rarity, number> = {
 export const SOULMATE_KEY_KAKERA_BONUS = 21000; // 21.000 Zinthos de bônus por chave para soulmates
 export const KEY_KAKERA_BONUS = 15; // Legado mantido para compatibilidade
 
-// Pontuação de ranking de coleção concedida por Soulmate conforme a raridade base
-export const SOULMATE_RANKING_SCORES: Record<Rarity, number> = {
+// Ranking: pontos das chaves de um personagem ao chegar na 10ª chave, por raridade base.
+// A 1ª chave vem com o casamento e não pontua; cada chave extra vale 1/9 deste valor.
+export const KEY_RANKING_FULL_POINTS: Record<Rarity, number> = {
   LEGENDARY: 2200,
   EPIC: 1300,
   RARE: 800,
   UNCOMMON: 500,
   COMMON: 200,
 };
+
+// Ranking: bônus sobre os pontos das chaves quando o personagem vira Soulmate (+30%)
+export const SOULMATE_RANKING_BONUS_RATE = 0.3;
+
+/**
+ * Pontos de ranking das chaves de um personagem (espelha o SQL do leaderboard).
+ * @param keys chaves do personagem no harém
+ * @param isSoulmate já é Soulmate (10 chaves ou registro em soulmates)
+ */
+export function keyRankingPoints(rarity: Rarity, keys: number, isSoulmate: boolean): number {
+  const maxKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
+  const extraKeys = isSoulmate ? maxKeys - 1 : Math.max(0, Math.min(keys, maxKeys) - 1);
+  const base = (extraKeys * KEY_RANKING_FULL_POINTS[rarity]) / (maxKeys - 1);
+  return Math.floor(base * (isSoulmate ? 1 + SOULMATE_RANKING_BONUS_RATE : 1));
+}
 export const DIVORCE_PENALTY_RATE = 0.05; // 5% de taxa de divórcio
 
 // Escalonamento do Soft Limite diário de divórcio por raridade

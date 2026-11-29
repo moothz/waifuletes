@@ -1,0 +1,126 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import dotenv from 'dotenv';
+import path from 'path';
+
+dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
+dotenv.config();
+
+if (process.env.DATABASE_URL?.includes('postgres:5432')) {
+  process.env.DATABASE_URL = process.env.DATABASE_URL.replace('postgres:5432', '127.0.0.1:5433');
+}
+if (process.env.REDIS_URL?.includes('redis:6379')) {
+  process.env.REDIS_URL = process.env.REDIS_URL.replace('redis:6379', '127.0.0.1:6380');
+}
+
+const API_KEY = process.env.API_KEY || (process.env.API_KEYS ? process.env.API_KEYS.split(',')[0].trim() : '');
+
+/**
+ * POST /kakera/daily: bônus atrelado à última taxa de hospedagem paga, por dia de sequência
+ * (DAILY_HOSTING_BONUS_PERCENT; 150% no dia 7). Taxa de inativo não conta.
+ */
+describe('Daily: bônus de hospedagem por sequência', () => {
+  let server: any;
+  let cycle: { previousCycleStart: Date; currentCycleStart: Date };
+  const suffix = `${Date.now()}`;
+  const ids = {
+    streak7: `test_dailyhost_s7_${suffix}`,
+    streak1: `test_dailyhost_s1_${suffix}`,
+    inactive: `test_dailyhost_inact_${suffix}`,
+    noFee: `test_dailyhost_nofee_${suffix}`,
+  };
+  const allIds = Object.values(ids);
+
+  const seedUser = async (id: string, opts: { prevStreak?: number; fee?: number; inactive?: boolean }) => {
+    await server.prisma.user.create({ data: { id, name: 'Daily Host Tester', kakera: 0 } });
+    if (opts.prevStreak) {
+      await server.prisma.kakeraTransaction.create({
+        data: {
+          userId: id,
+          amount: 300,
+          reason: 'DAILY_REWARD',
+          metadata: { streak: opts.prevStreak },
+          createdAt: new Date(cycle.previousCycleStart.getTime() + 60 * 60 * 1000),
+        },
+      });
+    }
+    if (opts.fee) {
+      await server.prisma.kakeraTransaction.create({
+        data: {
+          userId: id,
+          amount: -opts.fee,
+          reason: 'HOSTING_FEE',
+          metadata: { totalFee: opts.fee, isInactive: Boolean(opts.inactive) },
+          createdAt: new Date(cycle.currentCycleStart.getTime() + 60 * 1000),
+        },
+      });
+    }
+  };
+
+  const claim = (userId: string) =>
+    server.inject({
+      method: 'POST',
+      url: '/kakera/daily',
+      headers: { authorization: `Bearer ${API_KEY}` },
+      payload: { userId },
+    });
+
+  beforeAll(async () => {
+    const { buildServer } = await import('../src/server.js');
+    server = await buildServer();
+    await server.ready();
+    const { CooldownService } = await import('../src/services/CooldownService.js');
+    cycle = new CooldownService(server.redis).getDailyCycleInfo();
+
+    await seedUser(ids.streak7, { prevStreak: 6, fee: 10000 });
+    await seedUser(ids.streak1, { fee: 10000 });
+    await seedUser(ids.inactive, { prevStreak: 6, fee: 70000, inactive: true });
+    await seedUser(ids.noFee, { prevStreak: 6 });
+  });
+
+  afterAll(async () => {
+    try {
+      if (server?.prisma) {
+        await server.prisma.kakeraTransaction.deleteMany({ where: { userId: { in: allIds } } });
+        await server.prisma.user.deleteMany({ where: { id: { in: allIds } } });
+      }
+      if (server?.redis) await server.redis.del(...allIds.map((id) => `cooldown:daily:${id}`));
+    } finally {
+      if (server) await server.close();
+    }
+  });
+
+  it('dia 7 devolve 150% da última taxa de hospedagem', async () => {
+    const res = await claim(ids.streak7);
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    expect(data.streak.current).toBe(7);
+    expect(data.hosting).toEqual({ feePaid: 10000, bonusPercent: 150, bonusAmount: 15000 });
+    expect(data.amount).toBe(data.baseAmount + data.streak.bonusAmount + data.wishlist.bonusAmount + 15000);
+
+    const tx = await server.prisma.kakeraTransaction.findFirst({
+      where: { userId: ids.streak7, reason: 'DAILY_REWARD' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(tx.amount).toBe(data.amount);
+    expect(tx.metadata.hostingBonusAmount).toBe(15000);
+  });
+
+  it('dia 1 não dá bônus de hospedagem', async () => {
+    const data = (await claim(ids.streak1)).json().data;
+    expect(data.streak.current).toBe(1);
+    expect(data.hosting.bonusAmount).toBe(0);
+  });
+
+  it('taxa cobrada como inativo não entra no bônus', async () => {
+    const data = (await claim(ids.inactive)).json().data;
+    expect(data.streak.current).toBe(7);
+    expect(data.hosting.feePaid).toBe(0);
+    expect(data.hosting.bonusAmount).toBe(0);
+  });
+
+  it('sem taxa de hospedagem recente, bônus zero', async () => {
+    const data = (await claim(ids.noFee)).json().data;
+    expect(data.hosting.bonusAmount).toBe(0);
+  });
+});
+

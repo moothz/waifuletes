@@ -19,6 +19,8 @@ import {
   RANK_MULTIPLIER_MAX,
   RANK_MULTIPLIER_EXPONENT,
   DIVORCE_PENALTY_RATE,
+  KEY_RANKING_FULL_POINTS,
+  SOULMATE_RANKING_BONUS_RATE,
 } from '../../utils/rarityCalculator.js';
 
 export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
@@ -107,7 +109,8 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
           rollScrapBonusCap: config.ROLL_SCRAP_BONUS_CAP,
           wishlistMaxItems: config.WISHLIST_MAX_ITEMS,
           soulmateKeysRequired: config.SOULMATE_KEYS_REQUIRED,
-          soulmateRankingScore: config.SOULMATE_RANKING_SCORE,
+          keyRankingFullPoints: KEY_RANKING_FULL_POINTS,
+          soulmateRankingBonusRate: SOULMATE_RANKING_BONUS_RATE,
           baseDailyZinthos: BASE_DAILY_ZINTHOS,
           rarityDays: RARITY_DAYS,
           marriedKeyProgressionWeights: MARRIED_KEY_PROGRESSION_WEIGHTS,

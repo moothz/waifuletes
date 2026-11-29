@@ -79,6 +79,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       ['Diária base e Dias por raridade', `${fmtInt(c.baseDailyZinthos)}/dia · [${c.rarityDays.COMMON}, ${c.rarityDays.UNCOMMON}, ${c.rarityDays.RARE}, ${c.rarityDays.EPIC}, ${c.rarityDays.LEGENDARY}] dias`, 'Base de cálculo de 4 cotas (1 chave) antes de inflação, escassez e rank.'],
       ['Escada de Soulmate (chaves 1→10)', c.marriedKeyProgressionWeights.map((w) => `${w}x`).join(' → '), 'Cada chave sobe de preço até o valor cheio na 10ª (Soulmate).'],
     ];
+    if (c.keyRankingFullPoints) {
+      const k = c.keyRankingFullPoints;
+      const extra = Math.max(1, (c.soulmateKeysRequired || 10) - 1);
+      const bonus = Number(c.soulmateRankingBonusRate || 0);
+      const soul = (v) => fmtInt(Math.floor(v * (1 + bonus)));
+      rows.push(
+        ['Ranking: pontos por chave', `C:${fmtInt(k.COMMON / extra)} · I:${fmtInt(k.UNCOMMON / extra)} · R:${fmtInt(k.RARE / extra)} · E:${fmtInt(k.EPIC / extra)} · L:${fmtInt(k.LEGENDARY / extra)}`, `A 1ª chave vem com o casamento e não pontua; cada chave a mais vale 1/${extra} do valor cheio da raridade.`],
+        ['Ranking: Soulmate', `+${Math.round(bonus * 100)}% → C:${soul(k.COMMON)} · I:${soul(k.UNCOMMON)} · R:${soul(k.RARE)} · E:${soul(k.EPIC)} · L:${soul(k.LEGENDARY)}`, 'Ao virar Soulmate, as chaves do personagem contam cheias e ganham o bônus.'],
+      );
+    }
 
     els.constTbody.innerHTML = rows
       .map(([name, val, reason]) => `<tr><td><strong>${name}</strong></td><td><code>${val}</code></td><td>${reason}</td></tr>`)

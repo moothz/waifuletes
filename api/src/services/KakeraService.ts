@@ -2,6 +2,7 @@ import { PrismaClient, KakeraReason } from '@prisma/client';
 import { CooldownService } from './CooldownService.js';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
+import { setAttrs } from '../telemetry.js';
 
 /** Dias máximos da sequência do daily (a partir daí o bônus fica no do último dia). */
 export const DAILY_STREAK_MAX_DAYS = 7;
@@ -15,6 +16,20 @@ export const DAILY_STREAK_BONUS_PERCENT: Record<number, number> = {
   5: 40,
   6: 50,
   7: 100,
+};
+
+/**
+ * Bônus do daily atrelado à hospedagem: percentual da última taxa de hospedagem paga (ativa),
+ * por dia de sequência. No dia 7 devolve 1,5x o que o jogador pagou.
+ */
+export const DAILY_HOSTING_BONUS_PERCENT: Record<number, number> = {
+  1: 0,
+  2: 15,
+  3: 30,
+  4: 45,
+  5: 60,
+  6: 75,
+  7: 150,
 };
 
 /** Piso do valor base do daily (depois da variância). */
@@ -101,7 +116,29 @@ export class KakeraService {
     const wishlistMultiplier = Math.min(WISHLIST_DAILY_MULTIPLIER_CAP, 1 + wishlistCount / WISHLIST_DAILY_BONUS_DIVISOR);
     const wishlistBonusAmount = Math.round(baseAmount * (wishlistCount / WISHLIST_DAILY_BONUS_DIVISOR));
 
-    const amount = baseAmount + streakBonusAmount + wishlistBonusAmount;
+    // Bônus da hospedagem: % da última taxa paga desde o ciclo anterior. Taxa de inativo (inflada) não conta.
+    const hostingBonusPercent = DAILY_HOSTING_BONUS_PERCENT[currentStreak] ?? 0;
+    let hostingFeePaid = 0;
+    if (hostingBonusPercent > 0) {
+      const lastHostingTx = await this.prisma.kakeraTransaction.findFirst({
+        where: { userId, reason: 'HOSTING_FEE', createdAt: { gte: cycleInfo.previousCycleStart } },
+        orderBy: { createdAt: 'desc' },
+        select: { amount: true, metadata: true },
+      });
+      const isInactiveFee = Boolean((lastHostingTx?.metadata as any)?.isInactive);
+      if (lastHostingTx && !isInactiveFee) {
+        hostingFeePaid = Math.max(0, -lastHostingTx.amount);
+      }
+    }
+    const hostingBonusAmount = Math.round(hostingFeePaid * (hostingBonusPercent / 100));
+
+    const amount = baseAmount + streakBonusAmount + wishlistBonusAmount + hostingBonusAmount;
+    setAttrs({
+      'waifu.daily.streak': currentStreak,
+      'waifu.daily.amount': amount,
+      'waifu.daily.hosting_bonus': hostingBonusAmount,
+      'waifu.daily.hosting_bonus_percent': hostingBonusPercent,
+    });
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
@@ -125,6 +162,9 @@ export class KakeraService {
               wishlistCount,
               wishlistMultiplier,
               wishlistBonusAmount,
+              hostingFeePaid,
+              hostingBonusPercent,
+              hostingBonusAmount,
             },
           },
         });
@@ -140,6 +180,9 @@ export class KakeraService {
 
       if (wishlistBonusAmount > 0) {
         msg += ` 🌟 (+${wishlistBonusAmount} de Bônus Wishlist: ${wishlistCount}/${WISHLIST_DAILY_BONUS_DIVISOR})`;
+      }
+      if (hostingBonusAmount > 0) {
+        msg += ` 🏠 (+${hostingBonusAmount} de Bônus Hospedagem: ${hostingBonusPercent}% da taxa de ${hostingFeePaid})`;
       }
 
       return {
@@ -157,6 +200,11 @@ export class KakeraService {
             count: wishlistCount,
             bonusAmount: wishlistBonusAmount,
             multiplier: wishlistMultiplier,
+          },
+          hosting: {
+            feePaid: hostingFeePaid,
+            bonusPercent: hostingBonusPercent,
+            bonusAmount: hostingBonusAmount,
           },
           currency: config.CURRENCY_NAME,
           currencyEmoji: config.CURRENCY_EMOJI,

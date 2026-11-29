@@ -42,7 +42,8 @@ const SOURCE_FILES = [
 
 const IGNORED_CONSTANTS: Record<string, string> = {
   ALL_RARITIES: 'lista das raridades (enum), não é valor de balanceamento',
-  SOULMATE_RANKING_SCORES: 'pontuação de ranking de soulmates por raridade',
+  KEY_RANKING_FULL_POINTS: 'pontuação de ranking das chaves por raridade (não mexe em Zinthos)',
+  SOULMATE_RANKING_BONUS_RATE: 'bônus de ranking do Soulmate sobre as chaves (não mexe em Zinthos)',
   UNLISTED_OFFER_REJECTION_REASON: 'texto do motivo de recusa de oferta',
   UNLISTED_OFFER_REJECTION_DATA: 'campos gravados na oferta recusada, sem valor de moeda',
   RUN_LOCK_TTL_SECONDS: 'trava de execução da taxa de hospedagem (infraestrutura)',
@@ -101,7 +102,6 @@ const IGNORED_CONFIG_KEYS: Record<string, string> = {
   COTA_DAYS_EPIC: 'já exposto como market.RARITY_DAYS.EPIC',
   COTA_DAYS_LEGENDARY: 'já exposto como market.RARITY_DAYS.LEGENDARY',
   COTA_MARRIED_PROGRESSION_WEIGHTS: 'já exposto como market.MARRIED_KEY_PROGRESSION_WEIGHTS',
-  SOULMATE_RANKING_SCORE: 'pontuação de ranking de soulmates',
 };
 
 /** Achata como a rota: objetos viram NOME.CHAVE, arrays NOME.0, null vira "none". */
@@ -202,6 +202,7 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       'daily.DAILY_MIN_BASE_AMOUNT': kakera.DAILY_MIN_BASE_AMOUNT,
       'daily.WISHLIST_DAILY_BONUS_DIVISOR': kakera.WISHLIST_DAILY_BONUS_DIVISOR,
       'daily.WISHLIST_DAILY_MULTIPLIER_CAP': kakera.WISHLIST_DAILY_MULTIPLIER_CAP,
+      ...flat('daily.DAILY_HOSTING_BONUS_PERCENT', kakera.DAILY_HOSTING_BONUS_PERCENT),
       ...flat('limits.RARITY_DAILY_MARRY_LIMITS', cooldown.RARITY_DAILY_MARRY_LIMITS),
       ...flat('limits.RARITY_DAILY_TRADE_LIMITS', cooldown.RARITY_DAILY_TRADE_LIMITS),
       ...flat('divorce.RARITY_DIVORCE_VALUES', rarity.RARITY_DIVORCE_VALUES),

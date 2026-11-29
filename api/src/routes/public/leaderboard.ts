@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { CharacterService } from '../../services/CharacterService.js';
 import { isTrustedRequest } from '../../plugins/auth.js';
 import { config } from '../../config.js';
-import { SOULMATE_RANKING_SCORES } from '../../utils/rarityCalculator.js';
+import { KEY_RANKING_FULL_POINTS, SOULMATE_RANKING_BONUS_RATE } from '../../utils/rarityCalculator.js';
 
 export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
   const characterService = new CharacterService(fastify.prisma, fastify.redis);
@@ -212,6 +212,8 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
           ? Prisma.sql`AND (LOWER(u.name) LIKE ${'%' + cleanSearch.toLowerCase() + '%'} OR LOWER(COALESCE(u.harem_name, '')) LIKE ${'%' + cleanSearch.toLowerCase() + '%'})`
           : Prisma.empty;
 
+        const maxKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
+        const soulmateCond = Prisma.sql`(h.keys >= ${maxKeys}::int OR EXISTS (SELECT 1 FROM soulmates sm WHERE sm."userId" = h."userId" AND sm."characterId" = h."characterId"))`;
         topHarem = await fastify.prisma.$queryRaw`
           WITH user_harem_stats AS (
             SELECT 
@@ -229,21 +231,19 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
               count(h.id) FILTER (WHERE c."baseRarity" = 'LEGENDARY' AND c.is_mythic IS NOT TRUE)::int as "legendaryCount",
               coalesce(sum(h.keys) FILTER (WHERE c.is_mythic IS NOT TRUE), 0)::int as "totalKeys",
               (SELECT count(*)::int FROM soulmates s WHERE s."userId" = u.id) as "totalSoulmates",
-              (
-                SELECT coalesce(sum(
-                  CASE sc."baseRarity"::text
-                    WHEN 'LEGENDARY' THEN ${SOULMATE_RANKING_SCORES.LEGENDARY}
-                    WHEN 'EPIC' THEN ${SOULMATE_RANKING_SCORES.EPIC}
-                    WHEN 'RARE' THEN ${SOULMATE_RANKING_SCORES.RARE}
-                    WHEN 'UNCOMMON' THEN ${SOULMATE_RANKING_SCORES.UNCOMMON}
-                    WHEN 'COMMON' THEN ${SOULMATE_RANKING_SCORES.COMMON}
+              -- Chaves por raridade: cada chave além da 1ª vale 1/9 do valor cheio; Soulmate ganha o bônus
+              coalesce(sum(
+                (CASE WHEN ${soulmateCond} THEN ${maxKeys - 1}::int ELSE GREATEST(LEAST(h.keys, ${maxKeys}::int) - 1, 0) END)::numeric
+                * (CASE c."baseRarity"::text
+                    WHEN 'LEGENDARY' THEN ${KEY_RANKING_FULL_POINTS.LEGENDARY}::int
+                    WHEN 'EPIC' THEN ${KEY_RANKING_FULL_POINTS.EPIC}::int
+                    WHEN 'RARE' THEN ${KEY_RANKING_FULL_POINTS.RARE}::int
+                    WHEN 'UNCOMMON' THEN ${KEY_RANKING_FULL_POINTS.UNCOMMON}::int
+                    WHEN 'COMMON' THEN ${KEY_RANKING_FULL_POINTS.COMMON}::int
                     ELSE 0
-                  END
-                ), 0)::int
-                FROM soulmates s
-                JOIN characters sc ON sc.id = s."characterId"
-                WHERE s."userId" = u.id AND sc.is_mythic IS NOT TRUE
-              ) as "soulmatePoints"
+                  END)::numeric / ${maxKeys - 1}::numeric
+                * (CASE WHEN ${soulmateCond} THEN ${1 + SOULMATE_RANKING_BONUS_RATE}::numeric ELSE 1::numeric END)
+              ) FILTER (WHERE c.is_mythic IS NOT TRUE), 0) as "keyPoints"
             FROM users u
             JOIN harem_entries h ON h."userId" = u.id
             JOIN characters c ON c.id = h."characterId"
@@ -290,9 +290,8 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
               -- Lendário SEM Diminishing Returns (200 pts integrais sempre)
               "legendaryCount" * 200 +
 
-              -- Chaves e Soulmates escaladas por raridade
-              "totalKeys" * 1 +
-              "soulmatePoints"
+              -- Chaves por raridade (+30% no Soulmate)
+              FLOOR("keyPoints")::int
             )::int as "collectionPoints"
           FROM user_harem_stats
           ORDER BY "collectionPoints" DESC, "totalMarriages" DESC

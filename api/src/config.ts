@@ -126,7 +126,6 @@ const envSchema = z.object({
   COTA_HAREM_EXTRA_KEY_SURCHARGE_PERCENT: z.coerce.number().min(0).default(0.5),
   RANK_MULTIPLIER_MAX: z.coerce.number().min(1).default(5.0),
   DIVORCE_PAYOUT_MULTIPLIER: z.coerce.number().min(0.1).default(1.0),
-  SOULMATE_RANKING_SCORE: z.coerce.number().default(2100),
 
   // Flags dos Classificados (Mercado)
   MARKET_ALLOW_RUNAS_OFFER: z.preprocess(
