@@ -275,6 +275,8 @@ const Waifinder = {
       if (themeBtn) themeBtn.innerHTML = '<i class="fas fa-sun"></i>';
     }
 
+    this.setupLeaveGuard();
+
     document.getElementById('btn-waifinder-mute')?.addEventListener('click', () => WaifinderAudio.toggleMute());
     document.getElementById('btn-waifinder-mode')?.addEventListener('click', () => this.toggleMode());
 
@@ -456,6 +458,53 @@ const Waifinder = {
         return Number(entry._expiresAtMs) > now;
       })
       .sort((a, b) => Number(a._expiresAtMs) - Number(b._expiresAtMs));
+  },
+
+  /** Quantos rolls ainda livres para casar a pessoa perderia saindo da página agora. */
+  pendingRollsCount() {
+    if (!this.isAuthenticated()) return 0;
+    return this.getMarriableHistory().length;
+  },
+
+  /**
+   * Avisa antes de fechar/atualizar a página com rolls pendentes (ainda livres para casar).
+   * Links da própria página pedem confirmação com mensagem própria; fechar/atualizar usa o
+   * diálogo nativo do navegador (que não aceita texto personalizado).
+   */
+  setupLeaveGuard() {
+    this._leaveConfirmed = false;
+
+    window.addEventListener('beforeunload', (e) => {
+      if (this._leaveConfirmed || this.pendingRollsCount() <= 0) return;
+      e.preventDefault();
+      e.returnValue = '';
+      return '';
+    });
+
+    document.addEventListener('click', (e) => {
+      const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (!link || e.defaultPrevented) return;
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (link.target && link.target !== '_self') return;
+      if (link.hasAttribute('download')) return;
+      const href = link.getAttribute('href') || '';
+      if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+
+      const count = this.pendingRollsCount();
+      if (count <= 0) return;
+
+      const msg = count === 1
+        ? 'Você tem 1 roll pendente que ainda pode casar. Se sair da página, ele será perdido.\n\nDeseja sair mesmo assim?'
+        : `Você tem ${count} rolls pendentes que ainda pode casar. Se sair da página, eles serão perdidos.\n\nDeseja sair mesmo assim?`;
+      if (window.confirm(msg)) {
+        this._leaveConfirmed = true;
+      } else {
+        e.preventDefault();
+      }
+    }, true);
+
+    // Voltando pelo cache do navegador (bfcache), o aviso precisa valer de novo
+    window.addEventListener('pageshow', () => { this._leaveConfirmed = false; });
   },
 
   canOpenRollHistory() {
