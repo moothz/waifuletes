@@ -543,6 +543,135 @@ export class DivorceService {
     };
   }
 
+  /**
+   * Compensa o dono quando o admin aprova uma denúncia que remove o personagem do catálogo.
+   * O personagem sai do harém (como um divórcio) e o dono recebe o valor cheio do divórcio
+   * (sem o soft limite diário) vezes REPORT_REMOVAL_COMPENSATION_MULTIPLIER, ou vezes
+   * REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER se foi o próprio dono quem denunciou.
+   * Não conta no limite diário de divórcios. Deve rodar antes de desativar o personagem,
+   * para que a posição no rank da raridade ainda o considere.
+   * Retorna null se ninguém for casado com o personagem.
+   */
+  async compensateReportRemoval(characterId: string, reporterUserId?: string | null) {
+    return withBusinessSpan('divorce report_compensation', {}, () =>
+      this.compensateReportRemovalImpl(characterId, reporterUserId)
+    );
+  }
+
+  private async compensateReportRemovalImpl(characterId: string, reporterUserId?: string | null) {
+    const haremEntry = await this.prisma.haremEntry.findUnique({
+      where: { characterId },
+      include: { character: true },
+    });
+
+    if (!haremEntry) {
+      setAttrs({ 'waifu.divorce.report_compensated': false });
+      return null;
+    }
+
+    const { character, keys, userId } = haremEntry;
+    setAttrs({ 'waifu.user.id': userIdAttr(userId) });
+
+    const soulmateRecord = await this.prisma.soulmate.findUnique({
+      where: { userId_characterId: { userId, characterId: character.id } },
+    });
+    const isSoulmate = keys >= (config.SOULMATE_KEYS_REQUIRED ?? 10) || Boolean(soulmateRecord);
+    const inflationMultiplier = await this.getInflationMultiplier();
+    const { position: rarityPosition, total: rarityTotal, multiplier: rankMultiplier } =
+      await withSpan('divorce rank.lookup', {}, () => this.getCharacterRarityRankAndTotal(character));
+
+    const refund = calculateDivorceRefund(character.baseRarity, keys, {
+      isSoulmate,
+      inflationMultiplier,
+      dailyDivorceRate: 1.0,
+      rankMultiplier,
+      payoutMultiplier: config.DIVORCE_PAYOUT_MULTIPLIER,
+    });
+
+    const selfReported = Boolean(reporterUserId && reporterUserId === userId);
+    const compensationMultiplier = selfReported
+      ? config.REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER
+      : config.REPORT_REMOVAL_COMPENSATION_MULTIPLIER;
+    const compensation = Math.max(0, Math.round(refund.fullNetKakera * compensationMultiplier));
+
+    setAttrs({
+      'waifu.divorce.report_compensated': true,
+      'waifu.character.rarity': character.baseRarity,
+      'waifu.divorce.soulmate': isSoulmate,
+      'waifu.divorce.rank_multiplier': rankMultiplier,
+      'waifu.divorce.self_reported': selfReported,
+      'waifu.divorce.compensation_multiplier': compensationMultiplier,
+      'waifu.divorce.base_value': refund.fullNetKakera,
+      'waifu.kakera.amount': compensation,
+    });
+
+    let cancelledListings = 0;
+    const updatedUser = await this.prisma.$transaction(async (tx) => {
+      // Apagar pelo id garante que duas aprovações simultâneas não paguem duas vezes (a segunda falha aqui)
+      await tx.haremEntry.delete({ where: { id: haremEntry.id } });
+
+      await tx.soulmate.deleteMany({ where: { userId, characterId: character.id } });
+
+      cancelledListings = await this.cancelCharacterListings(
+        tx,
+        userId,
+        character.id,
+        'O personagem foi removido do catálogo por denúncia.'
+      );
+
+      await tx.$executeRaw`
+        UPDATE characters
+        SET "claimCount" = GREATEST(0, "claimCount" - 1)
+        WHERE id = ${character.id}
+      `;
+
+      const user = await tx.user.update({
+        where: { id: userId },
+        data: { kakera: { increment: compensation } },
+      });
+
+      await tx.kakeraTransaction.create({
+        data: {
+          userId,
+          amount: compensation,
+          reason: 'ADMIN_GRANT',
+          metadata: {
+            source: 'report_removal_compensation',
+            characterId: character.id,
+            characterName: character.name,
+            rarity: character.baseRarity,
+            keysAccumulated: keys,
+            isSoulmate,
+            inflationMultiplier,
+            rankMultiplier,
+            rarityPosition,
+            rarityTotal,
+            divorceValue: refund.fullNetKakera,
+            compensationMultiplier,
+            selfReported,
+          },
+        },
+      });
+
+      return user;
+    });
+
+    addEvent('tx.commit', { 'waifu.market.cancelled_listings': cancelledListings });
+
+    return {
+      userId,
+      characterId: character.id,
+      characterName: character.name,
+      divorceValue: refund.fullNetKakera,
+      compensationMultiplier,
+      compensation,
+      selfReported,
+      isSoulmate,
+      cancelledListings,
+      newKakeraBalance: updatedUser.kakera,
+    };
+  }
+
   async forceDivorce(userId: string, characterId: string) {
     const haremEntry = await this.prisma.haremEntry.findFirst({
       where: {

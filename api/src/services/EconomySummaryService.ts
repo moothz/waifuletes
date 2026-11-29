@@ -85,6 +85,7 @@ export const CREATION_REASONS = [
   'MARKET_REFUND',
   'ADMIN_GRANT:donor_bonus',
   'ADMIN_GRANT:slots_prize',
+  'ADMIN_GRANT:report_removal_compensation',
 ] as const;
 
 export interface EconomyFlow {

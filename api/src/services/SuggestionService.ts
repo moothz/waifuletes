@@ -11,6 +11,7 @@ import { TelegramNotificationService } from './TelegramNotificationService.js';
 import { NotificationService } from './NotificationService.js';
 import { RarityAdvisorService } from './RarityAdvisorService.js';
 import { rejectPendingOffersForListings } from './MarketService.js';
+import { DivorceService } from './DivorceService.js';
 import { withBusinessSpan, userIdAttr, setAttrs } from '../telemetry.js';
 
 export type SuggestionBlockDuration = '24h' | '7d' | '30d' | 'forever';
@@ -40,6 +41,7 @@ export class SuggestionService {
   private telegramService: TelegramNotificationService;
   private notificationService: NotificationService;
   private rarityAdvisorService: RarityAdvisorService;
+  private divorceService: DivorceService;
 
   constructor(
     private prisma: PrismaClient,
@@ -49,6 +51,7 @@ export class SuggestionService {
     this.telegramService = new TelegramNotificationService(this.redis);
     this.notificationService = new NotificationService(this.prisma);
     this.rarityAdvisorService = new RarityAdvisorService();
+    this.divorceService = new DivorceService(this.prisma, undefined, this.redis);
   }
 
   /**
@@ -1510,12 +1513,35 @@ export class SuggestionService {
 
       successMessage = `Personagem ${createdChar.name} criado e adicionado ao catálogo com sucesso!`;
     } else if (suggestion.type === 'DELETE_CHARACTER' && suggestion.characterId) {
+      // Quem era casado perde o personagem e recebe compensação (antes de desativar, para o rank ainda contar)
+      const compensation = await this.divorceService.compensateReportRemoval(
+        suggestion.characterId,
+        suggestion.userId
+      );
       await this.prisma.character.update({
         where: { id: suggestion.characterId },
         data: { isActive: false },
       });
       await this.cancelActiveListingsForCharacter(suggestion.characterId);
       successMessage = `Personagem desativado/removido do catálogo com sucesso.`;
+      if (compensation) {
+        const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
+        successMessage += ` Dono compensado com ${compensation.compensation} ${currency} (${compensation.compensationMultiplier}x o divórcio${compensation.selfReported ? ', autodenúncia' : ''}).`;
+        this.notificationService
+          .createNotification({
+            userId: compensation.userId,
+            type: 'SYSTEM',
+            title: 'Personagem removido do catálogo',
+            message: `${compensation.characterName} foi removido do catálogo após denúncia e saiu do seu harém. Você recebeu ${compensation.compensation} ${currency} de compensação (${compensation.compensationMultiplier}x o valor do divórcio).`,
+            metadata: {
+              characterId: compensation.characterId,
+              compensation: compensation.compensation,
+              compensationMultiplier: compensation.compensationMultiplier,
+            },
+            force: true,
+          })
+          .catch((err) => console.error('Erro ao notificar compensação por denúncia:', err));
+      }
     }
 
     // Notifica jogadores casados ou que têm na wishlist se houve alteração em waifu existente

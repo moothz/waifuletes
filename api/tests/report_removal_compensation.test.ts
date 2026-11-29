@@ -1,0 +1,177 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { DivorceService } from '../src/services/DivorceService.js';
+import { SuggestionService } from '../src/services/SuggestionService.js';
+import { calculateDivorceRefund } from '../src/utils/rarityCalculator.js';
+import { config } from '../src/config.js';
+
+/**
+ * Regra de negócio: quando o admin aprova uma denúncia de remoção (DELETE_CHARACTER),
+ * quem era casado com o personagem perde ele e recebe 20x o valor cheio do divórcio.
+ * Se foi o próprio dono quem denunciou, recebe 30x.
+ */
+describe('🔞 Compensação por denúncia de remoção aprovada', () => {
+  let calls: any[];
+  let haremEntry: any;
+
+  function buildMockPrisma(): any {
+    const tx: any = {
+      haremEntry: {
+        delete: async (args: any) => {
+          calls.push({ op: 'harem.delete', ...args });
+          return { id: 'harem_1' };
+        },
+      },
+      soulmate: {
+        deleteMany: async () => ({ count: 0 }),
+      },
+      user: {
+        update: async (args: any) => {
+          calls.push({ op: 'user.update', ...args });
+          return { kakera: 1000 + args.data.kakera.increment };
+        },
+      },
+      kakeraTransaction: {
+        create: async (args: any) => {
+          calls.push({ op: 'tx.create', ...args });
+          return {};
+        },
+      },
+      marketListing: {
+        findMany: async () => [],
+        updateMany: async () => ({ count: 0 }),
+      },
+      $executeRaw: async () => {
+        calls.push({ op: 'claimCount.decrement' });
+        return 1;
+      },
+    };
+
+    return {
+      $transaction: async (cb: any) => cb(tx),
+      $queryRaw: async () => [{ count: BigInt(0) }],
+      haremEntry: {
+        findUnique: async () => haremEntry,
+      },
+      soulmate: {
+        findUnique: async () => null,
+      },
+      character: {
+        count: async () => 100,
+        update: async (args: any) => {
+          calls.push({ op: 'character.update', ...args });
+          return {};
+        },
+      },
+      user: {
+        aggregate: async () => ({ _sum: { kakera: 1 } }),
+      },
+    };
+  }
+
+  beforeEach(() => {
+    calls = [];
+    haremEntry = {
+      id: 'harem_1',
+      userId: 'owner1',
+      characterId: 'char_x',
+      keys: 2,
+      character: {
+        id: 'char_x',
+        name: 'Personagem X',
+        baseRarity: 'EPIC',
+        rarityRank: 1,
+      },
+    };
+  });
+
+  function expectedDivorceValue(): number {
+    // rarityRank 1 de 100 → multiplicador de rank máximo; inflação 1.0 (circulação baixa no mock)
+    const service = new DivorceService(buildMockPrisma());
+    return service
+      .getCharacterRarityRankAndTotal(haremEntry.character)
+      .then(({ multiplier }) =>
+        calculateDivorceRefund('EPIC' as any, 2, {
+          isSoulmate: false,
+          inflationMultiplier: 1.0,
+          dailyDivorceRate: 1.0,
+          rankMultiplier: multiplier,
+          payoutMultiplier: config.DIVORCE_PAYOUT_MULTIPLIER,
+        }).fullNetKakera
+      ) as any;
+  }
+
+  it('paga 20x o divórcio cheio quando outra pessoa denunciou e tira o personagem do harém', async () => {
+    const service = new DivorceService(buildMockPrisma());
+    const base = await expectedDivorceValue();
+
+    const res = await service.compensateReportRemoval('char_x', 'reporter_other');
+
+    expect(config.REPORT_REMOVAL_COMPENSATION_MULTIPLIER).toBe(20);
+    expect(res).not.toBeNull();
+    expect(res!.selfReported).toBe(false);
+    expect(res!.compensationMultiplier).toBe(20);
+    expect(res!.divorceValue).toBe(base);
+    expect(res!.compensation).toBe(base * 20);
+
+    expect(calls.find((c) => c.op === 'harem.delete')?.where).toEqual({ id: 'harem_1' });
+    expect(calls.some((c) => c.op === 'claimCount.decrement')).toBe(true);
+    const credit = calls.find((c) => c.op === 'user.update');
+    expect(credit.where).toEqual({ id: 'owner1' });
+    expect(credit.data.kakera.increment).toBe(base * 20);
+    const txRow = calls.find((c) => c.op === 'tx.create');
+    expect(txRow.data.reason).toBe('ADMIN_GRANT');
+    expect(txRow.data.metadata.source).toBe('report_removal_compensation');
+  });
+
+  it('paga 30x quando o próprio dono denunciou', async () => {
+    const service = new DivorceService(buildMockPrisma());
+    const base = await expectedDivorceValue();
+
+    const res = await service.compensateReportRemoval('char_x', 'owner1');
+
+    expect(config.REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER).toBe(30);
+    expect(res!.selfReported).toBe(true);
+    expect(res!.compensationMultiplier).toBe(30);
+    expect(res!.compensation).toBe(base * 30);
+  });
+
+  it('não paga nada se ninguém for casado com o personagem', async () => {
+    haremEntry = null;
+    const service = new DivorceService(buildMockPrisma());
+
+    const res = await service.compensateReportRemoval('char_x', 'owner1');
+
+    expect(res).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('aprovação da denúncia compensa antes de desativar o personagem', async () => {
+    const prisma = buildMockPrisma();
+    prisma.characterSuggestion = {
+      findUnique: async () => ({
+        id: 'sug_1',
+        type: 'DELETE_CHARACTER',
+        status: 'PENDING',
+        characterId: 'char_x',
+        userId: 'owner1',
+        character: { id: 'char_x', name: 'Personagem X' },
+      }),
+      update: async (args: any) => ({ id: 'sug_1', ...args.data }),
+    };
+    prisma.userNotification = { create: async () => ({}) };
+    prisma.user.findUnique = async () => ({ mutedNotificationTypes: [] });
+    const redis: any = { keys: async () => [], del: async () => 0, get: async () => null, set: async () => 'OK' };
+    const service = new SuggestionService(prisma, redis, {} as any);
+    const spy = vi.spyOn(DivorceService.prototype, 'compensateReportRemoval');
+
+    const res = await service.approveSuggestion('sug_1', 'admin');
+
+    expect(spy).toHaveBeenCalledWith('char_x', 'owner1');
+    const deleteIdx = calls.findIndex((c) => c.op === 'harem.delete');
+    const deactivateIdx = calls.findIndex((c) => c.op === 'character.update');
+    expect(deleteIdx).toBeGreaterThanOrEqual(0);
+    expect(deactivateIdx).toBeGreaterThan(deleteIdx);
+    expect(res.data.message).toContain('30x');
+    spy.mockRestore();
+  });
+});
