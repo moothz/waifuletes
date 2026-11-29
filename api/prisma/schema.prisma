@@ -71,6 +71,13 @@ model User {
   notifications UserNotification[]
   collections   UserCollection[]
   mythicCharacters Character[]         @relation("MythicCreator")
+  chatThreadsLow  ChatThread[]         @relation("ChatThreadLow")
+  chatThreadsHigh ChatThread[]         @relation("ChatThreadHigh")
+  chatMessages    ChatMessage[]
+  chatBlocksGiven ChatBlock[]          @relation("ChatBlocker")
+  chatBlocksTaken ChatBlock[]          @relation("ChatBlocked")
+  chatReportsGiven ChatReport[]        @relation("ChatReporter")
+  chatReportsOn    ChatReport[]        @relation("ChatReportedAuthor")
 
   @@index([lastActiveAt])
   @@index([kakera(sort: Desc)])
@@ -333,6 +340,7 @@ model MarketListing {
   character      Character      @relation(fields: [characterId], references: [id], onDelete: Cascade)
   offers         MarketOffer[]
   notifications  MarketListingNotification[]
+  chatMessages   ChatMessage[]
 
   @@index([status, createdAt(sort: Desc)])
   @@index([userId, status])
@@ -436,6 +444,7 @@ enum NotificationType {
   COVET_RECEIVED
   SUGGESTION_APPROVED
   SUGGESTION_REJECTED
+  CHAT_REQUEST
   SYSTEM
 }
 
@@ -456,3 +465,107 @@ model UserNotification {
 }
 
 
+
+enum ChatThreadStatus {
+  PENDING
+  ACTIVE
+}
+
+enum ChatMessageKind {
+  TEXT
+  LISTING
+}
+
+enum ChatReportStatus {
+  OPEN
+  DELETED
+  BLOCKED
+  DISMISSED
+}
+
+enum ChatReportReason {
+  SPAM
+  HARASSMENT
+  SCAM
+  INAPPROPRIATE
+  OTHER
+}
+
+model ChatThread {
+  id            String           @id @default(cuid())
+  userLowId     String           @map("user_low_id")
+  userHighId    String           @map("user_high_id")
+  requesterId   String           @map("requester_id")
+  status        ChatThreadStatus @default(PENDING)
+  lastMessageAt DateTime         @default(now()) @map("last_message_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  userLow       User             @relation("ChatThreadLow", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh      User             @relation("ChatThreadHigh", fields: [userHighId], references: [id], onDelete: Cascade)
+  messages      ChatMessage[]
+
+  @@unique([userLowId, userHighId])
+  @@index([userHighId])
+  @@map("chat_threads")
+}
+
+model ChatMessage {
+  id        String          @id @default(cuid())
+  threadId  String?         @map("thread_id")
+  authorId  String          @map("author_id")
+  kind      ChatMessageKind @default(TEXT)
+  body      String          @default("")
+  listingId String?         @map("listing_id")
+  readAt    DateTime?       @map("read_at")
+  createdAt DateTime        @default(now()) @map("created_at")
+
+  thread    ChatThread?     @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author    User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  listing   MarketListing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  reports   ChatReport[]
+
+  @@index([threadId, createdAt])
+  @@index([authorId])
+  @@map("chat_messages")
+}
+
+model ChatBlock {
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker   User     @relation("ChatBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("ChatBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("chat_blocks")
+}
+
+model ChatReport {
+  id                String           @id @default(cuid())
+  messageId         String?          @map("message_id")
+  originalMessageId String           @map("original_message_id")
+  reporterId        String           @map("reporter_id")
+  authorId          String           @map("author_id")
+  messageBody       String           @map("message_body")
+  messageKind       ChatMessageKind  @map("message_kind")
+  messageSentAt     DateTime         @map("message_sent_at")
+  inPublicRoom      Boolean          @map("in_public_room")
+  reason            ChatReportReason
+  status            ChatReportStatus @default(OPEN)
+  note              String?
+  resolvedBy        String?          @map("resolved_by")
+  resolvedAt        DateTime?        @map("resolved_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+
+  message  ChatMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  reporter User         @relation("ChatReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  author   User         @relation("ChatReportedAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@unique([originalMessageId, reporterId])
+  @@index([messageId])
+  @@index([status, createdAt])
+  @@index([authorId])
+  @@map("chat_reports")
+}

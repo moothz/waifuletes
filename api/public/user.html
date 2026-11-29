@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Harém do Usuário • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261129-harem-colecoes">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261129-chat-harem">
+  <link rel="stylesheet" href="/css/chat.css?v=20261128-denuncias">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
@@ -90,6 +91,7 @@
         <button class="retro-tab" data-tab="tab-rankings"><i class="fas fa-trophy"></i> Rankings</button>
         <button class="retro-tab" data-tab="tab-harem"><i class="fas fa-ring"></i> Harém (<span id="harem-count">0</span>)</button>
         <button class="retro-tab" data-tab="tab-market"><i class="fas fa-store"></i> Classificados <span id="market-pending-badge" class="badge-tag hidden" style="background:#f59e0b;color:#000;margin-left:4px;font-weight:800;padding:3px 6px;border-radius:4px;font-size:11px;">0</span></button>
+        <button class="retro-tab" data-tab="tab-chat"><i class="fas fa-comments"></i> Chats <span id="chat-tab-badge" class="badge-tag hidden" style="background:#22c55e;color:#fff;margin-left:4px;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
         <button class="retro-tab" data-tab="tab-notifications"><i class="fas fa-bell"></i> Notificações <span id="notifications-count-badge" class="badge-tag hidden" style="background:#ef4444;color:#fff;margin-left:4px;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
         <a href="/sobre" class="retro-tab" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;"><i class="fas fa-info-circle"></i> Sobre</a>
       </div>
@@ -855,6 +857,58 @@
             <i class="fas fa-spinner fa-spin"></i> Carregando notificações...
           </div>
           <div id="notifications-list"></div>
+        </div>
+      </div>
+
+      <!-- Aba 7: Chats (seção isolada; a lógica fica em js/chat.js e o estilo em css/chat.css) -->
+      <div class="tab-content hidden" id="tab-chat">
+        <div class="retro-tabs retro-subtabs" id="chat-subtabs">
+          <button type="button" class="retro-subtab active" data-subtab="subtab-chat-private"><i class="fas fa-lock"></i> Privados <span id="chat-private-badge" class="badge-tag hidden" style="background:#22c55e;color:#fff;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
+          <button type="button" class="retro-subtab" data-subtab="subtab-chat-public"><i class="fas fa-globe"></i> Público</button>
+        </div>
+
+        <div class="subtab-content" id="subtab-chat-private">
+          <div class="chat-private-layout">
+            <div class="chat-conversation" id="chat-conversation">
+              <div class="chat-pane-empty" id="chat-conv-empty">
+                <i class="fas fa-comments"></i>
+                <p>Escolha uma conversa à direita.<br><span>Pedidos de mensagem aparecem aqui quando alguém puxa assunto com você.</span></p>
+              </div>
+              <div id="chat-conv-body" class="hidden">
+                <div class="chat-conv-head">
+                  <div class="chat-conv-peer" id="chat-conv-peer"></div>
+                  <div class="chat-conv-actions" id="chat-conv-actions"></div>
+                </div>
+                <div class="chat-messages" id="chat-conv-messages"></div>
+                <div class="chat-composer" id="chat-composer-private"></div>
+              </div>
+            </div>
+            <div class="chat-people" id="chat-people">
+              <div class="chat-people-group hidden" id="chat-requests-group">
+                <div class="chat-people-title"><i class="fas fa-envelope-open-text"></i> Solicitações de mensagem</div>
+                <div id="chat-requests-list"></div>
+              </div>
+              <div class="chat-people-group">
+                <div class="chat-people-title"><i class="fas fa-comments"></i> Conversas</div>
+                <div id="chat-threads-list"></div>
+              </div>
+              <div class="chat-people-group hidden" id="chat-blocked-group">
+                <div class="chat-people-title"><i class="fas fa-ban"></i> Bloqueados</div>
+                <div id="chat-blocked-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-content hidden" id="subtab-chat-public">
+          <div class="chat-public-room">
+            <div class="chat-public-head">
+              <span><i class="fas fa-globe"></i> Sala pública</span>
+              <span class="chat-public-hint">Todo jogador logado lê e escreve aqui. Clique no nome de alguém para puxar conversa privada.</span>
+            </div>
+            <div class="chat-messages" id="chat-public-messages"></div>
+            <div class="chat-composer" id="chat-composer-public"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -2130,5 +2184,6 @@
   <script src="/js/api.js?v=20261121-sugestoes-fix"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
   <script src="/js/user.js?v=20261129-harem-colecoes"></script>
+  <script src="/js/chat.js?v=20261129-chat-polling"></script>
 </body>
 </html>

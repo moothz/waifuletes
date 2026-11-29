@@ -430,6 +430,59 @@ export class TelegramNotificationService {
   }
 
   /**
+   * Cartão de denúncia de mensagem do chat, com botões para apagar, bloquear e descartar.
+   * Os tempos vêm de fora (BLOCK_DURATIONS do ChatService) para não criar uma segunda
+   * lista de tempos; quem define o tempo é o mesmo lugar do bloqueio por sugestão.
+   */
+  async notifyChatReport(data: {
+    reportId: string;
+    messageId: string;
+    body: string;
+    kind: string;
+    reasonLabel: string;
+    authorName: string;
+    authorPublicId: string;
+    reporterName: string;
+    openCount: number;
+    durations: string[];
+  }): Promise<void> {
+    if (!this.botToken || !this.chatId) return;
+
+    const preview = data.kind === 'LISTING' ? '[classificado anexado]' : data.body;
+    const trimmed = preview.length > 300 ? `${preview.slice(0, 300)}…` : preview;
+    const durationLabel = (d: string) => (d === 'forever' ? 'pra sempre' : d);
+
+    let text = '🚩 <b>Denúncia de mensagem do chat</b>\n';
+    text += `🧑 <b>Autor:</b> ${this.escapeHtml(data.authorName)}\n`;
+    text += `💬 <b>Mensagem:</b> <i>${this.escapeHtml(trimmed)}</i>\n`;
+    text += `🏷️ <b>Motivo:</b> ${this.escapeHtml(data.reasonLabel)}\n`;
+    text += `🙋 <b>Denunciado por:</b> ${this.escapeHtml(data.reporterName)}\n`;
+    text += `📊 <b>Denúncias abertas nesta mensagem:</b> ${data.openCount}\n`;
+    text += `📅 <b>Data:</b> ${this.formatBrazilDateTime()}`;
+
+    const userUrl = `${config.PUBLIC_BASE_URL}/user/${encodeURIComponent(data.authorPublicId)}`;
+    text += `\n🔗 <b>Ver jogador:</b> <a href="${userUrl}">${userUrl}</a>`;
+
+    const keyboard: any[][] = [[{ text: '🗑️ Apagar mensagem', callback_data: `chr_del:${data.reportId}` }]];
+    const blockRow: any[] = [];
+    for (const duration of data.durations) {
+      blockRow.push({ text: `🚫 ${durationLabel(duration)}`, callback_data: `chr_blk:${data.reportId}:${duration}` });
+      if (blockRow.length === 3) {
+        keyboard.push(blockRow);
+        blockRow.length = 0;
+      }
+    }
+    if (blockRow.length) keyboard.push(blockRow);
+    keyboard.push([{ text: '✔️ Descartar denúncia', callback_data: `chr_dis:${data.reportId}` }]);
+    keyboard.push([{ text: '🌐 Abrir Painel Admin', url: `${config.PUBLIC_BASE_URL}/admin` }]);
+
+    const sent = await this.sendMessage(text, { inline_keyboard: keyboard });
+    if (sent && this.redis) {
+      await this.redis.set(`telegram:chatreport:${data.reportId}:msg`, JSON.stringify(sent), 'EX', 7 * 86400);
+    }
+  }
+
+  /**
    * Constrói o teclado inline para denúncia de múltiplos rolls (1, 2, 3...)
    */
   buildMultiRollKeyboard(reportId: string, slots: Array<{ slot: number; removed?: boolean }>): any {
@@ -562,7 +615,7 @@ export class TelegramNotificationService {
   /**
    * Processa callback_query disparada ao clicar nos botões inline do Telegram
    */
-  async handleCallback(callbackQuery: any, suggestionService: any): Promise<void> {
+  async handleCallback(callbackQuery: any, suggestionService: any, chatService?: any): Promise<void> {
     if (!this.botToken || !callbackQuery) return;
 
     const queryId = callbackQuery.id;
@@ -594,7 +647,35 @@ export class TelegramNotificationService {
     }
 
     try {
-      if (data.startsWith('sug_app_img:')) {
+      if (data.startsWith('chr_del:') || data.startsWith('chr_blk:') || data.startsWith('chr_dis:')) {
+        if (!chatService) {
+          await this.answerCallback(queryId, 'Ação indisponível.');
+          return;
+        }
+
+        const action = data.startsWith('chr_del:') ? 'delete' : data.startsWith('chr_blk:') ? 'block' : 'dismiss';
+        const payload = data.slice(data.indexOf(':') + 1);
+        const [reportId, duration] = action === 'block' ? payload.split(':') : [payload];
+
+        await chatService.resolveReport(reportId, action, `telegram:${moderatorName}`, duration);
+
+        const stamp = ` por ${this.escapeHtml(moderatorName)} em ${this.formatBrazilDateTime()}`;
+        if (action === 'delete') {
+          await this.answerCallback(queryId, '🗑️ Mensagem apagada.');
+          await this.updateTelegramMessage(chatId, messageId, message, `\n\n🗑️ <b>MENSAGEM APAGADA</b>${stamp}`);
+        } else if (action === 'block') {
+          await this.answerCallback(queryId, `🚫 Autor bloqueado (${duration}).`);
+          await this.updateTelegramMessage(
+            chatId,
+            messageId,
+            message,
+            `\n\n🚫 <b>AUTOR BLOQUEADO (${this.escapeHtml(duration)})</b>${stamp}`
+          );
+        } else {
+          await this.answerCallback(queryId, '✔️ Denúncia descartada.');
+          await this.updateTelegramMessage(chatId, messageId, message, `\n\n✔️ <b>DENÚNCIA DESCARTADA</b>${stamp}`);
+        }
+      } else if (data.startsWith('sug_app_img:')) {
         const parts = data.replace('sug_app_img:', '').split(':');
         const suggestionId = parts[0];
         const photoAction = parts[1] as 'ADD' | 'REPLACE';

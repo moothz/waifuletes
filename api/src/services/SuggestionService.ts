@@ -15,6 +15,19 @@ import { withBusinessSpan, userIdAttr, setAttrs } from '../telemetry.js';
 
 export type SuggestionBlockDuration = '24h' | '7d' | '30d' | 'forever';
 
+/**
+ * Tempos de bloqueio aceitos pela moderação. Único lugar onde esses números existem:
+ * o bloqueio de chat (`ChatService`) usa o mesmo mapa para não divergir daqui.
+ */
+export const BLOCK_SECONDS: Record<SuggestionBlockDuration, number> = {
+  '24h': 86400,
+  '7d': 7 * 86400,
+  '30d': 30 * 86400,
+  forever: -1,
+};
+
+export const BLOCK_DURATIONS = Object.keys(BLOCK_SECONDS) as SuggestionBlockDuration[];
+
 export interface UserSuggestionBlockInfo {
   userId: string;
   duration: SuggestionBlockDuration;
@@ -140,14 +153,7 @@ export class SuggestionService {
       throw new DomainError('USER_NOT_FOUND', 'Usuário não encontrado.', 404);
     }
 
-    const DURATION_SECONDS: Record<SuggestionBlockDuration, number> = {
-      '24h': 86400,
-      '7d': 7 * 86400,
-      '30d': 30 * 86400,
-      'forever': -1,
-    };
-
-    const seconds = DURATION_SECONDS[duration];
+    const seconds = BLOCK_SECONDS[duration];
     if (seconds === undefined) {
       throw new DomainError('INVALID_DURATION', 'Duração de bloqueio inválida. Use: 24h, 7d, 30d ou forever.', 400);
     }
