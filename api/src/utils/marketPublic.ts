@@ -9,7 +9,7 @@
 
 type AnyRecord = Record<string, any>;
 
-function publicPerson(person: AnyRecord | null | undefined) {
+export function publicPerson(person: AnyRecord | null | undefined) {
   if (!person) return person ?? null;
   return { name: person.name ?? null, publicId: person.publicId ?? null };
 }
