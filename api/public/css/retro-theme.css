@@ -2970,6 +2970,130 @@ body.dark-mode .harem-hosting-badge.inactive-mode {
 }
 
 /* ========================================================
+   SANFONAS DE COLEÇÃO DO HARÉM (privado e público)
+   ======================================================== */
+#private-favorites-section,
+#private-collections-title,
+#private-harem-general-title,
+#public-favorites-section,
+#public-mythics-section,
+#public-harem-section-title {
+  scroll-margin-top: 70px;
+}
+
+.harem-collection {
+  background: var(--bg-card);
+  border: var(--border-retro);
+  border-radius: var(--radius-retro);
+  box-shadow: var(--shadow-retro-sm);
+  scroll-margin-top: 70px;
+}
+
+.harem-collection-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.harem-collection-summary::-webkit-details-marker {
+  display: none;
+}
+
+.harem-collection-chevron {
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.harem-collection[open] > .harem-collection-summary .harem-collection-chevron {
+  transform: rotate(90deg);
+}
+
+.harem-collection-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.harem-collection-count {
+  background: #3b82f6;
+  color: #fff;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.harem-collection-flag {
+  background: #ef4444;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.harem-collection-match {
+  background: #facc15;
+  color: #1f2937;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.harem-collection-body {
+  padding: 0 14px 14px;
+}
+
+.harem-collection-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.harem-collection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.harem-collection.has-search-match {
+  border-color: #facc15;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 0 14px rgba(250, 204, 21, 0.45), var(--shadow-retro-sm);
+}
+
+body.dark-mode .harem-collection.has-search-match {
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45), 0 0 18px rgba(250, 204, 21, 0.55), var(--shadow-retro-sm);
+}
+
+.harem-nav-collection-item.is-search-match {
+  border-color: #facc15;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.5);
+}
+
+.harem-empty-note {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 20px 14px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .harem-collection-summary {
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+
+  .harem-collection-body {
+    padding: 0 10px 12px;
+  }
+}
+
+/* ========================================================
    MEUS ANÚNCIOS (CLASSIFICADOS) - DIVISOR E DESTAQUE
    ======================================================== */
 .waifu-card.has-pending-offers {
