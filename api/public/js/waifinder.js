@@ -188,6 +188,7 @@ const Waifinder = {
   claimCooldownEndsAt: {},
   rollHistory: [],
   rollHistoryIndex: -1,
+  isHistoryOpen: false,
   _rollCountdownTimer: null,
   activeRoll: null,
   activePointerCard: null,
@@ -305,7 +306,7 @@ const Waifinder = {
 
     document.getElementById('btn-action-wishlist')?.addEventListener('click', () => {
       if (this.mode === 'ROLLING') {
-        this.handleGoBackRoll();
+        this.toggleRollHistory();
       } else {
         this.handleWishlist();
       }
@@ -325,16 +326,16 @@ const Waifinder = {
       if (this.hasOpenModal()) return;
 
       if (this.mode === 'ROLLING') {
-        // Modo Rollando: C = casar, R = roll, V = voltar ao roll anterior (ignora A, D e W!)
+        // Modo Rollando: C = casar, R = roll, H/V = histórico de rolls livres (ignora A, D e W!)
         if (key === 'r') {
           e.preventDefault();
           this.performRealRoll('left');
         } else if (key === 'c') {
           e.preventDefault();
           this.performMarry();
-        } else if (key === 'v') {
+        } else if (key === 'h' || key === 'v') {
           e.preventDefault();
-          this.handleGoBackRoll();
+          this.toggleRollHistory();
         } else if (key === 'g' || key === 's') {
           e.preventDefault();
           this.toggleGenderFilter();
@@ -444,41 +445,171 @@ const Waifinder = {
     } catch (_) {}
   },
 
-  findPreviousValidRollIndex(fromIndex = this.rollHistoryIndex) {
+  /** Rolls ainda livres para casar (dentro da janela), o que expira primeiro no topo. */
+  getMarriableHistory() {
     const now = Date.now();
-    const start = Math.min(fromIndex, this.rollHistory.length) - 1;
-    for (let i = start; i >= 0; i--) {
-      const entry = this.rollHistory[i];
-      if (entry && entry.character && Number(entry._expiresAtMs) > now) {
-        return i;
-      }
-    }
-    return -1;
+    return this.rollHistory
+      .filter((entry) => {
+        if (!entry || !entry.character || !entry.available) return false;
+        if (entry.isMythic || entry.character.isMythic) return false;
+        if (entry.instantMarriage || entry.marriedJustNow) return false;
+        return Number(entry._expiresAtMs) > now;
+      })
+      .sort((a, b) => Number(a._expiresAtMs) - Number(b._expiresAtMs));
   },
 
-  canGoBackRoll() {
+  canOpenRollHistory() {
     if (this.mode !== 'ROLLING' || this.isRolling || this.isMarrying) return false;
-    return this.findPreviousValidRollIndex() !== -1;
+    return this.isHistoryOpen || this.getMarriableHistory().length > 0;
   },
 
-  handleGoBackRoll() {
-    if (this.mode !== 'ROLLING' || this.isRolling || this.isMarrying) return;
+  updateHistoryButton() {
+    const btn = document.getElementById('btn-action-wishlist');
+    if (!btn || this.mode !== 'ROLLING') return;
+    const count = this.getMarriableHistory().length;
+    const label = this.isHistoryOpen ? 'Fechar' : 'Histórico';
+    const html = `<i class="fas ${this.isHistoryOpen ? 'fa-times' : 'fa-history'}"></i> ${label}${!this.isHistoryOpen && count > 0 ? ` <span class="waifinder-history-count">${count}</span>` : ''}`;
+    if (btn.innerHTML !== html) btn.innerHTML = html;
+    btn.disabled = !this.canOpenRollHistory();
+    btn.title = this.isHistoryOpen
+      ? 'Fechar o histórico (Atalho: H)'
+      : (count > 0
+        ? `Ver os ${count} roll(s) que ainda dá para casar (Atalho: H)`
+        : 'Nenhum roll livre para casar dentro do tempo');
+  },
 
-    const prevIdx = this.findPreviousValidRollIndex();
-    if (prevIdx === -1) {
+  toggleRollHistory() {
+    if (this.mode !== 'ROLLING' || this.isRolling || this.isMarrying) return;
+    if (this.isHistoryOpen) {
+      this.closeRollHistory();
+      return;
+    }
+    const list = this.getMarriableHistory();
+    if (list.length === 0) {
       WaifinderAudio.playError();
-      this.showToast('Nenhum roll anterior dentro do tempo de casamento.', '⏳');
+      this.showToast('Nenhum roll livre para casar dentro do tempo.', '⏳');
       this.saveRollHistory();
       this.updateModeUI();
       return;
     }
-
     WaifinderAudio.playPop();
+    this.openRollHistory();
+  },
+
+  openRollHistory() {
+    const deckEl = document.getElementById('waifinder-deck');
+    if (!deckEl) return;
     this.resetFloatingStamps();
-    this.rollHistoryIndex = prevIdx;
-    this.activeRoll = this.rollHistory[prevIdx];
-    this.renderRolledCard(this.activeRoll, { isGoBack: true });
+    this.isHistoryOpen = true;
+
+    const cardEl = deckEl.querySelector('.waifinder-card.card-layer-0');
+    const show = () => {
+      if (!this.isHistoryOpen) return;
+      this.activePointerCard = null;
+      this.renderRollHistoryList();
+      this.updateModeUI();
+    };
+    if (cardEl) {
+      // O card atual "vira" e do verso surge a lista
+      cardEl.classList.add('is-flipping-out');
+      setTimeout(show, 200);
+    } else {
+      show();
+    }
+  },
+
+  closeRollHistory() {
+    this.isHistoryOpen = false;
+    WaifinderAudio.playPop();
+    if (this.activeRoll) {
+      this.renderRolledCard(this.activeRoll, { isFlipIn: true });
+    } else {
+      this.renderRollingReadyState();
+    }
     this.updateModeUI();
+  },
+
+  historyRemainingText(entry) {
+    const remSecs = Math.max(0, Math.ceil((Number(entry._expiresAtMs) - Date.now()) / 1000));
+    return `${Math.floor(remSecs / 60)}:${String(remSecs % 60).padStart(2, '0')}`;
+  },
+
+  renderRollHistoryList() {
+    const deckEl = document.getElementById('waifinder-deck');
+    if (!deckEl) return;
+    const list = this.getMarriableHistory();
+    if (list.length === 0) {
+      this.isHistoryOpen = false;
+      if (this.activeRoll) this.renderRolledCard(this.activeRoll);
+      else this.renderRollingReadyState();
+      this.updateModeUI();
+      return;
+    }
+
+    const rows = list.map((entry) => {
+      const ch = entry.character;
+      const rarityKey = String(ch.baseRarity || ch.rarity || 'COMMON').toUpperCase();
+      const rarity = RARITY_MAP[rarityKey] || RARITY_MAP.COMMON;
+      const img = this.formatCardImg((ch.imageUrls && ch.imageUrls[0]) || ch.imageUrl || '', ch.id);
+      const cd = this.claimCooldownText(rarityKey);
+      const isCurrent = this.activeRoll && this.activeRoll.character?.id === ch.id;
+      return `
+        <button type="button" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
+          <img class="waifinder-history-img" src="${Api.escapeHtml(img)}" alt="${Api.escapeHtml(ch.name)}" loading="lazy" draggable="false" onerror="window.handleImgError(this)">
+          <span class="waifinder-history-info">
+            <span class="waifinder-history-name">${Api.escapeHtml(ch.name)}</span>
+            <span class="waifinder-history-meta">
+              <span class="waifinder-history-rarity" style="color:${rarity.color};">${rarity.label}</span>
+              ${cd ? `<span class="waifinder-history-cd" title="Cooldown de casamento desta raridade">💍 <span class="waifinder-rarity-cd" data-rarity="${rarityKey}">${cd}</span></span>` : ''}
+            </span>
+          </span>
+          <span class="waifinder-history-timer" data-expires-at="${Number(entry._expiresAtMs)}" title="Tempo restante para casar">⏳ ${this.historyRemainingText(entry)}</span>
+        </button>
+      `;
+    }).join('');
+
+    deckEl.innerHTML = `
+      <div class="waifinder-history-panel is-flipping-in">
+        <div class="waifinder-history-header">
+          <span><i class="fas fa-history"></i> Rolls livres para casar</span>
+          <small>Toque em um para abrir</small>
+        </div>
+        <div class="waifinder-history-list">${rows}</div>
+      </div>
+    `;
+
+    deckEl.querySelectorAll('.waifinder-history-row').forEach((rowEl) => {
+      rowEl.addEventListener('click', () => this.openHistoryEntry(rowEl.getAttribute('data-char-id')));
+    });
+  },
+
+  openHistoryEntry(charId) {
+    const idx = this.rollHistory.findIndex((entry) => String(entry?.character?.id) === String(charId));
+    const entry = this.rollHistory[idx];
+    if (!entry || Number(entry._expiresAtMs) <= Date.now()) {
+      WaifinderAudio.playError();
+      this.showToast('O tempo para casar com este personagem acabou.', '⌛');
+      this.renderRollHistoryList();
+      return;
+    }
+    WaifinderAudio.playPop();
+    this.isHistoryOpen = false;
+    this.rollHistoryIndex = idx;
+    this.activeRoll = entry;
+    this.renderRolledCard(entry, { isFlipIn: true });
+    this.updateModeUI();
+  },
+
+  /** Atualiza os timers da lista do histórico e tira quem expirou. */
+  tickRollHistoryList() {
+    if (!this.isHistoryOpen) return;
+    let expired = false;
+    document.querySelectorAll('.waifinder-history-timer[data-expires-at]').forEach((el) => {
+      const expMs = Number(el.getAttribute('data-expires-at')) || 0;
+      if (expMs <= Date.now()) expired = true;
+      else el.textContent = `⏳ ${this.historyRemainingText({ _expiresAtMs: expMs })}`;
+    });
+    if (expired) this.renderRollHistoryList();
   },
 
   startRollCountdownTimer() {
@@ -515,14 +646,8 @@ const Waifinder = {
       if (changed) {
         this.saveRollHistory();
       }
-      const btnWishlist = document.getElementById('btn-action-wishlist');
-      if (btnWishlist && this.mode === 'ROLLING') {
-        const canGoBack = this.canGoBackRoll();
-        btnWishlist.disabled = !canGoBack;
-        btnWishlist.title = canGoBack
-          ? 'Voltar ao roll anterior (Atalho: V)'
-          : 'Nenhum roll anterior disponível dentro do tempo de casamento';
-      }
+      this.tickRollHistoryList();
+      this.updateHistoryButton();
     }, 1000);
   },
 
@@ -535,6 +660,7 @@ const Waifinder = {
 
   enterRollingMode() {
     this.mode = 'ROLLING';
+    this.isHistoryOpen = false;
     this.activeRoll = null;
     this.activePointerCard = null;
     this.loadRollHistory();
@@ -547,6 +673,7 @@ const Waifinder = {
 
   enterLookingMode() {
     this.mode = 'LOOKING';
+    this.isHistoryOpen = false;
     this.stopRollCountdownTimer();
     this.activeRoll = null;
     this.activePointerCard = null;
@@ -575,13 +702,8 @@ const Waifinder = {
         modeBtn.title = 'Modo Rollando ativo! Clique para voltar ao modo Olhando.';
       }
       if (btnWishlist) {
-        const canGoBack = this.canGoBackRoll();
         btnWishlist.classList.add('is-go-back');
-        btnWishlist.innerHTML = '<i class="fas fa-undo"></i> Voltar!';
-        btnWishlist.disabled = !canGoBack;
-        btnWishlist.title = canGoBack
-          ? 'Voltar ao roll anterior (Atalho: V)'
-          : 'Nenhum roll anterior disponível dentro do tempo de casamento';
+        this.updateHistoryButton();
       }
       if (btnPass) {
         btnPass.classList.add('is-roll-dice');
@@ -595,7 +717,7 @@ const Waifinder = {
         btnLike.disabled = !this.canMarryCurrentRoll();
       }
       if (hints) {
-        hints.innerHTML = '<kbd>R</kbd> Rolar &nbsp;•&nbsp; <kbd>C</kbd> Casar &nbsp;•&nbsp; <kbd>V</kbd> Voltar &nbsp;•&nbsp; <kbd>G / S</kbd> Gênero';
+        hints.innerHTML = '<kbd>R</kbd> Rolar &nbsp;•&nbsp; <kbd>C</kbd> Casar &nbsp;•&nbsp; <kbd>H</kbd> Histórico &nbsp;•&nbsp; <kbd>G / S</kbd> Gênero';
       }
     } else {
       if (modeBtn) {
@@ -629,7 +751,7 @@ const Waifinder = {
   },
 
   canMarryCurrentRoll() {
-    if (this.mode !== 'ROLLING' || !this.activeRoll) return false;
+    if (this.mode !== 'ROLLING' || !this.activeRoll || this.isHistoryOpen) return false;
     const ch = this.activeRoll.character;
     if (!ch) return false;
     if (this.activeRoll.isMythic || ch.isMythic) return false;
@@ -654,6 +776,15 @@ const Waifinder = {
     this.rollsInfo = rolls;
     if (Number(rolls.claimLockSeconds) > 0) {
       this.claimLockSeconds = Number(rolls.claimLockSeconds);
+    }
+    if (rolls.claimCooldowns && typeof rolls.claimCooldowns === 'object') {
+      const hadCooldowns = Object.keys(this.claimCooldownEndsAt).length > 0;
+      Object.entries(rolls.claimCooldowns).forEach(([rarity, secs]) => this.setClaimCooldown(rarity, secs));
+      // A tela de "pronto" pode ter sido desenhada antes do deck responder
+      if (!hadCooldowns && this.mode === 'ROLLING' && !this.activeRoll && !this.isHistoryOpen
+        && document.getElementById('waifinder-roll-ready-box')) {
+        this.renderRollingReadyState();
+      }
     }
 
     const userBar = document.getElementById('waifinder-user-bar');
@@ -819,13 +950,14 @@ const Waifinder = {
     deckEl.innerHTML = `
       <div class="waifinder-empty-state" id="waifinder-roll-ready-box" style="cursor:pointer;">
         <div class="empty-icon">🎲</div>
-        <h3 style="font-weight:800;font-size:18px;margin-bottom:8px;">Modo Rollando Pronto!</h3>
-        <p style="font-size:13px;color:var(--text-muted);max-width:300px;line-height:1.45;margin-bottom:14px;">
+        <h3 style="font-weight:800;font-size:18px;margin-bottom:8px;">Pronto para os rolls!</h3>
+        <p style="font-size:13px;color:var(--text-muted);max-width:300px;line-height:1.45;margin-bottom:12px;">
           Clique no botão <b>🎲</b> abaixo, aperte <b>R</b> ou deslize aqui para fazer seu roll!<br>
           <span style="font-size:11.5px;">Cada personagem sorteado consome <b>1 roll</b>${avail !== null ? ` (${avail}/${maxR} disponíveis)` : ''}.</span>
         </p>
+        ${this.renderClaimCooldownListHtml()}
         <button type="button" class="btn-retro btn-sm btn-gold" id="btn-start-first-roll">
-          <i class="fas fa-dice"></i> Fazer Roll Agora
+          <i class="fas fa-dice"></i> Roll! Iniciar
         </button>
       </div>
     `;
@@ -850,6 +982,28 @@ const Waifinder = {
         }
       });
     }
+  },
+
+  /** Lista dos cooldowns de casamento por raridade (tela "Pronto para os rolls!"). */
+  renderClaimCooldownListHtml() {
+    const rarities = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'];
+    if (!rarities.some((r) => this.claimCooldownEndsAt[r] !== undefined)) return '';
+    const items = rarities.map((r) => {
+      const info = RARITY_MAP[r];
+      const text = this.claimCooldownText(r) || 'Sem cd!';
+      return `
+        <li class="waifinder-ready-cd-item" style="--rarity-color:${info.color};">
+          <span class="waifinder-ready-cd-label">${info.label}</span>
+          <span class="waifinder-rarity-cd" data-rarity="${r}">${text}</span>
+        </li>
+      `;
+    }).join('');
+    return `
+      <div class="waifinder-ready-cd-box" title="Tempo até poder casar de novo em cada raridade">
+        <div class="waifinder-ready-cd-title">💍 Seus cooldowns de casamento</div>
+        <ul class="waifinder-ready-cd-list">${items}</ul>
+      </div>
+    `;
   },
 
   renderNoRollsState(errData = {}) {
@@ -898,6 +1052,7 @@ const Waifinder = {
     }
 
     this.isRolling = true;
+    this.isHistoryOpen = false;
     this.resetFloatingStamps();
 
     const prevCard = this.activePointerCard;
@@ -1046,6 +1201,7 @@ const Waifinder = {
   renderRolledCard(rollData, options = {}) {
     const deckEl = document.getElementById('waifinder-deck');
     if (!deckEl || !rollData?.character) return;
+    this.isHistoryOpen = false;
 
     const char = rollData.character;
     const cardData = {
@@ -1059,6 +1215,9 @@ const Waifinder = {
     const cardEl = this.createCardElement(cardData, 0);
     if (options.isGoBack) {
       cardEl.classList.add('is-goback-anim');
+    }
+    if (options.isFlipIn) {
+      cardEl.classList.add('is-flipping-in');
     }
     deckEl.appendChild(cardEl);
     this.bindCardGestures(cardEl);

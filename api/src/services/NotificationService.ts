@@ -1,4 +1,6 @@
 import { PrismaClient, NotificationType } from '@prisma/client';
+import { DomainError } from '../errors/DomainError.js';
+import { withBusinessSpan, userIdAttr, setAttrs } from '../telemetry.js';
 
 export interface CreateNotificationParams {
   userId: string;
@@ -6,15 +8,83 @@ export interface CreateNotificationParams {
   title: string;
   message: string;
   metadata?: any;
+  /** Ignora o mute do usuário (ex.: aviso de confisco). */
+  force?: boolean;
 }
+
+/** Todos os tipos que o usuário pode mutar. */
+export const MUTABLE_NOTIFICATION_TYPES = Object.values(NotificationType) as NotificationType[];
 
 export class NotificationService {
   constructor(private prisma: PrismaClient) {}
 
+  /** Tipos mutados de cada usuário (ausente = nenhum). */
+  async getMutedTypesByUser(userIds: string[]): Promise<Map<string, Set<NotificationType>>> {
+    const unique = Array.from(new Set(userIds.filter(Boolean)));
+    const map = new Map<string, Set<NotificationType>>();
+    if (unique.length === 0) return map;
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, mutedNotificationTypes: true },
+    });
+    for (const row of rows) {
+      if (row.mutedNotificationTypes?.length) map.set(row.id, new Set(row.mutedNotificationTypes));
+    }
+    return map;
+  }
+
+  async getMutedTypes(userId: string): Promise<NotificationType[]> {
+    const row = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { mutedNotificationTypes: true },
+    });
+    return row?.mutedNotificationTypes ?? [];
+  }
+
   /**
-   * Cria uma notificação individual para um usuário
+   * Muta ou desmuta um tipo de notificação. Ao mutar, as não lidas desse tipo viram lidas
+   * para o contador e os alertas do dispositivo pararem na hora.
+   */
+  async setTypeMuted(userId: string, type: NotificationType, muted: boolean): Promise<NotificationType[]> {
+    return withBusinessSpan(
+      'notification mute.set',
+      { 'waifu.user.id': userIdAttr(userId), 'waifu.notification.type': type, 'waifu.notification.muted': muted },
+      async () => {
+        if (!MUTABLE_NOTIFICATION_TYPES.includes(type)) {
+          throw new DomainError('VALIDATION_ERROR', 'Tipo de notificação inválido.', 400);
+        }
+        const current = await this.getMutedTypes(userId);
+        const next = muted
+          ? Array.from(new Set([...current, type]))
+          : current.filter((t) => t !== type);
+
+        await this.prisma.user.update({
+          where: { id: userId },
+          data: { mutedNotificationTypes: { set: next } },
+        });
+
+        let markedRead = 0;
+        if (muted) {
+          const res = await this.prisma.userNotification.updateMany({
+            where: { userId, type, isRead: false },
+            data: { isRead: true },
+          });
+          markedRead = res.count;
+        }
+        setAttrs({ 'waifu.notification.muted_count': next.length, 'waifu.notification.marked_read': markedRead });
+        return next;
+      }
+    );
+  }
+
+  /**
+   * Cria uma notificação individual para um usuário.
+   * Tipo mutado: grava como lida (aparece na lista, sem +1 e sem alerta no dispositivo).
    */
   async createNotification(params: CreateNotificationParams) {
+    const muted = params.force
+      ? false
+      : (await this.getMutedTypes(params.userId)).includes(params.type);
     return this.prisma.userNotification.create({
       data: {
         userId: params.userId,
@@ -22,6 +92,7 @@ export class NotificationService {
         title: params.title,
         message: params.message,
         metadata: params.metadata || null,
+        isRead: muted,
       },
     });
   }
@@ -98,8 +169,12 @@ export class NotificationService {
     }
 
     if (notificationsData.length > 0) {
+      const mutedByUser = await this.getMutedTypesByUser(notificationsData.map((n) => n.userId));
       await this.prisma.userNotification.createMany({
-        data: notificationsData,
+        data: notificationsData.map((n) => ({
+          ...n,
+          isRead: Boolean(mutedByUser.get(n.userId)?.has(n.type)),
+        })),
       });
     }
   }

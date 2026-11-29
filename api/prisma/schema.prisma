@@ -51,6 +51,8 @@ model User {
   haremName   String?      @map("harem_name")
   haremPrivate Boolean     @default(false) @map("harem_private")
   mythicSlots Int          @default(0) @map("mythic_slots")
+  // Tipos de notificação mutados: chegam já lidos (sem +1 e sem alerta no dispositivo)
+  mutedNotificationTypes NotificationType[] @default([]) @map("muted_notification_types")
   lastActiveAt DateTime?   @map("last_active_at")
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt

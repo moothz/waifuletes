@@ -3681,3 +3681,79 @@ body.dark-mode .sell-keys-warning-title {
   }
 }
 
+
+/* Ícone de personagem anunciado nos classificados (Meu Harém) */
+.badge-listed {
+  position: absolute;
+  top: 8px;
+  background: #f59e0b;
+  color: #000000;
+  border: 1.5px solid #2d241e;
+  font-size: 12px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  box-shadow: 1px 1px 0px rgba(0, 0, 0, 0.6);
+  z-index: 5;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.badge-listed:hover,
+.badge-listed:focus-visible {
+  transform: scale(1.12);
+}
+.waifu-card.listing-highlight {
+  outline: 3px dashed #f59e0b;
+  outline-offset: 3px;
+  animation: listingHighlightPulse 0.8s ease-in-out 3;
+}
+@keyframes listingHighlightPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+/* Sininho de mutar/desmutar um tipo de notificação */
+.notification-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.notification-mute-btn {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #2d241e;
+  border-radius: 50%;
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.notification-mute-btn:hover,
+.notification-mute-btn:focus-visible {
+  color: #f59e0b;
+  border-color: #f59e0b;
+}
+.notification-mute-btn.is-muted {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #b91c1c;
+}
+body.dark-mode .notification-mute-btn.is-muted {
+  background: #3b0d0d;
+  color: #fca5a5;
+  border-color: #f87171;
+}
+.notification-badge-muted {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(100, 116, 139, 0.18);
+  color: var(--text-muted);
+}

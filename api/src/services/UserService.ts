@@ -1,4 +1,5 @@
 import { PrismaClient, Platform } from '@prisma/client';
+import { NotificationService } from './NotificationService.js';
 import { Redis } from 'ioredis';
 import { config } from '../config.js';
 
@@ -302,13 +303,11 @@ export class UserService {
 
     // Registra notificação para o usuário informando sobre os novos slots
     try {
-      await this.prisma.userNotification.create({
-        data: {
-          userId: cleanUserId,
-          type: 'SYSTEM',
-          title: '🔮 Novo(s) Slot(s) de Mítico Liberado(s)!',
-          message: `Você recebeu +${amount} slot(s) de criação mítica${reason ? ` (${reason})` : ''}. Acesse a aba Míticos para forjar sua lenda!`,
-        },
+      await new NotificationService(this.prisma).createNotification({
+        userId: cleanUserId,
+        type: 'SYSTEM',
+        title: '🔮 Novo(s) Slot(s) de Mítico Liberado(s)!',
+        message: `Você recebeu +${amount} slot(s) de criação mítica${reason ? ` (${reason})` : ''}. Acesse a aba Míticos para forjar sua lenda!`,
       });
     } catch (_) {
       // Ignora falhas secundárias de notificação

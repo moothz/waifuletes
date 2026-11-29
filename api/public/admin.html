@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel de Administração • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261129-chat-harem">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261129-ajustes-pontuais">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
@@ -446,6 +446,17 @@
             </div>
           </div>
 
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;">
+            <div>
+              <label for="edit-waifu-rank" style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 4px;">🏆 Rank Waifuletes:</label>
+              <input type="number" id="edit-waifu-rank" class="retro-input" min="1" step="1" inputmode="numeric" placeholder="Vazio = sem rank">
+            </div>
+            <div>
+              <label for="edit-mudae-rank" style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 4px;">🌐 Rank Mudae:</label>
+              <input type="number" id="edit-mudae-rank" class="retro-input" min="1" step="1" inputmode="numeric" placeholder="Vazio = sem rank">
+            </div>
+          </div>
+
           <div style="margin-bottom: 14px;">
             <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 4px;">Tags (separadas por vírgula):</label>
             <input type="text" id="edit-tags" class="retro-input" placeholder="Ex: anime, waifu, tsundere, protagonista">
@@ -743,6 +754,6 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/admin.js?v=20261129-denuncia-copia"></script>
+  <script src="/js/admin.js?v=20261129-ajustes-pontuais"></script>
 </body>
 </html>

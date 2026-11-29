@@ -1342,3 +1342,177 @@ body.dark-mode .btn-like-action.is-marry-ring:disabled {
     max-height: 46px;
   }
 }
+
+/* ── Tela "Pronto para os rolls!": cooldowns de casamento por raridade ── */
+.waifinder-ready-cd-box {
+  width: 100%;
+  max-width: 300px;
+  margin: 0 auto 14px;
+  padding: 8px 10px;
+  border: var(--border-retro);
+  border-radius: 8px;
+  background: var(--bg-card-subtle);
+  text-align: left;
+}
+.waifinder-ready-cd-title {
+  font-size: 12px;
+  font-weight: 800;
+  margin-bottom: 6px;
+  color: var(--text-main);
+}
+.waifinder-ready-cd-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.waifinder-ready-cd-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  padding: 2px 6px;
+  border-left: 4px solid var(--rarity-color);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.03);
+}
+body.dark-mode .waifinder-ready-cd-item {
+  background: rgba(255, 255, 255, 0.04);
+}
+.waifinder-ready-cd-label {
+  font-weight: 800;
+  color: var(--rarity-color);
+}
+.waifinder-ready-cd-item .waifinder-rarity-cd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+}
+
+/* ── Histórico de rolls livres (substitui o antigo "Voltar!") ── */
+.waifinder-history-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #0d9488;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+.waifinder-card.is-flipping-out {
+  transition: transform 0.2s ease-in, opacity 0.2s ease-in !important;
+  transform: rotateY(90deg) !important;
+  opacity: 0.4;
+}
+.waifinder-card.is-flipping-in,
+.waifinder-history-panel.is-flipping-in {
+  animation: waifinderFlipIn 0.22s ease-out;
+}
+@keyframes waifinderFlipIn {
+  from { transform: rotateY(-90deg); opacity: 0.4; }
+  to { transform: rotateY(0deg); opacity: 1; }
+}
+.waifinder-history-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: var(--border-retro);
+  border-radius: 12px;
+  box-shadow: 4px 6px 0px #1e1b18;
+  overflow: hidden;
+}
+.waifinder-history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 12px;
+  font-weight: 800;
+  font-size: 14px;
+  border-bottom: var(--border-retro);
+}
+.waifinder-history-header small {
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.waifinder-history-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.waifinder-history-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 2px solid var(--rarity-color);
+  border-radius: 8px;
+  background: var(--bg-card-subtle);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.waifinder-history-row:hover,
+.waifinder-history-row:focus-visible {
+  transform: translateX(2px);
+  box-shadow: 2px 2px 0 #1e1b18;
+}
+.waifinder-history-row.is-current {
+  outline: 2px dashed #0d9488;
+  outline-offset: 1px;
+}
+.waifinder-history-img {
+  width: 44px;
+  height: 58px;
+  flex-shrink: 0;
+  object-fit: cover;
+  object-position: top center;
+  border-radius: 5px;
+}
+.waifinder-history-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.waifinder-history-name {
+  font-weight: 800;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.waifinder-history-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.waifinder-history-cd {
+  color: var(--text-muted);
+}
+.waifinder-history-timer {
+  flex-shrink: 0;
+  font-weight: 800;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: #16a34a;
+}
+body.dark-mode .waifinder-history-timer {
+  color: #4ade80;
+}

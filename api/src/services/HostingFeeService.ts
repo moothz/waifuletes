@@ -519,6 +519,8 @@ export class HostingFeeService {
       type: 'SYSTEM',
       title,
       message,
+      // Confisco sempre avisa, mesmo com o tipo mutado
+      force: r.confiscated.length > 0,
       metadata: {
         totalFee: r.totalFee,
         debited: r.debited,

@@ -11,7 +11,7 @@ import { SuggestionService } from '../../services/SuggestionService.js';
 import { MarketService } from '../../services/MarketService.js';
 import { MarketInvestmentService } from '../../services/MarketInvestmentService.js';
 import { CovetService } from '../../services/CovetService.js';
-import { NotificationService } from '../../services/NotificationService.js';
+import { NotificationService, MUTABLE_NOTIFICATION_TYPES } from '../../services/NotificationService.js';
 import { CatalogService } from '../../services/CatalogService.js';
 import { CollectionService } from '../../services/CollectionService.js';
 import { UserService } from '../../services/UserService.js';
@@ -34,7 +34,7 @@ import {
   resolveUserLatestGroupId,
 } from '../../utils/waifinderHelpers.js';
 import { withBusinessSpan, userIdAttr, setAttrs } from '../../telemetry.js';
-import { Rarity, Gender } from '@prisma/client';
+import { Rarity, Gender, NotificationType } from '@prisma/client';
 
 interface RavenaBotHealth {
   id: string;
@@ -1233,6 +1233,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         secondsToNext: number;
         fullRechargeSeconds: number;
         claimLockSeconds: number;
+        claimCooldowns: Record<Rarity, number> | null;
       } | null = null;
 
       if (token) {
@@ -1261,7 +1262,18 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           const extraMaxRolls = ravenaCtx?.extraMaxRolls ?? 0;
           const farmRolls = ravenaCtx?.farmRolls ?? 0;
           const farmTickets = ravenaCtx?.farmTickets ?? 0;
-          const rollsState = await cooldownService.getUserRolls(sessionUserId, extraMaxRolls);
+          const [rollsState, claimCooldowns] = await Promise.all([
+            cooldownService.getUserRolls(sessionUserId, extraMaxRolls),
+            // Informativo (tela "Pronto para os rolls!"): falha de Redis aqui não derruba o deck
+            cooldownService
+              .getAllClaimCooldowns(sessionUserId)
+              .then((state) =>
+                Object.fromEntries(
+                  Object.entries(state.byRarity).map(([rarity, cd]) => [rarity, cd.remainingSeconds])
+                ) as Record<Rarity, number>
+              )
+              .catch(() => null),
+          ]);
 
           userRollsInfo = {
             availableRolls: rollsState.availableRolls + farmRolls + farmTickets,
@@ -1272,6 +1284,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             secondsToNext: rollsState.secondsToNext,
             fullRechargeSeconds: rollsState.fullRechargeSeconds,
             claimLockSeconds: config.CLAIM_LOCK_SECONDS,
+            claimCooldowns,
           };
         }
       }
@@ -1714,16 +1727,61 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const result = await notificationService.getUserNotifications(session.userId, {
-        page: page ? Number(page) : 1,
-        limit: limit ? Number(limit) : 20,
-        unreadOnly: Boolean(unreadOnly),
-      });
+      const [result, mutedTypes] = await Promise.all([
+        notificationService.getUserNotifications(session.userId, {
+          page: page ? Number(page) : 1,
+          limit: limit ? Number(limit) : 20,
+          unreadOnly: Boolean(unreadOnly),
+        }),
+        notificationService.getMutedTypes(session.userId),
+      ]);
 
       return reply.send({
         success: true,
-        data: result,
+        data: { ...result, mutedTypes },
       });
+    },
+  });
+
+  /**
+   * Muta ou desmuta um tipo de notificação (sem +1 e sem alerta no dispositivo)
+   */
+  fastify.post('/api/web/user/:publicId/notifications/mute', {
+    schema: {
+      description: 'Muta ou desmuta um tipo de notificação. Mutadas chegam já lidas: aparecem na lista, mas sem contador e sem alerta no dispositivo.',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string', maxLength: 128 } },
+      },
+      body: {
+        type: 'object',
+        required: ['token', 'type', 'muted'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string', maxLength: 256 },
+          type: { type: 'string', enum: MUTABLE_NOTIFICATION_TYPES },
+          muted: { type: 'boolean' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token, type, muted } = request.body as { token: string; type: NotificationType; muted: boolean };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' },
+        });
+      }
+
+      const mutedTypes = await notificationService.setTypeMuted(session.userId, type, muted);
+      return reply.send({ success: true, data: { mutedTypes } });
     },
   });
 

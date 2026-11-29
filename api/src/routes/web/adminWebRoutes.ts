@@ -245,6 +245,19 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
       let gender = character.gender;
       let tags = character.tags;
       let rank = character.rank;
+      let waifuRank = character.waifuRank;
+      let invalidRankField: string | null = null;
+      // Campo vazio limpa o rank (null); só aceita inteiro positivo
+      const parseRank = (field: string, value: unknown, current: number | null): number | null => {
+        const raw = value === null || value === undefined ? '' : String(value).trim();
+        if (raw === '') return null;
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < 1 || n > 10_000_000) {
+          invalidRankField = field;
+          return current;
+        }
+        return n;
+      };
       let isActive = character.isActive;
       let customImageUrls: string[] | null = null;
       let photoAction: 'ADD' | 'REPLACE' = 'ADD';
@@ -271,8 +284,10 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
               tags = val ? val.split(',').map((t) => t.trim()).filter(Boolean) : [];
             }
             if (part.fieldname === 'rank' && part.value !== undefined) {
-              const r = Number(part.value);
-              rank = isNaN(r) ? null : r;
+              rank = parseRank('rank', part.value, rank);
+            }
+            if (part.fieldname === 'waifuRank' && part.value !== undefined) {
+              waifuRank = parseRank('waifuRank', part.value, waifuRank);
             }
             if (part.fieldname === 'isActive' && part.value !== undefined) {
               isActive = String(part.value) === 'true' || String(part.value) === '1';
@@ -312,8 +327,10 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           }
         }
         if (body.rank !== undefined) {
-          const r = Number(body.rank);
-          rank = isNaN(r) ? null : r;
+          rank = parseRank('rank', body.rank, rank);
+        }
+        if (body.waifuRank !== undefined) {
+          waifuRank = parseRank('waifuRank', body.waifuRank, waifuRank);
         }
         if (body.isActive !== undefined) {
           isActive = Boolean(body.isActive);
@@ -330,6 +347,16 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         if (body.imageBase64) {
           newImageBuffer = Buffer.from(body.imageBase64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
         }
+      }
+
+      if (invalidRankField) {
+        return reply.status(400).send({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: `${invalidRankField === 'rank' ? 'Rank Mudae' : 'Rank Waifuletes'} precisa ser um número inteiro positivo (ou vazio para limpar).`,
+          },
+        });
       }
 
       // Se customImageUrls foi enviado, limpa possíveis URLs absolutas retornando ao formato relativo
@@ -382,10 +409,16 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           gender,
           tags,
           rank,
+          waifuRank,
           isActive,
           imageUrls: updatedImageUrls,
         },
       });
+
+      // O rank Mudae entra no popularityScore
+      if (updated.rank !== character.rank) {
+        await characterService.updateCharacterScore(updated.id).catch(() => {});
+      }
 
       // Invalida cache de personagens no Redis
       try {

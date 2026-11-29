@@ -1564,8 +1564,16 @@ function createPrivateHaremCard(entry, options = {}) {
       ${rarity.emoji} ${rarity.label}
     </div>`;
 
-  const lockBadgeHtml = (entry.isLocked || entry.collection?.isLocked)
+  const hasLockBadge = Boolean(entry.isLocked || entry.collection?.isLocked);
+  const lockBadgeHtml = hasLockBadge
     ? `<div class="badge-locked" style="position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.75); color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; z-index: 2;" title="${entry.isLocked ? 'Personagem bloqueado contra divórcio e anúncios' : 'Coleção bloqueada contra divórcio e anúncios'}">🔒</div>`
+    : '';
+
+  // Personagem anunciado nos classificados: ícone leva direto ao anúncio
+  const isListed = !isMythic && Array.isArray(userSessionData?.listedCharacterIds)
+    && userSessionData.listedCharacterIds.includes(char.id);
+  const listedBadgeHtml = isListed
+    ? `<button type="button" class="badge-listed" data-action="open-listing" style="left: ${hasLockBadge ? '38px' : '8px'};" title="Anunciado nos classificados. Clique para abrir o anúncio">📢</button>`
     : '';
 
   if (isMythic) {
@@ -1590,6 +1598,7 @@ function createPrivateHaremCard(entry, options = {}) {
       <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes e fotos">
         <img decoding="async" src="${char.imageUrl || '/media/characters/default.jpg'}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)" loading="lazy">
         ${lockBadgeHtml}
+        ${listedBadgeHtml}
       </div>
       <div class="card-info">
         <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="${escapeHtml(char.name)}">${escapeHtml(char.name)}</div>
@@ -1608,6 +1617,7 @@ function createPrivateHaremCard(entry, options = {}) {
       <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes e fotos">
         <img decoding="async" src="${char.imageUrl || '/media/characters/default.jpg'}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)" loading="lazy">
         ${lockBadgeHtml}
+        ${listedBadgeHtml}
         ${rarityBadgeHtml}
         ${entry.keys ? `<div class="badge-keys"><span>🔑</span> <span>${entry.keys}</span></div>` : ''}
         ${entry.isFavorite ? `<div class="badge-married" style="background: #ec4899; color: white; top: 8px; right: ${entry.keys ? '56px' : '8px'};">💖</div>` : ''}
@@ -1628,6 +1638,10 @@ function createPrivateHaremCard(entry, options = {}) {
   }
 
   bindDataActions(card, {
+    'open-listing': (event) => {
+      event.stopPropagation();
+      openMyListingForCharacter(char.id);
+    },
     'assign-collection': () => openAssignCollectionModal(char.id, char.name, char.imageUrl || '/media/characters/default.jpg', entry.collectionId || ''),
     'open-covets': (event) => {
       event.stopPropagation();
@@ -4585,7 +4599,68 @@ async function loadUserSuggestions() {
 // ========================================================
 let notificationsFilterUnreadOnly = false;
 let userNotificationsCache = [];
+let userMutedNotificationTypes = new Set();
 let deviceNotifCheckInterval = null;
+
+// Nome amigável de cada tipo (usado no sininho de mutar)
+const NOTIFICATION_TYPE_LABELS = {
+  CHARACTER_UPDATED: 'atualizações de personagens',
+  MARKET_OFFER_RECEIVED: 'ofertas recebidas',
+  MARKET_OFFER_ACCEPTED: 'ofertas aceitas',
+  MARKET_OFFER_REJECTED: 'ofertas recusadas',
+  MARKET_LISTING_MATCH: 'anúncios da sua wishlist',
+  COVET_RECEIVED: 'cobiças recebidas',
+  SUGGESTION_APPROVED: 'sugestões aprovadas',
+  SUGGESTION_REJECTED: 'sugestões recusadas',
+  CHAT_REQUEST: 'pedidos de chat',
+  SYSTEM: 'avisos do sistema (taxas, slots)',
+};
+
+async function toggleNotificationTypeMute(type) {
+  if (!type || !userSessionToken) return;
+  const muted = !userMutedNotificationTypes.has(type);
+  const label = NOTIFICATION_TYPE_LABELS[type] || 'este tipo';
+  try {
+    const res = await Api.post(`/api/web/user/${encodeURIComponent(userPublicId)}/notifications/mute`, {
+      token: userSessionToken,
+      type,
+      muted,
+    });
+    if (!res?.success) {
+      Api.showToast(res?.error?.message || 'Não foi possível alterar o aviso.', '❌');
+      return;
+    }
+    userMutedNotificationTypes = new Set(res.data?.mutedTypes || []);
+    if (muted) {
+      // O servidor marca como lidas as não lidas desse tipo
+      userNotificationsCache.forEach((n) => { if (n.type === type) n.isRead = true; });
+    }
+    Api.showToast(muted ? `Mutado: ${label}. Não conta mais como nova nem avisa no dispositivo.` : `Desmutado: ${label}.`, muted ? '🔕' : '🔔');
+    renderNotificationsList();
+    refreshNotificationsBadge();
+  } catch (_) {
+    Api.showToast('Erro de comunicação ao alterar o aviso.', '❌');
+  }
+}
+window.toggleNotificationTypeMute = toggleNotificationTypeMute;
+
+/** Atualiza o contador de não lidas da aba (mutar marca as daquele tipo como lidas). */
+async function refreshNotificationsBadge() {
+  if (!userSessionToken || !userPublicId) return;
+  try {
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/notifications?token=${encodeURIComponent(userSessionToken)}&unreadOnly=true&limit=1`);
+    if (!res?.success) return;
+    const unreadCount = Number(res.data?.unreadCount || 0);
+    const badge = document.getElementById('notifications-count-badge');
+    if (!badge) return;
+    if (unreadCount > 0) {
+      badge.textContent = unreadCount > 99 ? '99+' : unreadCount;
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  } catch (_) {}
+}
 
 function isDeviceNotifsEnabled() {
   return localStorage.getItem('waifuletes_device_notifs_enabled') === 'true';
@@ -4791,6 +4866,7 @@ async function loadUserNotifications() {
     }
 
     userNotificationsCache = res.data?.notifications || (Array.isArray(res.data) ? res.data : []);
+    if (Array.isArray(res.data?.mutedTypes)) userMutedNotificationTypes = new Set(res.data.mutedTypes);
     if (loadingEl) loadingEl.style.display = 'none';
     renderNotificationsList();
   } catch (err) {
@@ -4805,7 +4881,7 @@ function renderNotificationsList() {
 
   let items = userNotificationsCache;
   if (notificationsFilterUnreadOnly) {
-    items = items.filter(n => !n.read);
+    items = items.filter(n => !(n.isRead ?? n.read));
   }
 
   if (items.length === 0) {
@@ -4819,18 +4895,26 @@ function renderNotificationsList() {
   }
 
   const typeIcons = {
-    CHARACTER_MODIFIED: '✨',
-    SUGGESTION_REVIEW: '💡',
-    MARKET_OFFER: '🤝',
-    MARKET_SALE: '💰',
-    COVET_ALERT: '👀',
-    WISHLIST_LISTED: '⭐'
+    CHARACTER_UPDATED: '✨',
+    SUGGESTION_APPROVED: '💡',
+    SUGGESTION_REJECTED: '💡',
+    MARKET_OFFER_RECEIVED: '🤝',
+    MARKET_OFFER_ACCEPTED: '💰',
+    MARKET_OFFER_REJECTED: '🤝',
+    MARKET_LISTING_MATCH: '⭐',
+    COVET_RECEIVED: '👀',
+    CHAT_REQUEST: '💬',
   };
 
   listEl.innerHTML = items.map(n => {
     const icon = typeIcons[n.type] || '🔔';
     const dateStr = n.createdAt ? new Date(n.createdAt).toLocaleString('pt-BR') : '';
-    const isUnread = !n.read;
+    const isUnread = !(n.isRead ?? n.read);
+    const isMuted = userMutedNotificationTypes.has(n.type);
+    const typeLabel = NOTIFICATION_TYPE_LABELS[n.type] || 'este tipo';
+    const muteBtnHtml = n.type
+      ? `<button type="button" class="notification-mute-btn ${isMuted ? 'is-muted' : ''}" data-notif-type="${escapeHtml(n.type)}" aria-pressed="${isMuted}" title="${isMuted ? `Mutado: ${escapeHtml(typeLabel)}. Clique para voltar a receber` : `Mutar ${escapeHtml(typeLabel)} (sem contador e sem alerta no dispositivo)`}"><i class="fas ${isMuted ? 'fa-bell-slash' : 'fa-bell'}"></i></button>`
+      : '';
 
     let meta = {};
     try {
@@ -4854,6 +4938,8 @@ function renderNotificationsList() {
           <div class="notification-title">
             <span>${escapeHtml(n.title)}</span>
             ${isUnread ? '<span class="notification-badge-unread">NOVA</span>' : ''}
+            ${isMuted ? '<span class="notification-badge-muted" title="Tipo mutado">🔕 mutado</span>' : ''}
+            ${muteBtnHtml}
           </div>
           <div class="notification-message">${escapeHtml(n.message)}</div>
           ${linksRowHtml}
@@ -4862,6 +4948,13 @@ function renderNotificationsList() {
       </div>
     `;
   }).join('');
+
+  listEl.querySelectorAll('.notification-mute-btn[data-notif-type]').forEach((btn) => {
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleNotificationTypeMute(btn.dataset.notifType);
+    });
+  });
 }
 
 async function markAllNotificationsAsRead() {
@@ -4875,7 +4968,7 @@ async function markAllNotificationsAsRead() {
       const badge = document.getElementById('notifications-count-badge');
       if (badge) badge.classList.add('hidden');
 
-      userNotificationsCache.forEach(n => { n.read = true; });
+      userNotificationsCache.forEach(n => { n.read = true; n.isRead = true; });
       renderNotificationsList();
     } else {
       Api.showToast(res.error?.message || 'Falha ao marcar notificações.', '❌');
@@ -5724,6 +5817,25 @@ function loadMarketTab() {
   loadMySentOffers();
 }
 
+/**
+ * Abre Classificados > Meus anúncios e destaca o anúncio do personagem.
+ * @param {string} characterId
+ */
+async function openMyListingForCharacter(characterId) {
+  activateMainTab('tab-market', false);
+  activateSubTab('market-subtabs', 'subtab-market-my-listings', true);
+  await loadMyListings();
+  const target = Array.from(document.querySelectorAll('#my-listings-grid .waifu-card[data-char-id]'))
+    .find((el) => el.dataset.charId === String(characterId));
+  if (!target) {
+    Api.showToast('Este anúncio não está mais ativo.', 'ℹ️');
+    return;
+  }
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  target.classList.add('listing-highlight');
+  setTimeout(() => target.classList.remove('listing-highlight'), 2400);
+}
+
 function createMyListingCard(listing) {
   const char = listing.character;
   const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
@@ -5731,6 +5843,7 @@ function createMyListingCard(listing) {
   const hasOffers = pendingOffersCount > 0;
 
   const card = document.createElement('div');
+  card.dataset.charId = String(listing.characterId || char.id);
   card.className = `waifu-card rarity-${(char.baseRarity || 'COMMON').toLowerCase()}${hasOffers ? ' has-pending-offers' : ''}`;
   card.style.borderColor = hasOffers ? '#f59e0b' : ((char.baseRarity || 'COMMON') === 'COMMON' ? '#000000' : rarity.color);
 

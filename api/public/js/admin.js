@@ -822,6 +822,10 @@ async function openEditCharacterModal(charId) {
     if (tagsEl) tagsEl.value = Array.isArray(char.tags) ? char.tags.join(', ') : (char.tags || '');
     const activeEl = document.getElementById('edit-active');
     if (activeEl) activeEl.checked = char.isActive !== false;
+    const waifuRankEl = document.getElementById('edit-waifu-rank');
+    if (waifuRankEl) waifuRankEl.value = char.waifuRank ?? '';
+    const mudaeRankEl = document.getElementById('edit-mudae-rank');
+    if (mudaeRankEl) mudaeRankEl.value = char.rank ?? '';
 
     // Carrega galeria de fotos
     currentEditingImages = Array.isArray(char.imageUrls) ? [...char.imageUrls] : (char.imageUrl ? [char.imageUrl] : []);
@@ -846,6 +850,9 @@ async function handleSaveCharacterEdit(e) {
   const tagsStr = document.getElementById('edit-tags')?.value.trim() || '';
   const tags = tagsStr ? tagsStr.split(',').map(t => t.trim()).filter(Boolean) : [];
   const isActive = document.getElementById('edit-active')?.checked ?? true;
+  // Vazio limpa o rank no servidor
+  const waifuRank = document.getElementById('edit-waifu-rank')?.value.trim() ?? '';
+  const mudaeRank = document.getElementById('edit-mudae-rank')?.value.trim() ?? '';
 
   const doSave = async (imageBlob = null) => {
     let payload;
@@ -860,6 +867,8 @@ async function handleSaveCharacterEdit(e) {
       payload.append('description', description);
       payload.append('tags', tags.join(','));
       payload.append('isActive', isActive ? 'true' : 'false');
+      payload.append('waifuRank', waifuRank);
+      payload.append('rank', mudaeRank);
       payload.append('imageUrls', JSON.stringify(currentEditingImages));
       payload.append('photoAction', adminPhotoAction);
       if (adminTargetPhoto) {
@@ -875,6 +884,8 @@ async function handleSaveCharacterEdit(e) {
         description,
         tags,
         isActive,
+        waifuRank,
+        rank: mudaeRank,
         imageUrls: currentEditingImages,
       };
     }
