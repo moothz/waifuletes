@@ -40,15 +40,15 @@ window.marketListingsMap = marketListingsMap;
 let haremFilterState = {
   search: '',
   rarity: '',
-  page: 1,
-  pageSize: 30,
+  open: new Set(),
+  pages: new Map(),
 };
 
 let publicHaremFilterState = {
   search: '',
   rarity: '',
-  page: 1,
-  pageSize: 30,
+  open: new Set(),
+  pages: new Map(),
 };
 
 let wishlistFilterState = {
@@ -600,7 +600,7 @@ function setupEventListeners() {
       }
       haremSearchTimer = setTimeout(() => {
         haremFilterState.search = haremSearchInput.value.trim();
-        haremFilterState.page = 1;
+        haremFilterState.pages.clear();
         renderPrivateHarem(userSessionData?.harem || []);
       }, 300);
     });
@@ -611,7 +611,7 @@ function setupEventListeners() {
       if (haremSearchInput) haremSearchInput.value = '';
       btnClearHaremSearch.classList.add('hidden');
       haremFilterState.search = '';
-      haremFilterState.page = 1;
+      haremFilterState.pages.clear();
       renderPrivateHarem(userSessionData?.harem || []);
     });
   }
@@ -620,31 +620,12 @@ function setupEventListeners() {
   if (haremRaritySelect) {
     haremRaritySelect.addEventListener('change', () => {
       haremFilterState.rarity = haremRaritySelect.value;
-      haremFilterState.page = 1;
+      haremFilterState.pages.clear();
       renderPrivateHarem(userSessionData?.harem || []);
     });
   }
 
-  // Paginação do Harém Geral
-  const haremBtnPrev = document.getElementById('harem-btn-prev');
-  if (haremBtnPrev) {
-    haremBtnPrev.addEventListener('click', () => {
-      if (haremFilterState.page > 1) {
-        haremFilterState.page--;
-        renderPrivateHarem(userSessionData?.harem || []);
-      }
-    });
-  }
-
-  const haremBtnNext = document.getElementById('harem-btn-next');
-  if (haremBtnNext) {
-    haremBtnNext.addEventListener('click', () => {
-      haremFilterState.page++;
-      renderPrivateHarem(userSessionData?.harem || []);
-    });
-  }
-
-  // Busca e Paginação do Harém Público
+  // Busca do Harém Público
   let publicHaremSearchTimer = null;
   const publicHaremSearchInput = document.getElementById('public-harem-search-input');
   const btnClearPublicHaremSearch = document.getElementById('btn-clear-public-harem-search');
@@ -657,7 +638,7 @@ function setupEventListeners() {
       }
       publicHaremSearchTimer = setTimeout(() => {
         publicHaremFilterState.search = publicHaremSearchInput.value.trim();
-        publicHaremFilterState.page = 1;
+        publicHaremFilterState.pages.clear();
         renderPublicHarem(userSessionData?.harem || []);
       }, 300);
     });
@@ -668,7 +649,7 @@ function setupEventListeners() {
       if (publicHaremSearchInput) publicHaremSearchInput.value = '';
       btnClearPublicHaremSearch.classList.add('hidden');
       publicHaremFilterState.search = '';
-      publicHaremFilterState.page = 1;
+      publicHaremFilterState.pages.clear();
       renderPublicHarem(userSessionData?.harem || []);
     });
   }
@@ -677,28 +658,8 @@ function setupEventListeners() {
   if (publicHaremRaritySelect) {
     publicHaremRaritySelect.addEventListener('change', () => {
       publicHaremFilterState.rarity = publicHaremRaritySelect.value;
-      publicHaremFilterState.page = 1;
+      publicHaremFilterState.pages.clear();
       renderPublicHarem(userSessionData?.harem || []);
-    });
-  }
-
-  const publicHaremBtnPrev = document.getElementById('public-harem-btn-prev');
-  if (publicHaremBtnPrev) {
-    publicHaremBtnPrev.addEventListener('click', () => {
-      if (publicHaremFilterState.page > 1) {
-        publicHaremFilterState.page--;
-        renderPublicHarem(userSessionData?.harem || []);
-        document.getElementById('public-harem-section-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    });
-  }
-
-  const publicHaremBtnNext = document.getElementById('public-harem-btn-next');
-  if (publicHaremBtnNext) {
-    publicHaremBtnNext.addEventListener('click', () => {
-      publicHaremFilterState.page++;
-      renderPublicHarem(userSessionData?.harem || []);
-      document.getElementById('public-harem-section-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }
 
@@ -2396,6 +2357,215 @@ async function applyCollectionReorder(sourceIndex, targetIndex) {
   }
 }
 
+const HAREM_PAGE_SIZE = 10;
+
+function releaseCardSlideshows(root) {
+  root.querySelectorAll('.waifu-card').forEach(card => {
+    if (!card._slideshowData) return;
+    pauseCardSlideshow(card);
+    if (slideshowObserver) slideshowObserver.unobserve(card);
+    activeSlideshowCards.delete(card);
+    card._slideshowData = null;
+  });
+}
+
+function groupHaremByCollection(entries) {
+  const groups = new Map();
+  entries.forEach(entry => {
+    if (!entry.collectionId) return;
+    if (!groups.has(entry.collectionId)) groups.set(entry.collectionId, []);
+    groups.get(entry.collectionId).push(entry);
+  });
+  return groups;
+}
+
+function scrollHaremTargetIntoView(target) {
+  target.scrollIntoView({ block: 'start' });
+  requestAnimationFrame(() => requestAnimationFrame(() => target.scrollIntoView({ block: 'start' })));
+}
+
+function renderHaremHighlightGrid(section, grid, entries, createCard) {
+  if (!section || !grid) return;
+  section.classList.toggle('hidden', entries.length === 0);
+  releaseCardSlideshows(grid);
+  grid.replaceChildren(...entries.map(createCard));
+}
+
+function renderHaremCollectionAccordions({ container, sections, filter, hasFilter, isPublic, createCard, navItems, badgesFor, buildActions, emptyHtml }) {
+  const prefix = isPublic ? 'public-' : '';
+  if (container) {
+    releaseCardSlideshows(container);
+    container.replaceChildren(...sections.map(({ col, total, entries }) => createHaremCollectionAccordion({
+      domId: `${prefix}collection-block-${col.id}`,
+      col,
+      total,
+      entries,
+      filter,
+      hasFilter,
+      createCard,
+      badgesHtml: badgesFor ? badgesFor(col) : '',
+      buildActions,
+      emptyHtml,
+    })));
+  }
+  sections.forEach(({ col, total, entries }) => {
+    navItems.push({
+      target: `${prefix}collection-block-${col.id}`,
+      collectionId: col.id,
+      icon: '<i class="fas fa-folder"></i>',
+      label: col.name,
+      count: hasFilter ? `${entries.length}/${total}` : total,
+      match: hasFilter,
+      badgeStyle: 'background: #3b82f6; color: #fff;',
+    });
+  });
+}
+
+function renderHaremPagedGrid(opts) {
+  const { grid, pager, entries, filter, key, createCard, anchor, emptyHtml } = opts;
+  if (!grid || !pager) return;
+  releaseCardSlideshows(grid);
+  const totalPages = Math.max(1, Math.ceil(entries.length / HAREM_PAGE_SIZE));
+  const page = Math.min(Math.max(1, filter.pages.get(key) || 1), totalPages);
+  filter.pages.set(key, page);
+  const start = (page - 1) * HAREM_PAGE_SIZE;
+  const pageEntries = entries.slice(start, start + HAREM_PAGE_SIZE);
+
+  if (pageEntries.length > 0) grid.replaceChildren(...pageEntries.map(createCard));
+  else grid.innerHTML = emptyHtml;
+
+  pager.classList.toggle('hidden', totalPages <= 1);
+  if (totalPages <= 1) {
+    pager.innerHTML = '';
+    return;
+  }
+  pager.innerHTML = `
+    <div class="page-info">${start + 1}–${start + pageEntries.length} de ${entries.length}</div>
+    <div class="page-controls">
+      <button class="btn-retro btn-sm" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}><i class="fas fa-angle-left"></i> Anterior</button>
+      <span class="page-indicator">${page} / ${totalPages}</span>
+      <button class="btn-retro btn-sm" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>Próxima <i class="fas fa-angle-right"></i></button>
+    </div>
+  `;
+  pager.querySelectorAll('[data-page]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      filter.pages.set(key, Number(btn.dataset.page));
+      renderHaremPagedGrid(opts);
+      if (anchor && anchor.getBoundingClientRect().top < 0) scrollHaremTargetIntoView(anchor);
+    });
+  });
+}
+
+function createHaremCollectionAccordion({ domId, col, total, entries, filter, hasFilter, createCard, badgesHtml = '', buildActions = null, emptyHtml }) {
+  const details = document.createElement('details');
+  details.className = `harem-collection${hasFilter ? ' has-search-match' : ''}`;
+  details.id = domId;
+  details.innerHTML = `
+    <summary class="harem-collection-summary">
+      <i class="fas fa-chevron-right harem-collection-chevron" aria-hidden="true"></i>
+      <span class="harem-collection-name">📂 ${escapeHtml(col.name)}</span>
+      <span class="badge-tag harem-collection-count">${total}</span>
+      ${badgesHtml}
+      ${hasFilter ? `<span class="badge-tag harem-collection-match">🔎 ${entries.length} ${entries.length === 1 ? 'encontrado' : 'encontrados'}</span>` : ''}
+    </summary>
+    <div class="harem-collection-body"></div>
+  `;
+  const body = details.querySelector('.harem-collection-body');
+
+  let shown = false;
+  const sync = () => {
+    if (details.open === shown) return;
+    shown = details.open;
+    releaseCardSlideshows(body);
+    body.replaceChildren();
+    if (!shown) {
+      filter.open.delete(col.id);
+      return;
+    }
+    filter.open.add(col.id);
+    if (buildActions) body.appendChild(buildActions(col));
+    if (col.description) {
+      const desc = document.createElement('div');
+      desc.className = 'harem-collection-desc';
+      desc.textContent = col.description;
+      body.appendChild(desc);
+    }
+    const grid = document.createElement('div');
+    grid.className = 'waifu-grid';
+    const pager = document.createElement('div');
+    pager.className = 'pagination-bar hidden';
+    body.append(grid, pager);
+    renderHaremPagedGrid({ grid, pager, entries, filter, key: col.id, createCard, anchor: details, emptyHtml });
+  };
+  details.open = filter.open.has(col.id);
+  sync();
+  details.addEventListener('toggle', sync);
+  return details;
+}
+
+function buildPrivateCollectionActions(col) {
+  const bar = document.createElement('div');
+  bar.className = 'harem-collection-actions';
+  bar.innerHTML = `
+    <button class="btn-retro btn-sm btn-primary" data-action="batch-add-collection">
+      <i class="fas fa-plus"></i> Adicionar Personagens
+    </button>
+    <button class="btn-retro btn-sm" data-action="edit-collection" title="Editar nome da pasta">
+      <i class="fas fa-edit"></i> Editar Nome
+    </button>
+    <button class="btn-retro btn-sm ${col.isLocked ? 'btn-danger' : ''}" data-action="toggle-lock" title="${col.isLocked ? 'Bloqueada contra divórcio e anúncios' : 'Desbloqueada'}">
+      <i class="fas ${col.isLocked ? 'fa-lock' : 'fa-lock-open'}"></i> ${col.isLocked ? 'Bloqueada' : 'Bloquear'}
+    </button>
+    <button class="btn-retro btn-sm ${col.isPrivate ? 'btn-danger' : ''}" data-action="toggle-privacy" title="${col.isPrivate ? 'Privada (oculta no público)' : 'Pública'}">
+      <i class="fas ${col.isPrivate ? 'fa-eye-slash' : 'fa-eye'}"></i> ${col.isPrivate ? 'Privada' : 'Pública'}
+    </button>
+    <button class="btn-retro btn-sm btn-danger" data-action="delete-collection">
+      <i class="fas fa-trash"></i> Excluir Pasta
+    </button>
+  `;
+  bindDataActions(bar, {
+    'batch-add-collection': () => openBatchAddCharactersModal(col.id, col.name),
+    'edit-collection': () => openEditCollectionModal(col.id, col.name),
+    'toggle-lock': () => toggleCollectionLock(col.id),
+    'toggle-privacy': () => toggleCollectionPrivacy(col.id),
+    'delete-collection': () => confirmDeleteCollection(col.id, col.name),
+  });
+  return bar;
+}
+
+function haremEmptyHtml(text) {
+  return `<div class="harem-empty-note">${text}</div>`;
+}
+
+function buildHaremCollectionSections(collections, entriesByCollection, filterFn, hasFilter, includeEmpty) {
+  return collections
+    .map(col => {
+      const all = entriesByCollection.get(col.id) || [];
+      return { col, total: all.length, entries: hasFilter ? all.filter(filterFn) : all };
+    })
+    .filter(section => (includeEmpty || section.total > 0) && (!hasFilter || section.entries.length > 0));
+}
+
+function highlightHaremTarget(target) {
+  target.classList.add('collection-highlight-pulse');
+  setTimeout(() => target.classList.remove('collection-highlight-pulse'), 1500);
+}
+
+function goToHaremSection({ target, collectionId, subtab }, isPublic) {
+  if (subtab) {
+    activateSubTab('harem-subtabs', subtab);
+    return;
+  }
+  const targetEl = document.getElementById(target);
+  if (!targetEl) return;
+  if (collectionId) (isPublic ? publicHaremFilterState : haremFilterState).open.add(collectionId);
+  if (targetEl.tagName === 'DETAILS') targetEl.open = true;
+  requestAnimationFrame(() => {
+    scrollHaremTargetIntoView(targetEl);
+    highlightHaremTarget(targetEl);
+  });
+}
+
 function renderPrivateHarem(harem) {
   clearAllCardSlideshows();
 
@@ -2403,6 +2573,7 @@ function renderPrivateHarem(harem) {
   const favSection = document.getElementById('private-favorites-section');
   const favGrid = document.getElementById('private-favorites-grid');
   const colContainer = document.getElementById('private-collections-container');
+  const colTitle = document.getElementById('private-collections-title');
   const colBadge = document.getElementById('collections-count-badge');
   const generalTitle = document.getElementById('private-harem-general-title');
   const haremPagination = document.getElementById('harem-pagination');
@@ -2429,10 +2600,13 @@ function renderPrivateHarem(harem) {
   renderCollectionsReorderList(collections);
 
   if (marriedHarem.length === 0) {
-    if (favSection) favSection.classList.add('hidden');
-    if (generalTitle) generalTitle.style.display = 'none';
-    if (haremPagination) haremPagination.classList.add('hidden');
+    favSection?.classList.add('hidden');
+    colTitle?.classList.add('hidden');
+    if (colContainer) colContainer.replaceChildren();
+    generalTitle?.classList.add('hidden');
+    haremPagination?.classList.add('hidden');
     grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-weight: bold;">Seu harém ainda está vazio. Jogue no WhatsApp usando !mu-roll para casar com waifus!</div>';
+    updateHaremCollectionsNav([], false);
     return;
   }
 
@@ -2442,138 +2616,59 @@ function renderPrivateHarem(harem) {
   const rarityFilter = (haremFilterState.rarity || '').trim();
   const hasFilter = Boolean(searchText || rarityFilter);
   const filterLabel = rarityFilter === 'COVETED' ? 'Cobiçados' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
-  const searchSummary = searchText || (rarityFilter ? filterLabel : '');
+  const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
+  const matches = (e) => matchesHaremCard(e, searchText, rarityFilter);
+  const navItems = [];
 
   // 2. Favoritas em Destaque
   const allFavorites = marriedHarem.filter(e => e.isFavorite);
-  const matchingFavorites = allFavorites.filter(e => matchesHaremCard(e, searchText, rarityFilter));
-
-  if (favSection && favGrid) {
-    favSection.style.scrollMarginTop = '70px';
-    if (hasFilter) {
-      favSection.classList.remove('hidden');
-      favGrid.innerHTML = '';
-      if (matchingFavorites.length > 0) {
-        matchingFavorites.forEach(entry => favGrid.appendChild(createPrivateHaremCard(entry, { hideCollectionBadge: true })));
-      } else {
-        favGrid.innerHTML = `<div style="width: 100%; text-align: center; padding: 14px; font-size: 13px; color: var(--text-muted); font-style: italic;">Nenhum favorito encontrado para "${escapeHtml(searchSummary)}"</div>`;
-      }
-    } else {
-      if (allFavorites.length > 0) {
-        favSection.classList.remove('hidden');
-        favGrid.innerHTML = '';
-        allFavorites.slice(0, 5).forEach(entry => favGrid.appendChild(createPrivateHaremCard(entry, { hideCollectionBadge: true })));
-      } else {
-        favSection.classList.add('hidden');
-      }
-    }
+  const shownFavorites = (hasFilter ? allFavorites.filter(matches) : allFavorites).slice(0, HAREM_PAGE_SIZE);
+  renderHaremHighlightGrid(favSection, favGrid, shownFavorites, entry => createPrivateHaremCard(entry, { hideCollectionBadge: true }));
+  if (shownFavorites.length > 0) {
+    navItems.push({ target: 'private-favorites-section', icon: '<i class="fas fa-star" style="color: #facc15;"></i>', label: 'Favoritas', count: shownFavorites.length, badgeStyle: 'background: #f59e0b; color: #000;' });
   }
 
-  // 3. Coleções (blocos com grid de waifus)
-  if (colContainer) {
-    colContainer.innerHTML = '';
-    collections.forEach(col => {
-      const colCard = document.createElement('div');
-      colCard.id = `collection-block-${col.id}`;
-      colCard.style.cssText = 'background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 14px; box-shadow: var(--shadow-retro-sm); scroll-margin-top: 70px;';
-
-      const allColChars = marriedHarem.filter(e => e.collectionId === col.id);
-      const matchingColChars = allColChars.filter(e => matchesHaremCard(e, searchText, rarityFilter));
-
-      colCard.innerHTML = `
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 16px; font-weight: 800;">📂 ${escapeHtml(col.name)}</span>
-            <span class="badge-tag" style="background: #3b82f6; color: #fff; font-weight: 800;">${allColChars.length} waifus</span>
-            ${col.isPrivate ? '<span class="badge-tag" style="background: #ef4444; color: #fff; font-weight: 800;"><i class="fas fa-eye-slash"></i> Privada</span>' : ''}
-            ${col.isLocked ? '<span class="badge-tag" style="background: #ef4444; color: #fff; font-weight: 800;"><i class="fas fa-lock"></i> Bloqueada</span>' : ''}
-          </div>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <button class="btn-retro btn-sm ${col.isLocked ? 'btn-danger' : ''}" onclick="toggleCollectionLock('${col.id}')" title="${col.isLocked ? 'Bloqueada contra divórcio e anúncios' : 'Desbloqueada'}">
-              <i class="fas ${col.isLocked ? 'fa-lock' : 'fa-lock-open'}"></i> ${col.isLocked ? 'Bloqueada' : 'Bloquear'}
-            </button>
-            <button class="btn-retro btn-sm btn-primary" data-action="batch-add-collection">
-              <i class="fas fa-plus"></i> + Adicionar Personagens
-            </button>
-            <button class="btn-retro btn-sm" data-action="edit-collection" title="Editar nome da pasta">
-              <i class="fas fa-edit"></i> Editar Nome
-            </button>
-            <button class="btn-retro btn-sm ${col.isPrivate ? 'btn-danger' : ''}" onclick="toggleCollectionPrivacy('${col.id}')" title="${col.isPrivate ? 'Privada (oculta no público)' : 'Pública'}">
-              <i class="fas ${col.isPrivate ? 'fa-eye-slash' : 'fa-eye'}"></i> ${col.isPrivate ? 'Privada' : 'Pública'}
-            </button>
-            <button class="btn-retro btn-sm btn-danger" data-action="delete-collection">
-              <i class="fas fa-trash"></i> Excluir Pasta
-            </button>
-          </div>
-        </div>
-        ${col.description ? `<div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">${escapeHtml(col.description)}</div>` : ''}
-        <div class="waifu-grid" id="col-grid-${col.id}"></div>
-      `;
-
-      // Liga antes de anexar os cards (que têm seus próprios data-action)
-      bindDataActions(colCard, {
-        'batch-add-collection': () => openBatchAddCharactersModal(col.id, col.name),
-        'edit-collection': () => openEditCollectionModal(col.id, col.name),
-        'delete-collection': () => confirmDeleteCollection(col.id, col.name),
-      });
-
-      const subGrid = colCard.querySelector(`#col-grid-${col.id}`);
-      if (matchingColChars.length > 0) {
-        matchingColChars.forEach(entry => subGrid.appendChild(createPrivateHaremCard(entry, { hideCollectionBadge: true })));
-      } else if (hasFilter) {
-        subGrid.innerHTML = `<div style="grid-column: 1 / -1; padding: 14px; text-align: center; font-size: 13px; color: var(--text-muted); font-style: italic;">Nenhum personagem nesta pasta encontrado para "${escapeHtml(searchSummary)}"</div>`;
-      } else {
-        subGrid.innerHTML = `<div style="grid-column: 1 / -1; padding: 14px; text-align: center; font-size: 13px; color: var(--text-muted); font-style: italic;">Esta pasta está vazia. Clique em "📁 Coleção" em qualquer waifu abaixo para movê-la para cá.</div>`;
-      }
-
-      colContainer.appendChild(colCard);
-    });
+  // 3. Míticos ficam na aba própria; a navegação rápida leva até ela
+  const mythicCount = harem.filter(e => isMythic(e)).length;
+  if (mythicCount > 0) {
+    navItems.push({ target: 'subtab-harem-mythics', subtab: 'subtab-harem-mythics', icon: '<i class="fas fa-hat-wizard"></i>', label: 'Míticos', count: mythicCount, badgeStyle: 'background: #7c3aed; color: #fff;' });
   }
 
-  // 4. Harém Geral com Paginação
-  const allGeneralEntries = marriedHarem.filter(e => !e.collectionId);
-  const matchingGeneralEntries = allGeneralEntries.filter(e => matchesHaremCard(e, searchText, rarityFilter));
-  if (generalTitle) {
-    generalTitle.style.display = 'block';
-    generalTitle.style.scrollMarginTop = '70px';
-  }
+  // 4. Coleções (sanfonas fechadas; o conteúdo só é criado ao abrir)
+  const collectionSections = buildHaremCollectionSections(collections, groupHaremByCollection(marriedHarem), matches, hasFilter, true);
+  renderHaremCollectionAccordions({
+    container: colContainer,
+    sections: collectionSections,
+    filter: haremFilterState,
+    hasFilter,
+    isPublic: false,
+    createCard: entry => createPrivateHaremCard(entry, { hideCollectionBadge: true }),
+    navItems,
+    badgesFor: (col) => `${col.isPrivate ? '<span class="badge-tag harem-collection-flag" title="Privada (oculta no público)"><i class="fas fa-eye-slash"></i></span>' : ''}${col.isLocked ? '<span class="badge-tag harem-collection-flag" title="Bloqueada contra divórcio e anúncios"><i class="fas fa-lock"></i></span>' : ''}`,
+    buildActions: (col) => buildPrivateCollectionActions(col),
+    emptyHtml: haremEmptyHtml('Esta pasta está vazia. Clique em "📁 Coleção" em qualquer waifu do harém geral para movê-la para cá.'),
+  });
+  colTitle?.classList.toggle('hidden', collectionSections.length === 0);
 
-  const totalGeneral = matchingGeneralEntries.length;
-  const pageSize = haremFilterState.pageSize || 30;
-  const totalGeneralPages = Math.max(1, Math.ceil(totalGeneral / pageSize));
-  haremFilterState.page = Math.min(Math.max(1, haremFilterState.page), totalGeneralPages);
+  // 5. Harém Geral com paginação própria
+  const generalEntries = marriedHarem.filter(e => !e.collectionId);
+  const matchingGeneral = hasFilter ? generalEntries.filter(matches) : generalEntries;
+  generalTitle?.classList.remove('hidden');
+  renderHaremPagedGrid({
+    grid,
+    pager: haremPagination,
+    entries: matchingGeneral,
+    filter: haremFilterState,
+    key: 'general',
+    createCard: entry => createPrivateHaremCard(entry),
+    anchor: generalTitle,
+    emptyHtml: hasFilter
+      ? haremEmptyHtml(`Nenhum personagem no harém geral encontrado para "${searchSummary}"`)
+      : haremEmptyHtml('Todas as waifus do seu harém estão organizadas em coleções! ✨'),
+  });
+  navItems.push({ target: 'private-harem-general-title', icon: '<i class="fas fa-ring"></i>', label: 'Harém Geral', count: matchingGeneral.length, kind: 'general' });
 
-  const startIndex = (haremFilterState.page - 1) * pageSize;
-  const pagedGeneral = matchingGeneralEntries.slice(startIndex, startIndex + pageSize);
-
-  grid.innerHTML = '';
-  if (pagedGeneral.length > 0) {
-    pagedGeneral.forEach(entry => grid.appendChild(createPrivateHaremCard(entry)));
-  } else if (hasFilter) {
-    grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 24px; color: var(--text-muted); font-weight: bold;">Nenhum personagem no harém geral encontrado para "${escapeHtml(searchSummary)}"</div>`;
-  } else {
-    grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 24px; color: var(--text-muted); font-weight: bold;">Todas as waifus do seu harém estão organizadas em coleções! ✨</div>';
-  }
-
-  // Atualiza controles de paginação
-  if (haremPagination) {
-    if (totalGeneral === 0 && !hasFilter) {
-      haremPagination.classList.add('hidden');
-    } else {
-      haremPagination.classList.remove('hidden');
-      const totalCountEl = document.getElementById('harem-general-total-count');
-      if (totalCountEl) totalCountEl.textContent = `${totalGeneral} ${totalGeneral === 1 ? 'personagem' : 'personagens'}`;
-      const pageIndicator = document.getElementById('harem-page-indicator');
-      if (pageIndicator) pageIndicator.textContent = `${haremFilterState.page} / ${totalGeneralPages}`;
-      const btnPrev = document.getElementById('harem-btn-prev');
-      if (btnPrev) btnPrev.disabled = haremFilterState.page <= 1;
-      const btnNext = document.getElementById('harem-btn-next');
-      if (btnNext) btnNext.disabled = haremFilterState.page >= totalGeneralPages;
-    }
-  }
-
-  // Atualiza navegação rápida de coleções
-  updateHaremCollectionsNav(collections, marriedHarem, false);
+  updateHaremCollectionsNav(navItems, false);
 }
 
 async function toggleFavorite(characterId) {
@@ -2919,12 +3014,14 @@ function renderPublicHarem(harem) {
   const pagination = document.getElementById('public-harem-pagination');
 
   if (harem.length === 0) {
-    if (mythicsSection) mythicsSection.classList.add('hidden');
-    if (favoritesSection) favoritesSection.classList.add('hidden');
-    if (collectionsSection) collectionsSection.classList.add('hidden');
-    if (sectionTitle) sectionTitle.classList.add('hidden');
-    if (pagination) pagination.classList.add('hidden');
+    mythicsSection?.classList.add('hidden');
+    favoritesSection?.classList.add('hidden');
+    collectionsSection?.classList.add('hidden');
+    sectionTitle?.classList.add('hidden');
+    pagination?.classList.add('hidden');
+    if (collectionsContainer) collectionsContainer.replaceChildren();
     grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-weight: bold;">Este usuário ainda não possui personagens no harém.</div>';
+    updateHaremCollectionsNav([], true);
     return;
   }
 
@@ -2934,146 +3031,66 @@ function renderPublicHarem(harem) {
   const rarityFilter = (publicHaremFilterState.rarity || '').trim();
   const hasFilter = Boolean(searchText || rarityFilter);
   const filterLabel = rarityFilter === 'COVETED' ? 'Cobiçados' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
-  const searchSummary = searchText || (rarityFilter ? filterLabel : '');
+  const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
+  const matches = (e) => matchesHaremCard(e, searchText, rarityFilter);
+  const navItems = [];
 
-  // 1. Míticos Forjados (Fica acima de todos e só é exibida se tiver pelo menos 1 Mítico)
-  const mythicEntries = harem.filter(entry => entry.character?.isMythic);
-  const matchingMythics = mythicEntries.filter(e => matchesHaremCard(e, searchText, rarityFilter));
-  if (mythicsSection && mythicsGrid) {
-    if (hasFilter) {
-      if (matchingMythics.length > 0) {
-        mythicsSection.classList.remove('hidden');
-        mythicsGrid.innerHTML = '';
-        matchingMythics.forEach(entry => mythicsGrid.appendChild(createPublicHaremCard(entry)));
-      } else {
-        mythicsSection.classList.add('hidden');
-      }
-    } else {
-      if (mythicEntries.length > 0) {
-        mythicsSection.classList.remove('hidden');
-        mythicsGrid.innerHTML = '';
-        mythicEntries.forEach(entry => mythicsGrid.appendChild(createPublicHaremCard(entry)));
-      } else {
-        mythicsSection.classList.add('hidden');
-      }
-    }
+  const isMythic = (e) => Boolean(e.character?.isMythic);
+  const nonMythic = harem.filter(e => !isMythic(e));
+
+  // 1. Favoritos (primeiro bloco da página)
+  const allFavorites = nonMythic.filter(e => e.isFavorite);
+  const shownFavorites = (hasFilter ? allFavorites.filter(matches) : allFavorites).slice(0, HAREM_PAGE_SIZE);
+  renderHaremHighlightGrid(favoritesSection, favoritesGrid, shownFavorites, entry => createPublicHaremCard(entry));
+  if (shownFavorites.length > 0) {
+    navItems.push({ target: 'public-favorites-section', icon: '<i class="fas fa-star" style="color: #facc15;"></i>', label: 'Favoritos', count: shownFavorites.length, badgeStyle: 'background: #f59e0b; color: #000;' });
   }
 
-  // 2. Favoritos (em cima, logo após os míticos)
-  const allFavorites = harem.filter(entry => entry.isFavorite && !entry.character?.isMythic);
-  const matchingFavorites = allFavorites.filter(e => matchesHaremCard(e, searchText, rarityFilter));
-  if (favoritesSection && favoritesGrid) {
-    favoritesSection.style.scrollMarginTop = '70px';
-    if (hasFilter) {
-      if (matchingFavorites.length > 0) {
-        favoritesSection.classList.remove('hidden');
-        favoritesGrid.innerHTML = '';
-        matchingFavorites.forEach(entry => favoritesGrid.appendChild(createPublicHaremCard(entry)));
-      } else {
-        favoritesSection.classList.add('hidden');
-      }
-    } else {
-      if (allFavorites.length > 0) {
-        favoritesSection.classList.remove('hidden');
-        favoritesGrid.innerHTML = '';
-        allFavorites.slice(0, 5).forEach(entry => favoritesGrid.appendChild(createPublicHaremCard(entry)));
-      } else {
-        favoritesSection.classList.add('hidden');
-      }
-    }
+  // 2. Míticos Forjados (logo após os favoritos)
+  const mythicEntries = harem.filter(isMythic);
+  const shownMythics = hasFilter ? mythicEntries.filter(matches) : mythicEntries;
+  renderHaremHighlightGrid(mythicsSection, mythicsGrid, shownMythics, entry => createPublicHaremCard(entry));
+  if (shownMythics.length > 0) {
+    navItems.push({ target: 'public-mythics-section', icon: '<i class="fas fa-hat-wizard"></i>', label: 'Míticos', count: shownMythics.length, badgeStyle: 'background: #7c3aed; color: #fff;' });
   }
 
-  // 3. Coleções do Usuário (separadas em pastas, excluindo míticos)
+  // 3. Coleções do Usuário (sanfonas fechadas; o conteúdo só é criado ao abrir)
   const collections = userSessionData?.collections || [];
-  const colWithChars = collections.filter(c => harem.some(e => e.collectionId === c.id && !e.character?.isMythic));
-
-  if (collectionsSection && collectionsContainer) {
-    collectionsContainer.innerHTML = '';
-    let visibleCollectionsCount = 0;
-
-    colWithChars.forEach(col => {
-      const colChars = harem.filter(e => e.collectionId === col.id && !e.character?.isMythic);
-      const matchingColChars = colChars.filter(e => matchesHaremCard(e, searchText, rarityFilter));
-      if (colChars.length === 0) return;
-      if (hasFilter && matchingColChars.length === 0) return;
-
-      visibleCollectionsCount++;
-      const colBox = document.createElement('div');
-      colBox.id = `public-collection-block-${col.id}`;
-      colBox.style.cssText = 'background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 14px; box-shadow: var(--shadow-retro-sm); scroll-margin-top: 70px;';
-      colBox.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
-          <span style="font-size: 16px; font-weight: 800; color: var(--text-main);">📂 ${escapeHtml(col.name)}</span>
-          <span class="badge-tag" style="background: #3b82f6; color: #fff; font-weight: 800;">${matchingColChars.length}${hasFilter ? ` / ${colChars.length}` : ''}</span>
-        </div>
-        ${col.description ? `<div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">${escapeHtml(col.description)}</div>` : ''}
-        <div class="waifu-grid" id="public-col-grid-${col.id}"></div>
-      `;
-
-      const subGrid = colBox.querySelector(`#public-col-grid-${col.id}`);
-      matchingColChars.forEach(entry => subGrid.appendChild(createPublicHaremCard(entry)));
-      collectionsContainer.appendChild(colBox);
-    });
-
-    if (visibleCollectionsCount > 0) {
-      collectionsSection.classList.remove('hidden');
-    } else {
-      collectionsSection.classList.add('hidden');
-    }
-  } else if (collectionsSection) {
-    collectionsSection.classList.add('hidden');
-  }
+  const collectionSections = buildHaremCollectionSections(collections, groupHaremByCollection(nonMythic), matches, hasFilter, false);
+  renderHaremCollectionAccordions({
+    container: collectionsContainer,
+    sections: collectionSections,
+    filter: publicHaremFilterState,
+    hasFilter,
+    isPublic: true,
+    createCard: entry => createPublicHaremCard(entry),
+    navItems,
+  });
+  collectionsSection?.classList.toggle('hidden', collectionSections.length === 0);
 
   // 4. Harém Geral (demais personagens sem coleção, não favoritos e não míticos)
-  const generalOthers = harem.filter(e => !e.collectionId && !e.character?.isMythic && !allFavorites.includes(e));
-  const matchingGeneral = generalOthers.filter(e => matchesHaremCard(e, searchText, rarityFilter));
-
-  const totalGeneral = matchingGeneral.length;
-  const pageSize = publicHaremFilterState.pageSize || 30;
-  const totalGeneralPages = Math.max(1, Math.ceil(totalGeneral / pageSize));
-  publicHaremFilterState.page = Math.min(Math.max(1, publicHaremFilterState.page), totalGeneralPages);
-
-  const startIndex = (publicHaremFilterState.page - 1) * pageSize;
-  const pagedGeneral = matchingGeneral.slice(startIndex, startIndex + pageSize);
-
-  grid.innerHTML = '';
-  if (pagedGeneral.length > 0) {
-    if (sectionTitle) {
-      sectionTitle.style.scrollMarginTop = '70px';
-      sectionTitle.classList.remove('hidden');
-    }
-    pagedGeneral.forEach(entry => grid.appendChild(createPublicHaremCard(entry)));
-  } else if (hasFilter) {
-    if (sectionTitle) sectionTitle.classList.remove('hidden');
-    grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 24px; color: var(--text-muted); font-weight: bold;">Nenhum personagem no harém geral encontrado para "${escapeHtml(searchSummary)}"</div>`;
-  } else {
-    if (sectionTitle) sectionTitle.classList.add('hidden');
-    if (mythicEntries.length > 0 || allFavorites.length > 0 || colWithChars.length > 0) {
-      grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 20px; color: var(--text-muted); font-weight: bold;">Todas as waifus estão organizadas acima nas coleções ou em destaque! ✨</div>';
-    } else {
-      grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-weight: bold;">Este usuário ainda não possui personagens no harém.</div>';
-    }
+  const favoriteIds = new Set(allFavorites.map(e => e.id));
+  const generalEntries = nonMythic.filter(e => !e.collectionId && !favoriteIds.has(e.id));
+  const matchingGeneral = hasFilter ? generalEntries.filter(matches) : generalEntries;
+  const showGeneralTitle = matchingGeneral.length > 0 || hasFilter;
+  sectionTitle?.classList.toggle('hidden', !showGeneralTitle);
+  renderHaremPagedGrid({
+    grid,
+    pager: pagination,
+    entries: matchingGeneral,
+    filter: publicHaremFilterState,
+    key: 'general',
+    createCard: entry => createPublicHaremCard(entry),
+    anchor: sectionTitle,
+    emptyHtml: hasFilter
+      ? haremEmptyHtml(`Nenhum personagem no harém geral encontrado para "${searchSummary}"`)
+      : haremEmptyHtml('Todas as waifus estão organizadas acima nas coleções ou em destaque! ✨'),
+  });
+  if (showGeneralTitle) {
+    navItems.push({ target: 'public-harem-section-title', icon: '<i class="fas fa-ring"></i>', label: 'Harém Geral', count: matchingGeneral.length });
   }
 
-  // Atualiza controles de paginação do Harém Geral Público
-  if (pagination) {
-    if (totalGeneral === 0 && !hasFilter) {
-      pagination.classList.add('hidden');
-    } else {
-      pagination.classList.remove('hidden');
-      const totalCountEl = document.getElementById('public-harem-general-total-count');
-      if (totalCountEl) totalCountEl.textContent = `${totalGeneral} ${totalGeneral === 1 ? 'personagem' : 'personagens'}`;
-      const pageIndicator = document.getElementById('public-harem-page-indicator');
-      if (pageIndicator) pageIndicator.textContent = `${publicHaremFilterState.page} / ${totalGeneralPages}`;
-      const btnPrev = document.getElementById('public-harem-btn-prev');
-      if (btnPrev) btnPrev.disabled = publicHaremFilterState.page <= 1;
-      const btnNext = document.getElementById('public-harem-btn-next');
-      if (btnNext) btnNext.disabled = publicHaremFilterState.page >= totalGeneralPages;
-    }
-  }
-
-  // Atualiza navegação de coleções do harém público
-  updateHaremCollectionsNav(colWithChars, harem, true);
+  updateHaremCollectionsNav(navItems, true);
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -8635,82 +8652,39 @@ document.addEventListener('click', (e) => {
 });
 
 /**
- * Renderiza os itens da lista de navegação rápida de coleções do harém
+ * Renderiza os itens da lista de navegação rápida do harém
+ * navItem: { target, collectionId?, subtab?, icon, label, count, match?, badgeStyle? }
  */
-function updateHaremCollectionsNav(collections, haremEntries, isPublic = false) {
+function updateHaremCollectionsNav(navItems, isPublic = false) {
   const prefix = isPublic ? 'public-' : '';
   const badge = document.getElementById(`${prefix}harem-collections-nav-badge`);
   const listEl = document.getElementById(`${prefix}harem-collections-nav-list`);
   if (!badge || !listEl) return;
 
-  const validCollections = Array.isArray(collections) ? collections : [];
-  const allEntries = Array.isArray(haremEntries) ? haremEntries : [];
-  const favCount = allEntries.filter(e => e.isFavorite && !e.character?.isMythic).length;
-  const generalCount = allEntries.filter(e => !e.collectionId && !e.character?.isMythic).length;
-
-  if (allEntries.length === 0 || (validCollections.length === 0 && favCount === 0)) {
+  const items = Array.isArray(navItems) ? navItems : [];
+  if (items.length === 0) {
     badge.classList.add('hidden');
+    listEl.replaceChildren();
     return;
   }
   badge.classList.remove('hidden');
 
-  if (validCollections.length === 0 && favCount === 0) {
-    listEl.innerHTML = `
-      <div style="color: var(--text-muted); font-size: 12px; font-style: italic; padding: 8px; text-align: center;">
-        Nenhuma coleção criada ainda.
-      </div>
-    `;
-    return;
-  }
-
-  let itemsHtml = '';
-
-  // Atalho para Favoritas se houver
-  if (favCount > 0) {
-    const favTarget = isPublic ? 'public-favorites-section' : 'private-favorites-section';
-    itemsHtml += `
-      <div class="harem-nav-collection-item" data-col-target="${favTarget}">
-        <span class="harem-nav-col-name"><i class="fas fa-star" style="color: #facc15;"></i> ⭐ Favoritas</span>
-        <span class="harem-nav-col-count badge-tag" style="background: #f59e0b; color: #000;">${favCount}</span>
-      </div>
-    `;
-  }
-
-  // Coleções do usuário
-  validCollections.forEach(col => {
-    const colCount = allEntries.filter(e => e.collectionId === col.id && !e.character?.isMythic).length;
-    const targetId = isPublic ? `public-collection-block-${col.id}` : `collection-block-${col.id}`;
-    itemsHtml += `
-      <div class="harem-nav-collection-item" data-col-target="${targetId}">
-        <span class="harem-nav-col-name"><i class="fas fa-folder"></i> ${escapeHtml(col.name)}</span>
-        <span class="harem-nav-col-count badge-tag" style="background: #3b82f6; color: #fff;">${colCount}</span>
-      </div>
-    `;
-  });
-
-  // Atalho para Harém Geral
-  const generalTarget = isPublic ? 'public-harem-section-title' : 'private-harem-general-title';
-  itemsHtml += `
-    <div class="harem-nav-collection-item" data-col-target="${generalTarget}">
-      <span class="harem-nav-col-name"><i class="fas fa-ring"></i> Harém Geral</span>
-      <span class="harem-nav-col-count badge-tag">${generalCount}</span>
+  listEl.innerHTML = items.map(item => `
+    <div class="harem-nav-collection-item${item.match ? ' is-search-match' : ''}" data-col-target="${item.target}"${item.collectionId ? ` data-collection-id="${item.collectionId}"` : ''}${item.subtab ? ` data-subtab="${item.subtab}"` : ''}>
+      <span class="harem-nav-col-name">${item.icon} ${escapeHtml(item.label)}</span>
+      <span class="harem-nav-col-count badge-tag" style="${item.badgeStyle || ''}">${item.count}</span>
     </div>
-  `;
+  `).join('');
 
-  listEl.innerHTML = itemsHtml;
-
-  // Adiciona evento de clique em cada item
-  listEl.querySelectorAll('.harem-nav-collection-item').forEach(item => {
-    item.onclick = (e) => {
+  listEl.querySelectorAll('.harem-nav-collection-item').forEach(itemEl => {
+    itemEl.onclick = (e) => {
       e.stopPropagation();
-      const targetId = item.dataset.colTarget;
       badge.classList.remove('is-active', 'active-touch');
-      const targetEl = document.getElementById(targetId);
-      if (targetEl) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        targetEl.classList.add('collection-highlight-pulse');
-        setTimeout(() => targetEl.classList.remove('collection-highlight-pulse'), 1500);
-      }
+      goToHaremSection({
+        target: itemEl.dataset.colTarget,
+        collectionId: itemEl.dataset.collectionId,
+        subtab: itemEl.dataset.subtab,
+      }, isPublic);
     };
   });
 }

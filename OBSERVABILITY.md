@@ -121,6 +121,7 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `chat mentions.catalog` (busca de @personagem no catálogo, dentro de `GET /chats/mentions`) | — | — |
 | `chat report.create` / `chat report.resolve` / `chat moderation.block` / `chat moderation.unblock` (moderação da denúncia de mensagem: fila do `/admin` e botões do Telegram) | `waifu.user.id` (denunciante na criação; autor na punição), `waifu.chat.report_reason` (spam/harassment/scam/inappropriate/other), `waifu.chat.report_open` (denúncias abertas naquela mensagem), `waifu.chat.report_duplicated` (1 se o mesmo jogador denunciou de novo), `waifu.chat.report_action` (delete/block/dismiss), `waifu.chat.block_duration` (24h/7d/30d/forever), `waifu.chat.block_removed` (chaves apagadas). Nunca o texto da mensagem nem nome de ninguém no span | — |
 | `chat telegram.callback` (webhook do Telegram processando clique em botão inline de moderação) | `waifu.telegram.update` (callback_query) | — |
+| `collection summaries` (resumo leve das coleções para o painel web, via `GET /api/web/user/:publicId`) | `waifu.user.id`, `waifu.collection.count` (coleções devolvidas) | — |
 
 Falha da compensação do mercado (estorno externo não devolvido) sempre marca o span como ERROR
 (`error.type=compensation_failed`): exige conferência manual.
