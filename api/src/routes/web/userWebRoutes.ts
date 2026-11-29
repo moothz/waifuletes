@@ -217,7 +217,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       // Busca o harém completo do usuário (sem teto artificial) e coleções
       const [haremResult, userCollections] = await Promise.all([
         haremService.getUserHarem(user.id, 1, 0, 'keys'),
-        collectionService.listUserCollections(user.id),
+        collectionService.listUserCollectionSummaries(user.id),
       ]);
 
       // Cálculo de Custo Diário de Hospedagem

@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { CharacterService } from './CharacterService.js';
 import { DomainError } from '../errors/DomainError.js';
 import { config } from '../config.js';
+import { withBusinessSpan, userIdAttr, setAttrs } from '../telemetry.js';
 
 export class CollectionService {
   constructor(
@@ -79,30 +80,34 @@ export class CollectionService {
    * Lista as coleções do usuário sem os personagens (resumo leve para o painel web)
    */
   async listUserCollectionSummaries(userId: string, onlyPublic = false) {
-    const where: any = { userId };
-    if (onlyPublic) {
-      where.isPrivate = false;
-    }
+    return withBusinessSpan('collection summaries', { 'waifu.user.id': userIdAttr(userId) }, async (span) => {
+      const where: any = { userId };
+      if (onlyPublic) {
+        where.isPrivate = false;
+      }
 
-    const collections = await this.prisma.userCollection.findMany({
-      where,
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      include: {
-        _count: { select: { haremEntries: true } },
-      },
+      const collections = await this.prisma.userCollection.findMany({
+        where,
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          _count: { select: { haremEntries: true } },
+        },
+      });
+
+      setAttrs({ 'waifu.collection.count': collections.length }, span);
+
+      return collections.map((col) => ({
+        id: col.id,
+        name: col.name,
+        description: col.description,
+        isPrivate: col.isPrivate,
+        isLocked: col.isLocked,
+        position: col.position,
+        createdAt: col.createdAt,
+        updatedAt: col.updatedAt,
+        characterCount: col._count.haremEntries,
+      }));
     });
-
-    return collections.map((col) => ({
-      id: col.id,
-      name: col.name,
-      description: col.description,
-      isPrivate: col.isPrivate,
-      isLocked: col.isLocked,
-      position: col.position,
-      createdAt: col.createdAt,
-      updatedAt: col.updatedAt,
-      characterCount: col._count.haremEntries,
-    }));
   }
 
   /**
