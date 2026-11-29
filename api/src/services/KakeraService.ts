@@ -1,6 +1,6 @@
 import { PrismaClient, KakeraReason } from '@prisma/client';
 import { CooldownService } from './CooldownService.js';
-import { config } from '../config.js';
+import { config, parseDailyHostingBonusPercents } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { setAttrs } from '../telemetry.js';
 
@@ -20,17 +20,11 @@ export const DAILY_STREAK_BONUS_PERCENT: Record<number, number> = {
 
 /**
  * Bônus do daily atrelado à hospedagem: percentual da última taxa de hospedagem paga (ativa),
- * por dia de sequência. No dia 7 devolve 1,5x o que o jogador pagou.
+ * por dia de sequência. Vem do .env (DAILY_HOSTING_BONUS_PERCENTS).
  */
-export const DAILY_HOSTING_BONUS_PERCENT: Record<number, number> = {
-  1: 0,
-  2: 15,
-  3: 30,
-  4: 45,
-  5: 60,
-  6: 75,
-  7: 150,
-};
+export const DAILY_HOSTING_BONUS_PERCENT: Record<number, number> = parseDailyHostingBonusPercents(
+  config.DAILY_HOSTING_BONUS_PERCENTS
+);
 
 /** Piso do valor base do daily (depois da variância). */
 export const DAILY_MIN_BASE_AMOUNT = 100;

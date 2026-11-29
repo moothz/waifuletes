@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { config } from '../src/config.js';
+import { config, parseDailyHostingBonusPercents } from '../src/config.js';
 import { computeHostingCosts, withSoulmateHostingRate, hostingCategoryOf } from '../src/services/HostingFeeService.js';
 import { simulateInactiveLoss } from '../src/services/InactiveProjectionService.js';
 
@@ -43,5 +43,12 @@ describe('Hospedagem de Soulmate', () => {
     const comum = simulateInactiveLoss({ ...base, harem: [{ ...entry, isSoulmate: false }] } as any);
     const soul = simulateInactiveLoss({ ...base, harem: [{ ...entry, isSoulmate: true }] } as any);
     expect(soul.todayFee).toBeGreaterThan(comum.todayFee);
+  });
+
+  it('percentuais do bônus de hospedagem do diário vêm do CSV do .env', () => {
+    expect(parseDailyHostingBonusPercents('0,45,90,135,180,225,450')).toEqual({ 1: 0, 2: 45, 3: 90, 4: 135, 5: 180, 6: 225, 7: 450 });
+    // tamanho errado ou negativo cai no padrão
+    expect(parseDailyHostingBonusPercents('1,2,3')[7]).toBe(150);
+    expect(parseDailyHostingBonusPercents('0,15,30,45,60,75,-1')[7]).toBe(150);
   });
 });

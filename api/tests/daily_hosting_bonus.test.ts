@@ -16,7 +16,7 @@ const API_KEY = process.env.API_KEY || (process.env.API_KEYS ? process.env.API_K
 
 /**
  * POST /kakera/daily: bônus atrelado à última taxa de hospedagem paga, por dia de sequência
- * (DAILY_HOSTING_BONUS_PERCENT; 150% no dia 7). Taxa de inativo não conta.
+ * (DAILY_HOSTING_BONUS_PERCENTS no .env). Taxa de inativo não conta.
  */
 describe('Daily: bônus de hospedagem por sequência', () => {
   let server: any;
@@ -97,7 +97,10 @@ describe('Daily: bônus de hospedagem por sequência', () => {
     return { amount: tx.amount, meta: tx.metadata as any };
   };
 
-  it('dia 7 devolve 150% da última taxa de hospedagem, somado ao total sem aparecer para o jogador', async () => {
+  it('dia 7 devolve o % configurado da última taxa de hospedagem, somado ao total sem aparecer para o jogador', async () => {
+    const { DAILY_HOSTING_BONUS_PERCENT } = await import('../src/services/KakeraService.js');
+    const pct7 = DAILY_HOSTING_BONUS_PERCENT[7];
+    const bonus7 = Math.round((10000 * pct7) / 100);
     const res = await claim(ids.streak7);
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
@@ -105,13 +108,13 @@ describe('Daily: bônus de hospedagem por sequência', () => {
     // O jogador vê só o total
     expect(data.hosting).toBeUndefined();
     expect(data.message).not.toMatch(/hospedagem/i);
-    expect(data.amount).toBe(data.baseAmount + data.streak.bonusAmount + data.wishlist.bonusAmount + 15000);
+    expect(data.amount).toBe(data.baseAmount + data.streak.bonusAmount + data.wishlist.bonusAmount + bonus7);
 
     const { amount, meta } = await lastDailyMeta(ids.streak7);
     expect(amount).toBe(data.amount);
     expect(meta.hostingFeePaid).toBe(10000);
-    expect(meta.hostingBonusPercent).toBe(150);
-    expect(meta.hostingBonusAmount).toBe(15000);
+    expect(meta.hostingBonusPercent).toBe(pct7);
+    expect(meta.hostingBonusAmount).toBe(bonus7);
   });
 
   it('dia 1 não dá bônus de hospedagem', async () => {

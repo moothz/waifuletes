@@ -21,6 +21,8 @@ const envSchema = z.object({
   CURRENCY_EMOJI: z.string().default('💎'),
   DAILY_KAKERA_AMOUNT: z.coerce.number().default(300),
   DAILY_KAKERA_VARIANCE: z.coerce.number().default(150),
+  // % da última taxa de hospedagem que o diário devolve, por dia de sequência (dia 1 ao 7, CSV)
+  DAILY_HOSTING_BONUS_PERCENTS: z.string().default('0,15,30,45,60,75,150'),
 
   COOLDOWN_ROLL_SECONDS: z.coerce.number().default(600), // 10 min
   COOLDOWN_CLAIM_SECONDS: z.coerce.number().default(7200), // Fallback legado (2 horas)
@@ -243,6 +245,18 @@ export interface RarityDays {
   RARE: number;
   EPIC: number;
   LEGENDARY: number;
+}
+
+/**
+ * Converte o CSV de percentuais do bônus de hospedagem do diário em { dia: % } (dias 1 a 7).
+ * CSV inválido (tamanho errado ou valor negativo) cai no padrão.
+ */
+export function parseDailyHostingBonusPercents(csv: string): Record<number, number> {
+  const fallback = [0, 15, 30, 45, 60, 75, 150];
+  const parts = String(csv || '').split(',').map((p) => Number(p.trim()));
+  const valid = parts.length === 7 && parts.every((n) => Number.isFinite(n) && n >= 0);
+  const values = valid ? parts : fallback;
+  return Object.fromEntries(values.map((v, i) => [i + 1, v]));
 }
 
 export function parseRarityDays(csv: string, defaultDays: RarityDays): RarityDays {
