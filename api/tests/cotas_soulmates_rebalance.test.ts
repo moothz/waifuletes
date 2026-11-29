@@ -129,20 +129,20 @@ describe('💎 Cotas, Escalonamento de Preços e Rebalanceamento de Soulmates', 
   });
 
   it('chaves pontuam por raridade a partir da 2ª e o Soulmate ganha +30%', () => {
-    expect(KEY_RANKING_FULL_POINTS).toEqual({ LEGENDARY: 2200, EPIC: 1300, RARE: 800, UNCOMMON: 500, COMMON: 200 });
+    expect(KEY_RANKING_FULL_POINTS).toEqual({ LEGENDARY: 1430, EPIC: 850, RARE: 520, UNCOMMON: 330, COMMON: 130 });
     expect(SOULMATE_RANKING_BONUS_RATE).toBe(0.3);
     // 1ª chave vem com o casamento e não pontua
     expect(keyRankingPoints('LEGENDARY', 1, false)).toBe(0);
     // cada chave extra vale 1/9 do valor cheio
-    expect(keyRankingPoints('RARE', 4, false)).toBe(Math.floor((3 * 800) / 9));
-    expect(keyRankingPoints('COMMON', 9, false)).toBe(Math.floor((8 * 200) / 9));
+    expect(keyRankingPoints('RARE', 4, false)).toBe(Math.floor((3 * 520) / 9));
+    expect(keyRankingPoints('COMMON', 9, false)).toBe(Math.floor((8 * 130) / 9));
     // Soulmate: valor cheio +30%
-    expect(keyRankingPoints('COMMON', 10, true)).toBe(260);
-    expect(keyRankingPoints('UNCOMMON', 10, true)).toBe(650);
-    expect(keyRankingPoints('RARE', 10, true)).toBe(1040);
-    expect(keyRankingPoints('EPIC', 10, true)).toBe(1690);
-    expect(keyRankingPoints('LEGENDARY', 10, true)).toBe(2860);
+    expect(keyRankingPoints('COMMON', 10, true)).toBe(169);
+    expect(keyRankingPoints('UNCOMMON', 10, true)).toBe(429);
+    expect(keyRankingPoints('RARE', 10, true)).toBe(676);
+    expect(keyRankingPoints('EPIC', 10, true)).toBe(1105);
+    expect(keyRankingPoints('LEGENDARY', 10, true)).toBe(1859);
     // registro de Soulmate conta cheio mesmo com menos chaves
-    expect(keyRankingPoints('EPIC', 3, true)).toBe(1690);
+    expect(keyRankingPoints('EPIC', 3, true)).toBe(1105);
   });
 });

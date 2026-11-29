@@ -7924,7 +7924,7 @@ async function loadRankings(searchTerm = '') {
     // 2. Ranking por Waifus (Harém)
     const topHarem = resHarem?.data?.topHarem || [];
     if (topHarem.length === 0) {
-      tbodyWaifus.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 20px;">${cleanTerm ? 'Nenhum harém encontrado.' : 'Nenhum registro ainda.'}</td></tr>`;
+      tbodyWaifus.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px;">${cleanTerm ? 'Nenhum harém encontrado.' : 'Nenhum registro ainda.'}</td></tr>`;
     } else {
       tbodyWaifus.innerHTML = topHarem
         .map((u, i) => {
@@ -7937,12 +7937,14 @@ async function loadRankings(searchTerm = '') {
             ? `<a href="/user/${u.publicId}" target="_blank"${titleAttr} style="text-decoration:none; color:inherit; font-weight:800;">${escapeHtml(displayName)}</a>`
             : `<strong${titleAttr}>${escapeHtml(displayName)}</strong>${u.haremPrivate ? ' <i class="fas fa-lock" style="font-size:10px; opacity:0.6; margin-left:3px;" title="Harém Privado"></i>' : ''}`;
           const totalMarriages = Number(u.totalMarriages || 0).toLocaleString('pt-BR');
+          const totalSoulmates = Number(u.totalSoulmates || 0).toLocaleString('pt-BR');
           const points = Number(u.collectionPoints || 0).toLocaleString('pt-BR');
 
           return `
             <tr>
               <td><span style="display:inline-block; min-width: 26px; font-weight: 800; margin-right: 4px;">${medal}</span> ${nameHtml}</td>
               <td style="text-align: center; font-weight: 700; color: #e11d48;">${totalMarriages} 💍</td>
+              <td style="text-align: center; font-weight: 700; color: #ec4899;">${totalSoulmates} 💖</td>
               <td style="text-align: right; font-weight: 700;">${points} pts</td>
             </tr>
           `;
@@ -7954,7 +7956,7 @@ async function loadRankings(searchTerm = '') {
   } catch (err) {
     console.error('Erro ao carregar rankings no painel do usuário:', err);
     tbodyZinthos.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
-    tbodyWaifus.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
+    tbodyWaifus.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
   }
 }
 

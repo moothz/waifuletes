@@ -181,9 +181,6 @@ export class KakeraService {
       if (wishlistBonusAmount > 0) {
         msg += ` 🌟 (+${wishlistBonusAmount} de Bônus Wishlist: ${wishlistCount}/${WISHLIST_DAILY_BONUS_DIVISOR})`;
       }
-      if (hostingBonusAmount > 0) {
-        msg += ` 🏠 (+${hostingBonusAmount} de Bônus Hospedagem: ${hostingBonusPercent}% da taxa de ${hostingFeePaid})`;
-      }
 
       return {
         success: true,
@@ -200,11 +197,6 @@ export class KakeraService {
             count: wishlistCount,
             bonusAmount: wishlistBonusAmount,
             multiplier: wishlistMultiplier,
-          },
-          hosting: {
-            feePaid: hostingFeePaid,
-            bonusPercent: hostingBonusPercent,
-            bonusAmount: hostingBonusAmount,
           },
           currency: config.CURRENCY_NAME,
           currencyEmoji: config.CURRENCY_EMOJI,

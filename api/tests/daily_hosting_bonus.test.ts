@@ -89,38 +89,47 @@ describe('Daily: bônus de hospedagem por sequência', () => {
     }
   });
 
-  it('dia 7 devolve 150% da última taxa de hospedagem', async () => {
+  const lastDailyMeta = async (userId: string) => {
+    const tx = await server.prisma.kakeraTransaction.findFirst({
+      where: { userId, reason: 'DAILY_REWARD' },
+      orderBy: { createdAt: 'desc' },
+    });
+    return { amount: tx.amount, meta: tx.metadata as any };
+  };
+
+  it('dia 7 devolve 150% da última taxa de hospedagem, somado ao total sem aparecer para o jogador', async () => {
     const res = await claim(ids.streak7);
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
     expect(data.streak.current).toBe(7);
-    expect(data.hosting).toEqual({ feePaid: 10000, bonusPercent: 150, bonusAmount: 15000 });
+    // O jogador vê só o total
+    expect(data.hosting).toBeUndefined();
+    expect(data.message).not.toMatch(/hospedagem/i);
     expect(data.amount).toBe(data.baseAmount + data.streak.bonusAmount + data.wishlist.bonusAmount + 15000);
 
-    const tx = await server.prisma.kakeraTransaction.findFirst({
-      where: { userId: ids.streak7, reason: 'DAILY_REWARD' },
-      orderBy: { createdAt: 'desc' },
-    });
-    expect(tx.amount).toBe(data.amount);
-    expect(tx.metadata.hostingBonusAmount).toBe(15000);
+    const { amount, meta } = await lastDailyMeta(ids.streak7);
+    expect(amount).toBe(data.amount);
+    expect(meta.hostingFeePaid).toBe(10000);
+    expect(meta.hostingBonusPercent).toBe(150);
+    expect(meta.hostingBonusAmount).toBe(15000);
   });
 
   it('dia 1 não dá bônus de hospedagem', async () => {
     const data = (await claim(ids.streak1)).json().data;
     expect(data.streak.current).toBe(1);
-    expect(data.hosting.bonusAmount).toBe(0);
+    expect((await lastDailyMeta(ids.streak1)).meta.hostingBonusAmount).toBe(0);
   });
 
   it('taxa cobrada como inativo não entra no bônus', async () => {
     const data = (await claim(ids.inactive)).json().data;
     expect(data.streak.current).toBe(7);
-    expect(data.hosting.feePaid).toBe(0);
-    expect(data.hosting.bonusAmount).toBe(0);
+    const { meta } = await lastDailyMeta(ids.inactive);
+    expect(meta.hostingFeePaid).toBe(0);
+    expect(meta.hostingBonusAmount).toBe(0);
   });
 
   it('sem taxa de hospedagem recente, bônus zero', async () => {
-    const data = (await claim(ids.noFee)).json().data;
-    expect(data.hosting.bonusAmount).toBe(0);
+    await claim(ids.noFee);
+    expect((await lastDailyMeta(ids.noFee)).meta.hostingBonusAmount).toBe(0);
   });
 });
-

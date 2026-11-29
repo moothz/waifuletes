@@ -69,8 +69,8 @@ describe('Ranking: pontos de chaves por raridade e bônus de Soulmate', () => {
     expect(res.statusCode).toBe(200);
     const row = res.json().data.topHarem.find((u: any) => u.name === userName);
     expect(row).toBeTruthy();
-    // Comum 2 + Raro 20 (faixa 1) + Soulmate Comum 260 + Raro 3 chaves extras floor(3*800/9)=266
-    const expected = 2 + 20 + 260 + Math.floor((3 * 800) / 9);
+    // Comum 2 + Raro 20 (faixa 1) + Soulmate Comum 169 + Raro 3 chaves extras (3*520/9 = 173,3)
+    const expected = 2 + 20 + Math.floor(169 + (3 * 520) / 9);
     expect(row.collectionPoints).toBe(expected);
     expect(row.totalSoulmates).toBe(1);
   });

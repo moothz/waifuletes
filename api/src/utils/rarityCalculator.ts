@@ -54,11 +54,11 @@ export const KEY_KAKERA_BONUS = 15; // Legado mantido para compatibilidade
 // Ranking: pontos das chaves de um personagem ao chegar na 10ª chave, por raridade base.
 // A 1ª chave vem com o casamento e não pontua; cada chave extra vale 1/9 deste valor.
 export const KEY_RANKING_FULL_POINTS: Record<Rarity, number> = {
-  LEGENDARY: 2200,
-  EPIC: 1300,
-  RARE: 800,
-  UNCOMMON: 500,
-  COMMON: 200,
+  LEGENDARY: 1430,
+  EPIC: 850,
+  RARE: 520,
+  UNCOMMON: 330,
+  COMMON: 130,
 };
 
 // Ranking: bônus sobre os pontos das chaves quando o personagem vira Soulmate (+30%)
