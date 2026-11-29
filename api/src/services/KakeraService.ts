@@ -1,30 +1,35 @@
 import { PrismaClient, KakeraReason } from '@prisma/client';
 import { CooldownService } from './CooldownService.js';
-import { config, parseDailyHostingBonusPercents } from '../config.js';
+import {
+  config,
+  parseDailyPercents,
+  DAILY_STREAK_DAYS,
+  DEFAULT_DAILY_STREAK_BONUS_PERCENTS,
+  DEFAULT_DAILY_HOSTING_BONUS_PERCENTS,
+} from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { setAttrs } from '../telemetry.js';
 
 /** Dias máximos da sequência do daily (a partir daí o bônus fica no do último dia). */
-export const DAILY_STREAK_MAX_DAYS = 7;
+export const DAILY_STREAK_MAX_DAYS = DAILY_STREAK_DAYS;
 
-/** Bônus percentual do daily por dia de sequência (dia 1: 0%, ..., dia 7: 100%). */
-export const DAILY_STREAK_BONUS_PERCENT: Record<number, number> = {
-  1: 0,
-  2: 10,
-  3: 20,
-  4: 30,
-  5: 40,
-  6: 50,
-  7: 100,
-};
+/** Bônus percentual sobre a base do daily por dia de sequência (.env DAILY_STREAK_BONUS_PERCENTS). */
+export const DAILY_STREAK_BONUS_PERCENT: Record<number, number> = parseDailyPercents(
+  config.DAILY_STREAK_BONUS_PERCENTS,
+  DEFAULT_DAILY_STREAK_BONUS_PERCENTS
+);
 
 /**
  * Bônus do daily atrelado à hospedagem: percentual da última taxa de hospedagem paga (ativa),
- * por dia de sequência. Vem do .env (DAILY_HOSTING_BONUS_PERCENTS).
+ * por dia de sequência (.env DAILY_HOSTING_BONUS_PERCENTS).
  */
-export const DAILY_HOSTING_BONUS_PERCENT: Record<number, number> = parseDailyHostingBonusPercents(
-  config.DAILY_HOSTING_BONUS_PERCENTS
+export const DAILY_HOSTING_BONUS_PERCENT: Record<number, number> = parseDailyPercents(
+  config.DAILY_HOSTING_BONUS_PERCENTS,
+  DEFAULT_DAILY_HOSTING_BONUS_PERCENTS
 );
+
+/** Cada dia sem resgate desconta isto da sequência (nunca abaixo de 0) em vez de zerar. */
+export const DAILY_STREAK_MISS_PENALTY = 3;
 
 /** Piso do valor base do daily (depois da variância). */
 export const DAILY_MIN_BASE_AMOUNT = 100;
@@ -40,6 +45,20 @@ export class KakeraService {
     private prisma: PrismaClient,
     private cooldownService: CooldownService
   ) {}
+
+  /**
+   * Sequência do resgate de hoje: +1 sobre a anterior, descontando DAILY_STREAK_MISS_PENALTY
+   * por dia sem resgate (nunca abaixo de 0), até DAILY_STREAK_MAX_DAYS.
+   */
+  nextStreak(lastDailyTx: { createdAt: Date; metadata: unknown }, currentCycleStart: Date): number {
+    const lastCycleStart = this.cooldownService.getDailyCycleInfo(new Date(lastDailyTx.createdAt)).currentCycleStart;
+    const cyclesSince = Math.round((currentCycleStart.getTime() - lastCycleStart.getTime()) / (24 * 3600 * 1000));
+    const missedDays = Math.max(0, cyclesSince - 1);
+    const prevMeta = lastDailyTx.metadata as any;
+    const prevStreak = typeof prevMeta?.streak === 'number' ? prevMeta.streak : 1;
+    const afterMisses = Math.max(0, prevStreak - missedDays * DAILY_STREAK_MISS_PENALTY);
+    return Math.min(DAILY_STREAK_MAX_DAYS, afterMisses + 1);
+  }
 
   async claimDaily(userId: string) {
     const cycleInfo = this.cooldownService.getDailyCycleInfo();
@@ -84,18 +103,9 @@ export class KakeraService {
       };
     }
 
-    let currentStreak = 1;
-    if (lastDailyTx) {
-      const txTime = new Date(lastDailyTx.createdAt).getTime();
-      // Sequência válida: coletou no ciclo imediatamente anterior (entre previousCycleStart e currentCycleStart)
-      if (txTime >= cycleInfo.previousCycleStart.getTime() && txTime < cycleInfo.currentCycleStart.getTime()) {
-        const prevMetadata = lastDailyTx.metadata as any;
-        const prevStreak = typeof prevMetadata?.streak === 'number' ? prevMetadata.streak : 1;
-        currentStreak = Math.min(DAILY_STREAK_MAX_DAYS, prevStreak + 1);
-      } else {
-        currentStreak = 1;
-      }
-    }
+    const currentStreak = lastDailyTx
+      ? this.nextStreak(lastDailyTx, cycleInfo.currentCycleStart)
+      : 1;
 
     // Bônus percentual por dia de sequência (DAILY_STREAK_BONUS_PERCENT)
     const bonusPercent = DAILY_STREAK_BONUS_PERCENT[currentStreak] ?? 0;

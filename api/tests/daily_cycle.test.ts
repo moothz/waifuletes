@@ -139,56 +139,51 @@ describe('⏰ Reset Diário Fixo às 04:00 BRT (Daily Cycle)', () => {
   });
 
   describe('Lógica de Streak por Ciclos Diários', () => {
-    function computeStreak(
-      lastTxDate: Date | null,
-      prevStreak: number,
-      nowDate: Date
-    ): number {
-      const cycleInfo = cooldownService.getDailyCycleInfo(nowDate);
+    // Usa a regra real (KakeraService.nextStreak): +1 por dia, -3 por dia sem resgate (nunca < 0), teto 15
+    async function computeStreak(lastTxDate: Date | null, prevStreak: number, nowDate: Date): Promise<number> {
       if (!lastTxDate) return 1;
-      const txTime = lastTxDate.getTime();
-      if (txTime >= cycleInfo.previousCycleStart.getTime() && txTime < cycleInfo.currentCycleStart.getTime()) {
-        return Math.min(7, prevStreak + 1);
-      }
-      return 1;
+      const { KakeraService } = await import('../src/services/KakeraService.js');
+      const { CooldownService: SrcCooldownService } = await import('../src/services/CooldownService.js');
+      const service = new KakeraService({} as any, new SrcCooldownService(redis));
+      const cycle = service['cooldownService'].getDailyCycleInfo(nowDate);
+      return service.nextStreak({ createdAt: lastTxDate, metadata: { streak: prevStreak } }, cycle.currentCycleStart);
     }
 
-    it('deve incrementar o streak se a última coleta foi no ciclo anterior (mesmo com poucas horas de intervalo)', () => {
+    it('deve incrementar o streak se a última coleta foi no ciclo anterior (mesmo com poucas horas de intervalo)', async () => {
       // Usuário coletou às 23:00 de 19/10 (Ciclo: 19/10 04:00 -> 20/10 04:00)
       const lastTx = new Date(Date.UTC(2026, 9, 20, 2, 0, 0, 0)); // 23:00 BRT
       // Usuário coleta às 04:05 de 20/10 (Ciclo: 20/10 04:00 -> 21/10 04:00)
       const now = new Date(Date.UTC(2026, 9, 20, 7, 5, 0, 0)); // 04:05 BRT
-
-      const streak = computeStreak(lastTx, 1, now);
-      expect(streak).toBe(2);
+      expect(await computeStreak(lastTx, 1, now)).toBe(2);
     });
 
-    it('deve incrementar o streak se a última coleta foi cedo ontem e agora tarde hoje (>36h de intervalo)', () => {
-      // Coletou às 04:05 de 19/10
+    it('deve incrementar o streak se a última coleta foi cedo ontem e agora tarde hoje (>36h de intervalo)', async () => {
       const lastTx = new Date(Date.UTC(2026, 9, 19, 7, 5, 0, 0));
-      // Coleta às 23:55 de 20/10 (~43h depois, mas em dias/ciclos consecutivos!)
       const now = new Date(Date.UTC(2026, 9, 21, 2, 55, 0, 0));
-
-      const streak = computeStreak(lastTx, 3, now);
-      expect(streak).toBe(4);
+      expect(await computeStreak(lastTx, 3, now)).toBe(4);
     });
 
-    it('deve limitar streak ao máximo de 7', () => {
+    it('deve limitar streak ao máximo de 15', async () => {
       const lastTx = new Date(Date.UTC(2026, 9, 20, 2, 0, 0, 0));
       const now = new Date(Date.UTC(2026, 9, 20, 7, 5, 0, 0));
-
-      const streak = computeStreak(lastTx, 7, now);
-      expect(streak).toBe(7);
+      expect(await computeStreak(lastTx, 7, now)).toBe(8);
+      expect(await computeStreak(lastTx, 15, now)).toBe(15);
     });
 
-    it('deve resetar o streak para 1 se o jogador pulou um ciclo', () => {
-      // Coletou no dia 18/10 às 10:00 BRT
+    it('cada dia sem resgate desconta 3 da sequência (e o resgate de hoje soma 1)', async () => {
+      // Coletou no ciclo de 18/10; pulou o de 19/10; coleta no de 20/10
       const lastTx = new Date(Date.UTC(2026, 9, 18, 13, 0, 0, 0));
-      // Não coletou no ciclo de 19/10; tenta coletar no ciclo de 20/10 às 10:00 BRT
       const now = new Date(Date.UTC(2026, 9, 20, 13, 0, 0, 0));
+      expect(await computeStreak(lastTx, 10, now)).toBe(8); // 10 - 3 + 1
+      // Pulou 2 dias (19 e 20), coleta no ciclo de 21/10
+      const now2 = new Date(Date.UTC(2026, 9, 21, 13, 0, 0, 0));
+      expect(await computeStreak(lastTx, 10, now2)).toBe(5); // 10 - 6 + 1
+    });
 
-      const streak = computeStreak(lastTx, 5, now);
-      expect(streak).toBe(1);
+    it('nunca fica negativo: muitos dias sem resgate voltam para 1', async () => {
+      const lastTx = new Date(Date.UTC(2026, 9, 1, 13, 0, 0, 0));
+      const now = new Date(Date.UTC(2026, 9, 20, 13, 0, 0, 0));
+      expect(await computeStreak(lastTx, 5, now)).toBe(1);
     });
   });
 });

@@ -284,7 +284,7 @@
       <section class="about-section">
         <h2 class="about-title"><i class="fas fa-hotel" style="color: #9333ea;"></i> Taxa de hospedagem e inatividade</h2>
         <p>Todo dia às <strong>04:00 BRT</strong> o sistema desconta a taxa de manutenção diária com base na quantidade e na raridade dos personagens no harém. Jogadores inativos por mais de <span class="js-hosting-grace">72</span> horas pagam tarifas maiores, com acréscimo progressivo diário para acelerar a liberação de haréns abandonados:</p>
-        <p><strong>Recompensa do <span class="cmd-code">!mu-diario</span>:</strong> o valor do resgate diário também é influenciado pela quantidade de personagens no seu harém e pela raridade deles, e cresce com a sequência de dias seguidos.</p>
+        <p><strong>Recompensa do <span class="cmd-code">!mu-diario</span>:</strong> o valor do resgate diário é influenciado pela quantidade de personagens no seu harém e pela raridade deles, e cresce com a sequência de dias seguidos até o <strong>dia <span class="js-daily-max">15</span></strong>. Cada dia sem resgatar tira <strong><span class="js-daily-penalty">3</span> dias</strong> da sequência (ela nunca fica negativa), em vez de zerar tudo.</p>
 
         <div style="overflow-x: auto;">
           <table class="fee-table">
@@ -556,6 +556,11 @@
         const hsVal = c.haremExtraKeySurchargePercent ?? 0.5;
         if (hsEl) {
           hsEl.textContent = `+${String(hsVal).replace('.', ',')}%/chave extra`;
+        }
+
+        if (c.daily) {
+          document.querySelectorAll('.js-daily-max').forEach((el) => { el.textContent = String(c.daily.streakMaxDays); });
+          document.querySelectorAll('.js-daily-penalty').forEach((el) => { el.textContent = String(c.daily.streakMissPenalty); });
         }
 
         // Tabela de hospedagem (valores do .env via rota pública)

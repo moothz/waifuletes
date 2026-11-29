@@ -21,8 +21,9 @@ const envSchema = z.object({
   CURRENCY_EMOJI: z.string().default('💎'),
   DAILY_KAKERA_AMOUNT: z.coerce.number().default(300),
   DAILY_KAKERA_VARIANCE: z.coerce.number().default(150),
-  // % da última taxa de hospedagem que o diário devolve, por dia de sequência (dia 1 ao 7, CSV)
-  DAILY_HOSTING_BONUS_PERCENTS: z.string().default('0,15,30,45,60,75,150'),
+  // Bônus do diário por dia de sequência (dia 1 ao 15, CSV): % sobre a base e % da última taxa de hospedagem
+  DAILY_STREAK_BONUS_PERCENTS: z.string().default('0,10,20,30,40,50,100,110,120,130,140,150,160,170,200'),
+  DAILY_HOSTING_BONUS_PERCENTS: z.string().default('0,65,125,190,250,315,380,425,475,525,575,620,670,720,765'),
 
   COOLDOWN_ROLL_SECONDS: z.coerce.number().default(600), // 10 min
   COOLDOWN_CLAIM_SECONDS: z.coerce.number().default(7200), // Fallback legado (2 horas)
@@ -247,17 +248,22 @@ export interface RarityDays {
   LEGENDARY: number;
 }
 
+/** Dias da sequência do diário (o bônus para de crescer no último). */
+export const DAILY_STREAK_DAYS = 15;
+
 /**
- * Converte o CSV de percentuais do bônus de hospedagem do diário em { dia: % } (dias 1 a 7).
+ * Converte o CSV de percentuais do diário em { dia: % } (dias 1 a DAILY_STREAK_DAYS).
  * CSV inválido (tamanho errado ou valor negativo) cai no padrão.
  */
-export function parseDailyHostingBonusPercents(csv: string): Record<number, number> {
-  const fallback = [0, 15, 30, 45, 60, 75, 150];
+export function parseDailyPercents(csv: string, fallback: number[]): Record<number, number> {
   const parts = String(csv || '').split(',').map((p) => Number(p.trim()));
-  const valid = parts.length === 7 && parts.every((n) => Number.isFinite(n) && n >= 0);
+  const valid = parts.length === DAILY_STREAK_DAYS && parts.every((n) => Number.isFinite(n) && n >= 0);
   const values = valid ? parts : fallback;
   return Object.fromEntries(values.map((v, i) => [i + 1, v]));
 }
+
+export const DEFAULT_DAILY_STREAK_BONUS_PERCENTS = [0, 10, 20, 30, 40, 50, 100, 110, 120, 130, 140, 150, 160, 170, 200];
+export const DEFAULT_DAILY_HOSTING_BONUS_PERCENTS = [0, 65, 125, 190, 250, 315, 380, 425, 475, 525, 575, 620, 670, 720, 765];
 
 export function parseRarityDays(csv: string, defaultDays: RarityDays): RarityDays {
   if (!csv || typeof csv !== 'string') return defaultDays;

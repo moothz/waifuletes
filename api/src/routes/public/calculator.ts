@@ -1,6 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import { config, getLegendaryChanceCap, activeHostingRates, inactiveHostingRates } from '../../config.js';
 import { withSoulmateHostingRate } from '../../services/HostingFeeService.js';
+import { DAILY_STREAK_MAX_DAYS, DAILY_STREAK_MISS_PENALTY } from '../../services/KakeraService.js';
 import { CharacterService } from '../../services/CharacterService.js';
 import {
   MarketInvestmentService,
@@ -112,6 +113,11 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
           soulmateKeysRequired: config.SOULMATE_KEYS_REQUIRED,
           keyRankingFullPoints: KEY_RANKING_FULL_POINTS,
           soulmateRankingBonusRate: SOULMATE_RANKING_BONUS_RATE,
+          // Sequência do diário (texto da página Sobre)
+          daily: {
+            streakMaxDays: DAILY_STREAK_MAX_DAYS,
+            streakMissPenalty: DAILY_STREAK_MISS_PENALTY,
+          },
           // Hospedagem (tabela dinâmica da página Sobre); taxas já com a categoria SOULMATE
           hosting: {
             activeRates: withSoulmateHostingRate(activeHostingRates),

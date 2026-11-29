@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { config, parseDailyHostingBonusPercents } from '../src/config.js';
+import { config, parseDailyPercents, DEFAULT_DAILY_HOSTING_BONUS_PERCENTS } from '../src/config.js';
 import { computeHostingCosts, withSoulmateHostingRate, hostingCategoryOf } from '../src/services/HostingFeeService.js';
 import { simulateInactiveLoss } from '../src/services/InactiveProjectionService.js';
 
@@ -45,10 +45,11 @@ describe('Hospedagem de Soulmate', () => {
     expect(soul.todayFee).toBeGreaterThan(comum.todayFee);
   });
 
-  it('percentuais do bônus de hospedagem do diário vêm do CSV do .env', () => {
-    expect(parseDailyHostingBonusPercents('0,45,90,135,180,225,450')).toEqual({ 1: 0, 2: 45, 3: 90, 4: 135, 5: 180, 6: 225, 7: 450 });
+  it('percentuais do diário vêm do CSV do .env (15 dias)', () => {
+    const csv = '0,1,2,3,4,5,6,7,8,9,10,11,12,13,14';
+    expect(parseDailyPercents(csv, DEFAULT_DAILY_HOSTING_BONUS_PERCENTS)[15]).toBe(14);
     // tamanho errado ou negativo cai no padrão
-    expect(parseDailyHostingBonusPercents('1,2,3')[7]).toBe(150);
-    expect(parseDailyHostingBonusPercents('0,15,30,45,60,75,-1')[7]).toBe(150);
+    expect(parseDailyPercents('1,2,3', DEFAULT_DAILY_HOSTING_BONUS_PERCENTS)[15]).toBe(765);
+    expect(parseDailyPercents(csv.replace('14', '-1'), DEFAULT_DAILY_HOSTING_BONUS_PERCENTS)[15]).toBe(765);
   });
 });

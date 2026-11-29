@@ -41,6 +41,9 @@ const SOURCE_FILES = [
 ];
 
 const IGNORED_CONSTANTS: Record<string, string> = {
+  DAILY_STREAK_DAYS: 'já exposto como daily.DAILY_STREAK_MAX_DAYS',
+  DEFAULT_DAILY_STREAK_BONUS_PERCENTS: 'padrão do CSV; o efetivo é exposto como daily.DAILY_STREAK_BONUS_PERCENT',
+  DEFAULT_DAILY_HOSTING_BONUS_PERCENTS: 'padrão do CSV; o efetivo é exposto como daily.DAILY_HOSTING_BONUS_PERCENT',
   ALL_RARITIES: 'lista das raridades (enum), não é valor de balanceamento',
   KEY_RANKING_FULL_POINTS: 'pontuação de ranking das chaves por raridade (não mexe em Zinthos)',
   SOULMATE_RANKING_BONUS_RATE: 'bônus de ranking do Soulmate sobre as chaves (não mexe em Zinthos)',
@@ -53,6 +56,7 @@ const IGNORED_CONSTANTS: Record<string, string> = {
 
 const IGNORED_CONFIG_KEYS: Record<string, string> = {
   DAILY_HOSTING_BONUS_PERCENTS: 'já exposto como daily.DAILY_HOSTING_BONUS_PERCENT',
+  DAILY_STREAK_BONUS_PERCENTS: 'já exposto como daily.DAILY_STREAK_BONUS_PERCENT',
   COOLDOWN_CLAIM_SECONDS_COMMON: 'já exposto como claim.RARITY_CLAIM_COOLDOWNS.COMMON',
   COOLDOWN_CLAIM_SECONDS_UNCOMMON: 'já exposto como claim.RARITY_CLAIM_COOLDOWNS.UNCOMMON',
   COOLDOWN_CLAIM_SECONDS_RARE: 'já exposto como claim.RARITY_CLAIM_COOLDOWNS.RARE',
@@ -204,6 +208,7 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       'daily.WISHLIST_DAILY_BONUS_DIVISOR': kakera.WISHLIST_DAILY_BONUS_DIVISOR,
       'daily.WISHLIST_DAILY_MULTIPLIER_CAP': kakera.WISHLIST_DAILY_MULTIPLIER_CAP,
       ...flat('daily.DAILY_HOSTING_BONUS_PERCENT', kakera.DAILY_HOSTING_BONUS_PERCENT),
+      'daily.DAILY_STREAK_MISS_PENALTY': kakera.DAILY_STREAK_MISS_PENALTY,
       ...flat('limits.RARITY_DAILY_MARRY_LIMITS', cooldown.RARITY_DAILY_MARRY_LIMITS),
       ...flat('limits.RARITY_DAILY_TRADE_LIMITS', cooldown.RARITY_DAILY_TRADE_LIMITS),
       ...flat('divorce.RARITY_DIVORCE_VALUES', rarity.RARITY_DIVORCE_VALUES),
@@ -264,8 +269,10 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
     expect(params['market.MARKET_SELLER_NET_RATE']).toBe(0.95);
     expect(params['market.COMPETITOR_INVESTMENT_REFUND_RATE']).toBe(0.5);
     expect(params['roll.KAKERA_CRYSTAL_KEY_BONUS']).toBe(5);
-    expect(params['daily.DAILY_STREAK_MAX_DAYS']).toBe(7);
-    expect(kakera.DAILY_STREAK_BONUS_PERCENT).toEqual({ 1: 0, 2: 10, 3: 20, 4: 30, 5: 40, 6: 50, 7: 100 });
+    expect(params['daily.DAILY_STREAK_MAX_DAYS']).toBe(15);
+    expect(Object.keys(kakera.DAILY_STREAK_BONUS_PERCENT)).toHaveLength(15);
+    expect(Object.keys(kakera.DAILY_HOSTING_BONUS_PERCENT)).toHaveLength(15);
+    expect(params['daily.DAILY_STREAK_MISS_PENALTY']).toBe(3);
     expect(params['daily.DAILY_MIN_BASE_AMOUNT']).toBe(100);
     expect(params['daily.WISHLIST_DAILY_BONUS_DIVISOR']).toBe(1000);
     expect(params['daily.WISHLIST_DAILY_MULTIPLIER_CAP']).toBe(2);
