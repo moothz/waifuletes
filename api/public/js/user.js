@@ -6565,6 +6565,29 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
     if (res.success && res.data) {
       liveBuyerInventory = res.data;
 
+      // Flags de recursos permitidos nos classificados
+      const features = liveBuyerInventory.marketFeatures || {};
+      const allowRunas = features.allowRunasOffer !== false;
+      const allowFarmItems = features.allowFarmItemsOffer !== false;
+
+      const runasTabBtn = document.querySelector('[data-offertab="offertab-runas"]');
+      const runasTabPane = document.getElementById('offertab-runas');
+      if (runasTabBtn) {
+        runasTabBtn.classList.toggle('hidden', !allowRunas);
+        runasTabBtn.style.display = allowRunas ? '' : 'none';
+      }
+      if (runasTabPane && !allowRunas) {
+        runasTabPane.classList.add('hidden');
+        if (runasInput) runasInput.value = '0';
+      }
+
+      const farmItemsSection = document.getElementById('offer-farm-items-section');
+      if (farmItemsSection) farmItemsSection.classList.toggle('hidden', !allowFarmItems);
+      if (!allowFarmItems && farmList) {
+        farmList.innerHTML = '';
+        window.activeFarmItems = [];
+      }
+
       // 2. Popula Runas e Cotação
       if (runasBalanceEl) {
         runasBalanceEl.textContent = `${Number(liveBuyerInventory.runas || 0).toLocaleString('pt-BR')} ᚱ`;
@@ -6594,19 +6617,31 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
         window.activeBuffGroups = [];
       } else {
         window.activeBuffGroups = buffGroupList;
+        const FISHING_BUFF_EMOJIS = {
+          'Bolso de Pesca': '👖',
+          'Calça de Pesca': '👖',
+          'Mochilão': '🎒',
+          'Pochete de Iscas': '👜',
+          'Caixa de Iscas': '🧰',
+          'Viveiro Portátil': '⛲'
+        };
         buffsList.innerHTML = buffGroupList.map((bg, idx) => {
           const count = bg.items.length;
+          const emoji = FISHING_BUFF_EMOJIS[bg.name] || (bg.type === 'inventory_slot' ? '🎒' : '🧰');
           return `
-            <div style="display: flex; align-items: center; justify-content: space-between; border: var(--border-retro); padding: 8px 12px; border-radius: 4px; background: var(--bg-card); font-size: 12px;">
-              <div>
-                ⚡ <strong>${escapeHtml(bg.name)}</strong>
-                <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(bg.description)} <span style="font-weight:700; color: #38bdf8;">(Estoque: ${count})</span></div>
+            <div class="offer-buff-row">
+              <div class="offer-buff-info">
+                <div>${emoji} <strong>${escapeHtml(bg.name)}</strong></div>
+                <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">${escapeHtml(bg.description)}</div>
+                <div style="font-size: 11px; font-weight: 700; color: #38bdf8; margin-top: 2px;">(Estoque: ${count})</div>
               </div>
-              <div class="retro-qty-control" style="display: flex; gap: 4px; align-items: center;">
-                <button type="button" class="btn-retro btn-sm" onclick="adjustOfferBuffGroupQty(${idx}, -1, ${count})">-</button>
-                <input type="number" min="0" max="${count}" id="buff-group-qty-${idx}" value="0" style="width: 55px; text-align: center;" oninput="onInputOfferBuffGroupQty(${idx}, ${count})">
-                <button type="button" class="btn-retro btn-sm" onclick="adjustOfferBuffGroupQty(${idx}, 1, ${count})">+</button>
-                <button type="button" class="btn-retro btn-sm btn-gold" onclick="setOfferBuffGroupAll(${idx}, ${count})" title="Oferecer tudo">Tudo</button>
+              <div class="retro-qty-control offer-buff-controls">
+                <div class="offer-buff-qty-row">
+                  <button type="button" class="btn-retro btn-sm" onclick="adjustOfferBuffGroupQty(${idx}, -1, ${count})">-</button>
+                  <input type="number" min="0" max="${count}" id="buff-group-qty-${idx}" value="0" style="width: 48px; text-align: center;" oninput="onInputOfferBuffGroupQty(${idx}, ${count})">
+                  <button type="button" class="btn-retro btn-sm" onclick="adjustOfferBuffGroupQty(${idx}, 1, ${count})">+</button>
+                </div>
+                <button type="button" class="btn-retro btn-sm btn-gold offer-buff-all-btn" onclick="setOfferBuffGroupAll(${idx}, ${count})" title="Oferecer tudo">Tudo</button>
               </div>
             </div>
           `;
@@ -7496,6 +7531,19 @@ async function openInvestModal(charId) {
     const userBalanceEl = document.getElementById('invest-modal-user-balance');
     if (userBalanceEl) {
       userBalanceEl.textContent = `${userKakera.toLocaleString('pt-BR')} Zinthos`;
+    }
+
+    const rateEl = document.getElementById('invest-modal-surcharge-rate');
+    const summaryEl = document.getElementById('invest-modal-harem-surcharge-summary');
+    const surchargeRate = Number(pricing.extraKeySurchargePercent ?? 0.5);
+    const totalKeys = Number(pricing.haremTotalKeys ?? 0);
+    const extraKeys = Number(pricing.haremExtraKeys ?? 0);
+    const surchargePct = Number(pricing.haremSurchargePercent ?? 0);
+    if (rateEl) {
+      rateEl.textContent = `+${surchargeRate.toLocaleString('pt-BR')}%`;
+    }
+    if (summaryEl) {
+      summaryEl.textContent = `${totalKeys.toLocaleString('pt-BR')} chaves no harém (${extraKeys.toLocaleString('pt-BR')} extra${extraKeys === 1 ? '' : 's'}) → +${surchargePct.toLocaleString('pt-BR')}% no preço`;
     }
 
     // Configura o seletor de cotas disponíveis

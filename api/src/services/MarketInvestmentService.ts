@@ -320,6 +320,22 @@ export class MarketInvestmentService {
       }
     }
 
+    let haremExtraKeys = 0;
+    let haremTotalKeys = 0;
+    if (userId && typeof this.prisma?.haremEntry?.findMany === 'function') {
+      const keyRows = await this.prisma.haremEntry.findMany({
+        where: { userId },
+        select: { keys: true },
+      });
+      if (Array.isArray(keyRows)) {
+        for (const row of keyRows) {
+          const k = Math.max(1, row.keys ?? 1);
+          haremTotalKeys += k;
+          if (k > 1) haremExtraKeys += k - 1;
+        }
+      }
+    }
+
     const sharePricing = calculateCharacterSharePricing({
       baseRarity: character.baseRarity,
       baseDynamicPrice: rarityInfo.dynamicPrice,
@@ -328,6 +344,7 @@ export class MarketInvestmentService {
       rankMultiplier,
       isOwner,
       currentKeys,
+      haremExtraKeys,
     });
 
     const discountPercent = sharePricing.discountPercent;
@@ -366,6 +383,10 @@ export class MarketInvestmentService {
         baseCotaPrice: sharePricing.baseCotaPrice,
         discountPercent,
         keyProgressionWeight: sharePricing.keyProgressionWeight,
+        haremTotalKeys,
+        haremExtraKeys: sharePricing.haremExtraKeys,
+        extraKeySurchargePercent: sharePricing.extraKeySurchargePercent,
+        haremSurchargePercent: sharePricing.haremSurchargePercent,
         rankMultiplier,
         rarityPosition,
         canInvest,
@@ -499,6 +520,7 @@ export class MarketInvestmentService {
     setAttrs({
       'waifu.market.is_owner': isOwner,
       'waifu.market.shares_bought': actualSharesToBuy,
+      'waifu.market.harem_extra_keys': quote.pricing.haremExtraKeys ?? 0,
     });
 
     // 5. Transação Atômica no PostgreSQL
