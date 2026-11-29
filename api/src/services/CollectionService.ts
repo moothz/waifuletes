@@ -76,6 +76,36 @@ export class CollectionService {
   }
 
   /**
+   * Lista as coleções do usuário sem os personagens (resumo leve para o painel web)
+   */
+  async listUserCollectionSummaries(userId: string, onlyPublic = false) {
+    const where: any = { userId };
+    if (onlyPublic) {
+      where.isPrivate = false;
+    }
+
+    const collections = await this.prisma.userCollection.findMany({
+      where,
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+      include: {
+        _count: { select: { haremEntries: true } },
+      },
+    });
+
+    return collections.map((col) => ({
+      id: col.id,
+      name: col.name,
+      description: col.description,
+      isPrivate: col.isPrivate,
+      isLocked: col.isLocked,
+      position: col.position,
+      createdAt: col.createdAt,
+      updatedAt: col.updatedAt,
+      characterCount: col._count.haremEntries,
+    }));
+  }
+
+  /**
    * Cria uma nova coleção para o usuário (limite máximo de 100)
    */
   async createCollection(userId: string, name: string, description?: string) {
