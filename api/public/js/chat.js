@@ -55,8 +55,8 @@
     return `${base()}${path}${path.includes('?') ? '&' : '?'}${q}`;
   }
 
-  function getJson(path) {
-    return Api.get(withQuery(path), {}, { cache: 'no-store' });
+  function getJson(path, extra) {
+    return Api.get(withQuery(path, extra), {}, { cache: 'no-store' });
   }
 
   function fmtTime(iso) {
@@ -453,7 +453,7 @@
   async function loadConversation() {
     if (!peer) return;
     const since = convSince ? `&since=${encodeURIComponent(convSince)}` : '';
-    const res = await getJson(`/with/${encodeURIComponent(peer)}${since}`);
+    const res = await getJson(`/with/${encodeURIComponent(peer)}`, since);
     if (!res.success) {
       toast(res);
       return;
@@ -526,7 +526,7 @@
       roomSince = '';
     }
     const since = roomSince ? `&since=${encodeURIComponent(roomSince)}` : '';
-    const res = await getJson(`/public${since}`);
+    const res = await getJson('/public', since);
     if (!res.success) {
       toast(res);
       return;
