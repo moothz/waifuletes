@@ -50,6 +50,7 @@ describe('HostingFeeService — cobrança retroativa', () => {
       ]),
       kakeraTransaction: { findFirst, create: txCreate },
       haremEntry: { findMany: haremFindMany },
+      soulmate: { findMany: vi.fn().mockResolvedValue([]) },
       user: { updateMany: userUpdateMany },
     };
 

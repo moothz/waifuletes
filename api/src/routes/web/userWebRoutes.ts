@@ -22,7 +22,7 @@ import { verifyApiKey } from '../../plugins/auth.js';
 import { DomainError } from '../../errors/DomainError.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/imageOptimizer.js';
 import { config, activeHostingRates, inactiveHostingRates, ravenaMarketHeaders } from '../../config.js';
-import { calculateInactiveMultiplier } from '../../services/HostingFeeService.js';
+import { calculateInactiveMultiplier, computeHostingCosts } from '../../services/HostingFeeService.js';
 import { getDailyDivorceRate, calculateWeeklyLegendaryMultiplier } from '../../utils/rarityCalculator.js';
 import { publicPerson, toPublicListing, toPublicOffer } from '../../utils/marketPublic.js';
 import {
@@ -250,33 +250,24 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       // Míticos não pagam taxa (HostingFeeService); a contagem segue a mesma regra
+      // Soulmate é cobrado à parte (taxa do Lendário x HOSTING_SOULMATE_MULTIPLIER), como no HostingFeeService
       const buildHostingCostInfo = (entries: typeof haremResult.data) => {
-        const rarityCounts: Record<string, number> = { COMMON: 0, UNCOMMON: 0, RARE: 0, EPIC: 0, LEGENDARY: 0 };
-        let counted = 0;
-        for (const item of entries) {
-          if ((item.character as any)?.isMythic) continue;
-          const r = (item.character?.baseRarity || 'COMMON').toUpperCase();
-          if (rarityCounts[r] !== undefined) {
-            rarityCounts[r]++;
-            counted++;
-          }
-        }
-        const rarityCosts: Record<string, number> = {
-          COMMON: rarityCounts.COMMON * rates.COMMON,
-          UNCOMMON: rarityCounts.UNCOMMON * rates.UNCOMMON,
-          RARE: rarityCounts.RARE * rates.RARE,
-          EPIC: rarityCounts.EPIC * rates.EPIC,
-          LEGENDARY: rarityCounts.LEGENDARY * rates.LEGENDARY,
-        };
+        const charged = entries
+          .filter((item) => !(item.character as any)?.isMythic)
+          .map((item) => ({
+            rarity: ((item.character?.baseRarity || 'COMMON').toUpperCase()) as Rarity,
+            isSoulmate: Boolean((item as any).isSoulmate),
+          }));
+        const computed = computeHostingCosts(charged, rates);
         return {
           isInactive,
           multiplier,
           extraDays,
-          totalCost: Object.values(rarityCosts).reduce((acc, c) => acc + c, 0),
-          rates,
-          counts: rarityCounts,
-          costs: rarityCosts,
-          totalWaifus: counted,
+          totalCost: computed.totalCost,
+          rates: computed.rates,
+          counts: computed.counts,
+          costs: computed.costs,
+          totalWaifus: charged.length,
         };
       };
 
@@ -1952,6 +1943,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         fastify.prisma.haremEntry.findMany({
           where: { userId },
           select: {
+            characterId: true,
+            keys: true,
             character: {
               select: {
                 baseRarity: true,
@@ -2013,24 +2006,24 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         };
       }
 
-      const rarityCounts: Record<string, number> = { COMMON: 0, UNCOMMON: 0, RARE: 0, EPIC: 0, LEGENDARY: 0 };
-      let countedWaifus = 0;
-      for (const entry of totalHaremEntries) {
-        if (entry.character?.isMythic) continue;
-        const r = (entry.character?.baseRarity || 'COMMON').toUpperCase();
-        if (rarityCounts[r] !== undefined) {
-          rarityCounts[r]++;
-          countedWaifus++;
-        }
-      }
-      const rarityCosts: Record<string, number> = {
-        COMMON: rarityCounts.COMMON * rates.COMMON,
-        UNCOMMON: rarityCounts.UNCOMMON * rates.UNCOMMON,
-        RARE: rarityCounts.RARE * rates.RARE,
-        EPIC: rarityCounts.EPIC * rates.EPIC,
-        LEGENDARY: rarityCounts.LEGENDARY * rates.LEGENDARY,
-      };
-      const totalDailyCost = Object.values(rarityCosts).reduce((acc, c) => acc + c, 0);
+      // Soulmate (10 chaves ou registro) cobrado à parte, como no HostingFeeService
+      const soulmateRows = await fastify.prisma.soulmate.findMany({
+        where: { userId },
+        select: { characterId: true },
+      });
+      const soulmateSet = new Set(soulmateRows.map((s) => s.characterId));
+      const soulmateKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
+      const chargedEntries = totalHaremEntries
+        .filter((entry) => !entry.character?.isMythic)
+        .map((entry) => ({
+          rarity: ((entry.character?.baseRarity || 'COMMON').toUpperCase()) as Rarity,
+          isSoulmate: (entry.keys ?? 1) >= soulmateKeys || soulmateSet.has(entry.characterId),
+        }));
+      const hostingComputed = computeHostingCosts(chargedEntries, rates);
+      const rarityCounts = hostingComputed.counts;
+      const rarityCosts = hostingComputed.costs;
+      const countedWaifus = chargedEntries.length;
+      const totalDailyCost = hostingComputed.totalCost;
 
       return reply.send({
         success: true,
@@ -2073,7 +2066,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             multiplier,
             extraDays,
             totalCost: totalDailyCost,
-            rates,
+            rates: hostingComputed.rates,
             counts: rarityCounts,
             costs: rarityCosts,
             totalWaifus: countedWaifus,

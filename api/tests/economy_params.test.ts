@@ -231,6 +231,7 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       'hosting.HOSTING_GRACE_HOURS': config.HOSTING_GRACE_HOURS,
       'hosting.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT': config.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT,
       'hosting.HOSTING_INACTIVE_MAX_MULTIPLIER': config.HOSTING_INACTIVE_MAX_MULTIPLIER,
+      'hosting.HOSTING_SOULMATE_MULTIPLIER': config.HOSTING_SOULMATE_MULTIPLIER,
       ...flat('hosting.HOSTING_TAXAS_ATIVAS', activeHostingRates),
       ...flat('hosting.HOSTING_TAXAS_INATIVAS', inactiveHostingRates),
     };

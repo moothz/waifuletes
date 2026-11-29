@@ -8150,6 +8150,7 @@ function renderHaremSummary(data) {
       RARE: 'Raro',
       EPIC: 'Épico',
       LEGENDARY: 'Lendário',
+      SOULMATE: '💖 Soulmate',
     };
     let bHtml = '';
     for (const [r, label] of Object.entries(labels)) {
@@ -8720,11 +8721,14 @@ function renderHostingCostBadge(hostingCost, isPublic = false) {
     { key: 'RARE', label: 'Raro', emoji: '🔵', color: '#3b82f6' },
     { key: 'EPIC', label: 'Épico', emoji: '🟣', color: '#a855f7' },
     { key: 'LEGENDARY', label: 'Lendário', emoji: '⭐', color: '#eab308' },
+    { key: 'SOULMATE', label: 'Soulmate', emoji: '💖', color: '#ec4899' },
   ];
 
   let rowsHtml = '';
   rarityMeta.forEach(r => {
     const qty = counts[r.key] || 0;
+    // Soulmate só aparece quando existe (cobrado pela taxa do Lendário x fator)
+    if (r.key === 'SOULMATE' && qty === 0) return;
     const rate = rates[r.key] || 0;
     const cost = Number(costs[r.key] || 0).toLocaleString('pt-BR');
     rowsHtml += `

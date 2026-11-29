@@ -111,6 +111,8 @@ const envSchema = z.object({
   HOSTING_GRACE_HOURS: z.coerce.number().default(72),
   HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT: z.coerce.number().default(10),
   HOSTING_INACTIVE_MAX_MULTIPLIER: z.coerce.number().default(5),
+  // Soulmate paga a taxa do Lendário x este fator, qualquer que seja a raridade
+  HOSTING_SOULMATE_MULTIPLIER: z.coerce.number().min(0).default(1.3),
 
   // Cotas de Mercado e Soulmate
   COTA_BASE_DAILY_ZINTHOS: z.coerce.number().default(21000),

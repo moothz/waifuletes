@@ -23,7 +23,34 @@ export interface DailyFeeSummary {
   dryRun: boolean;
 }
 
-type CountByRarity = Record<Rarity, number>;
+/** Categorias da hospedagem: as raridades e o Soulmate (cobrado à parte, pela taxa do Lendário x fator). */
+export type HostingCategory = Rarity | 'SOULMATE';
+type CountByRarity = Record<HostingCategory, number>;
+
+/** Taxas por categoria: as da raridade mais a do Soulmate (Lendário x HOSTING_SOULMATE_MULTIPLIER). */
+export function withSoulmateHostingRate(rates: Record<Rarity, number>): Record<HostingCategory, number> {
+  return { ...rates, SOULMATE: Math.round(rates.LEGENDARY * config.HOSTING_SOULMATE_MULTIPLIER) };
+}
+
+/** Categoria de cobrança de um personagem do harém. */
+export function hostingCategoryOf(rarity: Rarity, isSoulmate: boolean): HostingCategory {
+  return isSoulmate ? 'SOULMATE' : rarity;
+}
+
+/** Conta e custeia o harém por categoria (Soulmate fora da raridade). */
+export function computeHostingCosts(
+  entries: Array<{ rarity: Rarity; isSoulmate: boolean }>,
+  rates: Record<Rarity, number>
+) {
+  const fullRates = withSoulmateHostingRate(rates);
+  const counts: Record<HostingCategory, number> = { COMMON: 0, UNCOMMON: 0, RARE: 0, EPIC: 0, LEGENDARY: 0, SOULMATE: 0 };
+  for (const e of entries) counts[hostingCategoryOf(e.rarity, e.isSoulmate)]++;
+  const costs = Object.fromEntries(
+    (Object.keys(counts) as HostingCategory[]).map((k) => [k, counts[k] * fullRates[k]])
+  ) as Record<HostingCategory, number>;
+  const totalCost = Object.values(costs).reduce((a, b) => a + b, 0);
+  return { counts, costs, rates: fullRates, totalCost };
+}
 
 interface UserFeeResult {
   charged: boolean;
@@ -48,12 +75,13 @@ const RARITY_PRIORITY: Record<Rarity, number> = {
   LEGENDARY: 5,
 };
 
-const RARITY_LABEL: Record<Rarity, string> = {
+const RARITY_LABEL: Record<HostingCategory, string> = {
   COMMON: 'Comum',
   UNCOMMON: 'Incomum',
   RARE: 'Raro',
   EPIC: 'Épico',
   LEGENDARY: 'Lendário',
+  SOULMATE: 'Soulmate',
 };
 
 const RUN_LOCK_TTL_SECONDS = 60 * 60; // trava de execução em andamento
@@ -250,7 +278,7 @@ export class HostingFeeService {
         totalFee: 0,
         debited: 0,
         finalBalance: 0,
-        counts: { COMMON: 0, UNCOMMON: 0, RARE: 0, EPIC: 0, LEGENDARY: 0 },
+        counts: { COMMON: 0, UNCOMMON: 0, RARE: 0, EPIC: 0, LEGENDARY: 0, SOULMATE: 0 },
         costs: {},
         waifusCount: 0,
         confiscated: [],
@@ -286,6 +314,16 @@ export class HostingFeeService {
       });
       if (harem.length === 0) return empty;
 
+      // Soulmate (10 chaves ou registro) paga a taxa própria, fora da raridade
+      const soulmates = await tx.soulmate.findMany({
+        where: { userId, characterId: { in: harem.map((h) => h.characterId) } },
+        select: { characterId: true },
+      });
+      const soulmateIds = new Set(soulmates.map((s) => s.characterId));
+      const soulmateKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
+      const isSoulmateEntry = (entry: { keys: number; characterId: string }) =>
+        entry.keys >= soulmateKeys || soulmateIds.has(entry.characterId);
+
       const lastActive = userRow.last_active_at ?? userRow.updatedAt;
       // Se o jogador nunca teve lastActiveAt explícito, congela o updatedAt anterior antes que o débito o sobrescreva.
       const preserveLastActive = userRow.last_active_at === null ? { lastActiveAt: userRow.updatedAt } : {};
@@ -313,16 +351,20 @@ export class HostingFeeService {
         };
       }
 
-      const counts: CountByRarity = { COMMON: 0, UNCOMMON: 0, RARE: 0, EPIC: 0, LEGENDARY: 0 };
-      for (const entry of harem) counts[entry.character.baseRarity]++;
+      const computed = computeHostingCosts(
+        harem.map((entry) => ({ rarity: entry.character.baseRarity, isSoulmate: isSoulmateEntry(entry) })),
+        rates
+      );
+      const counts: CountByRarity = computed.counts;
       const costs = {
-        costCommon: counts.COMMON * rates.COMMON,
-        costUncommon: counts.UNCOMMON * rates.UNCOMMON,
-        costRare: counts.RARE * rates.RARE,
-        costEpic: counts.EPIC * rates.EPIC,
-        costLegendary: counts.LEGENDARY * rates.LEGENDARY,
+        costCommon: computed.costs.COMMON,
+        costUncommon: computed.costs.UNCOMMON,
+        costRare: computed.costs.RARE,
+        costEpic: computed.costs.EPIC,
+        costLegendary: computed.costs.LEGENDARY,
+        costSoulmate: computed.costs.SOULMATE,
       };
-      const totalFee = Object.values(costs).reduce((a, b) => a + b, 0);
+      const totalFee = computed.totalCost;
       if (totalFee <= 0) return { ...empty, counts, costs, waifusCount: harem.length };
 
       const balance = Math.max(0, Number(userRow.kakera) || 0);
@@ -347,7 +389,7 @@ export class HostingFeeService {
         isInactive,
         multiplier,
         extraDays,
-        ratesUsed: rates,
+        ratesUsed: computed.rates,
         counts,
         costs,
         totalFee,
@@ -383,13 +425,6 @@ export class HostingFeeService {
           },
         });
       }
-
-      const soulmates = await tx.soulmate.findMany({
-        where: { userId, characterId: { in: harem.map((h) => h.characterId) } },
-        select: { characterId: true },
-      });
-      const soulmateIds = new Set(soulmates.map((s) => s.characterId));
-      const soulmateKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
 
       const sorted = [...harem].sort((a, b) => {
         const pA = RARITY_PRIORITY[a.character.baseRarity];
@@ -487,7 +522,7 @@ export class HostingFeeService {
   private async notifyUser(userId: string, r: UserFeeResult): Promise<void> {
     if (!this.notificationService) return;
 
-    const breakdownLines = (Object.keys(r.counts) as Rarity[])
+    const breakdownLines = (Object.keys(r.counts) as HostingCategory[])
       .filter((rar) => r.counts[rar] > 0)
       .map((rar) => {
         const costKey = `cost${rar.charAt(0)}${rar.slice(1).toLowerCase()}`;
