@@ -283,7 +283,7 @@
       <!-- Seção 4: Taxa de Hospedagem & Inatividade -->
       <section class="about-section">
         <h2 class="about-title"><i class="fas fa-hotel" style="color: #9333ea;"></i> Taxa de hospedagem e inatividade</h2>
-        <p>Todo dia às <strong>04:00 BRT</strong> o sistema desconta a taxa de manutenção diária com base na quantidade e na raridade dos personagens no harém. Jogadores inativos por mais de 72 horas pagam tarifas maiores, com acréscimo progressivo diário para acelerar a liberação de haréns abandonados:</p>
+        <p>Todo dia às <strong>04:00 BRT</strong> o sistema desconta a taxa de manutenção diária com base na quantidade e na raridade dos personagens no harém. Jogadores inativos por mais de <span class="js-hosting-grace">72</span> horas pagam tarifas maiores, com acréscimo progressivo diário para acelerar a liberação de haréns abandonados:</p>
         <p><strong>Recompensa do <span class="cmd-code">!mu-diario</span>:</strong> o valor do resgate diário também é influenciado pela quantidade de personagens no seu harém e pela raridade deles, e cresce com a sequência de dias seguidos.</p>
 
         <div style="overflow-x: auto;">
@@ -292,53 +292,18 @@
               <tr>
                 <th>Raridade</th>
                 <th>Jogador ativo (por dia)</th>
-                <th>Jogador inativo base (&gt; 72h)</th>
+                <th>Jogador inativo base (&gt; <span class="js-hosting-grace">72</span>h)</th>
                 <th>Acréscimo diário extra</th>
               </tr>
             </thead>
-            <tbody>
-              <tr>
-                <td>⚪ Comum</td>
-                <td><strong>1 Zinthos</strong></td>
-                <td><strong>20 Zinthos</strong></td>
-                <td>+2 Zinthos/dia</td>
-              </tr>
-              <tr>
-                <td>🟢 Incomum</td>
-                <td><strong>3 Zinthos</strong></td>
-                <td><strong>120 Zinthos</strong></td>
-                <td>+12 Zinthos/dia</td>
-              </tr>
-              <tr>
-                <td>🔵 Raro</td>
-                <td><strong>8 Zinthos</strong></td>
-                <td><strong>400 Zinthos</strong></td>
-                <td>+40 Zinthos/dia</td>
-              </tr>
-              <tr>
-                <td>🟣 Épico</td>
-                <td><strong>15 Zinthos</strong></td>
-                <td><strong>700 Zinthos</strong></td>
-                <td>+70 Zinthos/dia</td>
-              </tr>
-              <tr>
-                <td>⭐ Lendário</td>
-                <td><strong>40 Zinthos</strong></td>
-                <td><strong>2.000 Zinthos</strong></td>
-                <td>+200 Zinthos/dia</td>
-              </tr>
-              <tr>
-                <td>💖 Soulmate <small>(qualquer raridade: Lendário +30%)</small></td>
-                <td><strong>52 Zinthos</strong></td>
-                <td><strong>2.600 Zinthos</strong></td>
-                <td>+260 Zinthos/dia</td>
-              </tr>
+            <tbody id="hosting-fee-tbody">
+              <tr><td colspan="4" style="text-align: center;"><i class="fas fa-spinner fa-spin"></i> Carregando taxas...</td></tr>
             </tbody>
           </table>
         </div>
 
         <p style="margin-top: 10px; font-size: 0.95rem; color: var(--text-muted);">
-          * <strong>Progressão de inatividade:</strong> a cada 24 horas adicionais de inatividade após as 72h iniciais de tolerância, a taxa de inatividade recebe um acréscimo de +10% da taxa base (ex.: 4º dia offline = +10%, 5º dia = +20%, até o teto de 5x), reduzindo pela metade o tempo de liquidação de contas inativas.
+          * <strong>Progressão de inatividade:</strong> a cada 24 horas adicionais de inatividade após as <span class="js-hosting-grace">72</span>h iniciais de tolerância, a taxa de inatividade recebe um acréscimo de <span id="hosting-surcharge-pct">+10%</span> da taxa base (ex.: <span id="hosting-surcharge-example">4º dia offline = taxa base, 5º dia = +10%, 6º dia = +20%</span>, até o teto de <span id="hosting-max-mult">5x</span>), acelerando a liquidação de contas inativas. Soulmates pagam a taxa do Lendário <span id="hosting-soulmate-pct">+30%</span>, qualquer que seja a raridade.
         </p>
 
         <div style="background: var(--bg-card-subtle); border-left: 4px solid #e11d48; padding: 12px; margin-top: 12px;">
@@ -591,6 +556,37 @@
         const hsVal = c.haremExtraKeySurchargePercent ?? 0.5;
         if (hsEl) {
           hsEl.textContent = `+${String(hsVal).replace('.', ',')}%/chave extra`;
+        }
+
+        // Tabela de hospedagem (valores do .env via rota pública)
+        const h = c.hosting;
+        const hostingTbody = document.getElementById('hosting-fee-tbody');
+        if (h && hostingTbody) {
+          const rows = [
+            ['COMMON', '⚪ Comum'],
+            ['UNCOMMON', '🟢 Incomum'],
+            ['RARE', '🔵 Raro'],
+            ['EPIC', '🟣 Épico'],
+            ['LEGENDARY', '⭐ Lendário'],
+            ['SOULMATE', `💖 Soulmate <small>(qualquer raridade: Lendário +${Math.round((h.soulmateMultiplier - 1) * 100)}%)</small>`],
+          ];
+          const extra = (v) => Math.round((v * h.inactiveDailySurchargePercent) / 100);
+          hostingTbody.innerHTML = rows.map(([k, label]) => `
+              <tr>
+                <td>${label}</td>
+                <td><strong>${fmt(h.activeRates[k])} Zinthos</strong></td>
+                <td><strong>${fmt(h.inactiveRates[k])} Zinthos</strong></td>
+                <td>+${fmt(extra(h.inactiveRates[k]))} Zinthos/dia</td>
+              </tr>`).join('');
+          document.querySelectorAll('.js-hosting-grace').forEach((el) => { el.textContent = String(h.graceHours); });
+          const pct = h.inactiveDailySurchargePercent;
+          const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+          // Igual a calculateInactiveMultiplier: o acréscimo conta por dia completo depois da tolerância
+          const firstDay = Math.floor(h.graceHours / 24) + 1;
+          set('hosting-surcharge-pct', `+${pct}%`);
+          set('hosting-surcharge-example', `${firstDay}º dia offline = taxa base, ${firstDay + 1}º dia = +${pct}%, ${firstDay + 2}º dia = +${pct * 2}%`);
+          set('hosting-max-mult', `${h.inactiveMaxMultiplier}x`);
+          set('hosting-soulmate-pct', `+${Math.round((h.soulmateMultiplier - 1) * 100)}%`);
         }
 
         const daysEl = document.getElementById('eq-days-desc');
