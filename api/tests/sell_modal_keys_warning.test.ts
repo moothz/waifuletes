@@ -139,7 +139,7 @@ describe('🔑 Aviso de chaves acumuladas ao anunciar nos classificados', () => 
 
     const warnEl = getEl('quick-sell-keys-warning');
     expect(warnEl.classList.contains('hidden')).toBe(false);
-    expect(warnEl.innerHTML).toContain('ATENÇÃO! Você tem 5 chaves deste personagem que está anunciando');
+    expect(warnEl.innerHTML).toContain('Você tem 5 chaves neste personagem');
     expect(warnEl.innerHTML).toContain('1 chave');
 
     // Caso 2: 10 chaves (Soulmate) via preview do backend
@@ -157,7 +157,7 @@ describe('🔑 Aviso de chaves acumuladas ao anunciar nos classificados', () => 
     await new Promise((r) => setTimeout(r, 10));
 
     expect(warnEl.classList.contains('hidden')).toBe(false);
-    expect(warnEl.innerHTML).toContain('ATENÇÃO! Você tem 10 chaves deste personagem que está anunciando');
+    expect(warnEl.innerHTML).toContain('Você tem 10 chaves neste personagem');
     expect(warnEl.innerHTML).toContain('1 chave');
     expect(warnEl.innerHTML).toContain('Soulmate');
 
@@ -219,7 +219,7 @@ describe('🔑 Aviso de chaves acumuladas ao anunciar nos classificados', () => 
     vm.runInContext(`openSellModal('miku-01', 'Hatsune Miku', '/media/miku.jpg', 'Vocaloid')`, ctx);
     const warnEl = getEl('sell-modal-keys-warning');
     expect(warnEl.classList.contains('hidden')).toBe(false);
-    expect(warnEl.innerHTML).toContain('ATENÇÃO! Você tem 4 chaves deste personagem que está anunciando');
+    expect(warnEl.innerHTML).toContain('Você tem 4 chaves neste personagem');
     expect(warnEl.innerHTML).toContain('1 chave');
 
     vm.runInContext(`openSellModal('luka-01', 'Megurine Luka', '/media/luka.jpg', 'Vocaloid')`, ctx);
@@ -266,9 +266,11 @@ describe('🔑 Aviso de chaves acumuladas ao anunciar nos classificados', () => 
     expect(callArg.isSoulmate).toBe(false);
   });
 
-  it('user.html possui #sell-modal-keys-warning e todos os HTML usam a mesma versão de cada arquivo alterado', () => {
+  it('user.html possui #sell-modal-keys-warning, #offer-modal-keys-warning, #confirm-offer-keys-warning e versões consistentes', () => {
     const userHtml = fs.readFileSync(path.join(publicDir, 'user.html'), 'utf-8');
     expect(userHtml).toContain('id="sell-modal-keys-warning"');
+    expect(userHtml).toContain('id="offer-modal-keys-warning"');
+    expect(userHtml).toContain('id="confirm-offer-keys-warning"');
 
     const assets = ['/css/retro-theme.css', '/js/user.js', '/js/sell-modal.js', '/js/character.js'];
     const htmlFiles = fs.readdirSync(publicDir).filter((f) => f.endsWith('.html'));
@@ -415,5 +417,150 @@ describe('🔑 Aviso de chaves acumuladas ao anunciar nos classificados', () => 
     failures.get('epsilon-01')!(new Error('timeout'));
     await flush();
     expect(interestEl.value).toBe('Valor mínimo: calculando...');
+  });
+
+  it('sell-modal.js pede confirmação antes de publicar anúncio com >1 chave', async () => {
+    const sellModalJs = fs.readFileSync(path.join(publicDir, 'js/sell-modal.js'), 'utf-8');
+    const { getEl, document, windowObj } = createDomHarness();
+    getEl('modal-quick-sell').classList.add('hidden');
+
+    const showConfirm = vi.fn(async () => false);
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ success: true, data: { refundedKakera: 5000, currentKeys: 6, isSoulmate: false } }),
+    }));
+    windowObj.Api = { showConfirm, showToast: vi.fn() };
+
+    const ctx = vm.createContext({
+      window: windowObj,
+      document,
+      URL,
+      URLSearchParams,
+      console,
+      requestAnimationFrame: (cb: () => void) => cb(),
+      fetch: fetchMock,
+    });
+    windowObj.fetch = fetchMock;
+
+    vm.runInContext(sellModalJs, ctx);
+    const modal = windowObj.MarketSellModal;
+
+    modal.open({
+      character: { id: 'renko', name: 'Renko Hikawa', series: 'Original', keys: 6 },
+      token: 'tok_123',
+      publicId: 'pub_123',
+    });
+    getEl('quick-sell-interest').value = 'Troca';
+
+    await modal.submit();
+    expect(showConfirm).toHaveBeenCalledTimes(1);
+    expect(showConfirm.mock.calls[0][0].title).toContain('6 chaves');
+    // Não enviou POST porque usuário cancelou
+    expect(fetchMock.mock.calls.filter((c: any[]) => String(c[0]).includes('/market/listings'))).toHaveLength(0);
+
+    showConfirm.mockResolvedValueOnce(true);
+    await modal.submit();
+    expect(fetchMock.mock.calls.filter((c: any[]) => String(c[0]).includes('/market/listings'))).toHaveLength(1);
+  });
+
+  it('user.js exibe aviso no modal de proposta e confirmação antes de enviar oferta com chaves extras', async () => {
+    const userJs = fs.readFileSync(path.join(publicDir, 'js/user.js'), 'utf-8');
+    const { getEl, document, windowObj } = createDomHarness();
+    const showConfirm = vi.fn(async () => false);
+    const postSpy = vi.fn(async () => ({ success: true }));
+
+    const ctx = vm.createContext({
+      window: windowObj,
+      document,
+      localStorage: windowObj.localStorage,
+      history: windowObj.history,
+      navigator: { userAgent: 'vitest' },
+      Notification: { permission: 'default' },
+      URL,
+      URLSearchParams,
+      console,
+      requestAnimationFrame: (cb: () => void) => cb(),
+      Api: {
+        get: vi.fn(async () => ({ success: true, data: {} })),
+        post: postSpy,
+        showConfirm,
+        showToast: vi.fn(),
+        escapeHtml: (s: string) => String(s),
+      },
+    });
+
+    vm.runInContext(userJs, ctx);
+
+    const warnEl = getEl('offer-modal-keys-warning');
+    const freeCb = getEl('offer-is-free-checkbox');
+    freeCb.checked = false;
+
+    const selectedCb = {
+      value: 'renko-01',
+      dataset: { name: 'Renko Hikawa', keys: '10', soulmate: '1' },
+      getAttribute: (attr: string) => ({ 'data-name': 'Renko Hikawa', 'data-keys': '10', 'data-soulmate': '1' }[attr] || null),
+    };
+    const origQuerySelectorAll = document.querySelectorAll;
+    document.querySelectorAll = (sel: string) => (sel === 'input[name="offer-waifu-cb"]:checked' ? [selectedCb] : origQuerySelectorAll(sel));
+
+    vm.runInContext(`
+      userSessionToken = 'tok_user';
+      userPublicId = 'pub_user';
+      userSessionData = { isAdmin: true, kakera: 0, wishlist: [] };
+      activeOfferListing = { id: 'lst_1', character: { name: 'Alvo' } };
+      updateOfferModalKeysWarning();
+    `, ctx);
+
+    expect(warnEl.classList.contains('hidden')).toBe(false);
+    expect(warnEl.innerHTML).toContain('Renko Hikawa tem 10 chaves');
+    expect(warnEl.innerHTML).toContain('1 chave');
+    expect(warnEl.innerHTML).toContain('Soulmate');
+
+    await vm.runInContext(`submitMarketOffer()`, ctx);
+    expect(showConfirm).toHaveBeenCalledTimes(1);
+    expect(showConfirm.mock.calls[0][0].noticeTone).toBe('danger');
+    expect(showConfirm.mock.calls[0][0].notice).toContain('Renko Hikawa (10 chaves, Soulmate)');
+    expect(postSpy).not.toHaveBeenCalled();
+
+    showConfirm.mockResolvedValueOnce(true);
+    await vm.runInContext(`submitMarketOffer()`, ctx);
+    expect(postSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('user.js exibe #confirm-offer-keys-warning ao aceitar oferta de personagem com >1 chave', () => {
+    const userJs = fs.readFileSync(path.join(publicDir, 'js/user.js'), 'utf-8');
+    const { getEl, document, windowObj } = createDomHarness();
+
+    const ctx = vm.createContext({
+      window: windowObj,
+      document,
+      localStorage: windowObj.localStorage,
+      history: windowObj.history,
+      navigator: { userAgent: 'vitest' },
+      Notification: { permission: 'default' },
+      URL,
+      URLSearchParams,
+      console,
+      requestAnimationFrame: (cb: () => void) => cb(),
+      Api: { showToast: vi.fn(), escapeHtml: (s: string) => String(s) },
+    });
+
+    vm.runInContext(userJs, ctx);
+    vm.runInContext(`
+      myListingsMetaMap.set('lst_99', { characterId: 'renko-01', keys: 8, isSoulmate: false });
+      currentOffersMap.set('off_99', {
+        offer: { id: 'off_99', buyer: { name: 'Secundaria' } },
+        listingId: 'lst_99',
+        characterName: 'Renko Hikawa',
+        itemsHtml: '<div>100z</div>',
+      });
+      promptAcceptMarketOffer('off_99');
+    `, ctx);
+
+    const warnEl = getEl('confirm-offer-keys-warning');
+    expect(warnEl.classList.contains('hidden')).toBe(false);
+    expect(warnEl.innerHTML).toContain('Renko Hikawa tem 8 chaves');
+    expect(warnEl.innerHTML).toContain('1 chave');
+    expect(warnEl.innerHTML).toContain('7 chaves extras');
   });
 });
