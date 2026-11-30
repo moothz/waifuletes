@@ -43,7 +43,7 @@
     "fastify": "^4.28.1",
     "fastify-plugin": "^6.0.1",
     "google-translate-api-x": "^10.7.3",
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.1.0",
     "sharp": "^0.35.5",
     "zod": "^3.23.8"
   },
