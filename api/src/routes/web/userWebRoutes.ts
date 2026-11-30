@@ -30,6 +30,7 @@ import {
   reserveRavenaFarmBonus,
   refundRavenaFarmBonus,
   notifyRavenaLegendaryMarriage,
+  notifyRavenaSoulmate,
   buildWaifinderStepBonuses,
   resolveUserLatestGroupId,
 } from '../../utils/waifinderHelpers.js';
@@ -1461,6 +1462,23 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
                 select: { name: true },
               });
               notifyRavenaLegendaryMarriage({
+                character: {
+                  id: data.character.id,
+                  name: data.character.name,
+                  series: data.character.series,
+                  rarity: data.character.baseRarity,
+                  imageUrl: data.character.imageUrl,
+                },
+                userName: user?.name || userId,
+              });
+            }
+
+            if (data.keyProgress?.becameSoulmateNow) {
+              const user = await fastify.prisma.user.findUnique({
+                where: { id: userId },
+                select: { name: true },
+              });
+              notifyRavenaSoulmate({
                 character: {
                   id: data.character.id,
                   name: data.character.name,

@@ -418,6 +418,7 @@ export class MarketInvestmentService {
     characterIdOrSlug: string;
     shares?: number;
     groupId?: string;
+    notifyRavena?: boolean;
   }) {
     return withBusinessSpan(
       'market invest',
@@ -431,6 +432,7 @@ export class MarketInvestmentService {
     characterIdOrSlug: string;
     shares?: number;
     groupId?: string;
+    notifyRavena?: boolean;
   }) {
     const rawShares = params.shares ?? 1;
     const requestedShares = Math.max(1, Math.min(4, Math.floor(rawShares)));
@@ -862,7 +864,7 @@ export class MarketInvestmentService {
       'waifu.market.became_soulmate': Boolean((result as any).becameSoulmate),
     });
 
-    if (result.acquired && character.baseRarity === 'LEGENDARY') {
+    if (params.notifyRavena !== false && result.acquired && character.baseRarity === 'LEGENDARY') {
       fetch(`${config.RAVENA_API_URL}/api/market/notify-legendary-marriage`, {
         method: 'POST',
         headers: ravenaMarketHeaders({ 'Content-Type': 'application/json' }),
@@ -880,6 +882,26 @@ export class MarketInvestmentService {
         signal: AbortSignal.timeout(5000),
       }).catch((err) => {
         console.error('Falha ao notificar casamento lendário por cotas na Ravena:', err?.message || err);
+      });
+    }
+
+    if (params.notifyRavena !== false && (result as any).becameSoulmate) {
+      fetch(`${config.RAVENA_API_URL}/api/market/notify-soulmate`, {
+        method: 'POST',
+        headers: ravenaMarketHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          character: {
+            id: character.id,
+            name: character.name,
+            series: character.series,
+            rarity: character.baseRarity,
+            imageUrl: quote.character.imageUrl,
+          },
+          userName: user.name || params.userId,
+        }),
+        signal: AbortSignal.timeout(5000),
+      }).catch((err) => {
+        console.error('Falha ao notificar Soulmate por cotas na Ravena:', err?.message || err);
       });
     }
 

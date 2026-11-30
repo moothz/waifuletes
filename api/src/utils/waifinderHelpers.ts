@@ -145,6 +145,32 @@ export function notifyRavenaLegendaryMarriage(params: {
   });
 }
 
+/**
+ * Notifica nos canais de avisos da Ravena quando um jogador atinge Soulmate pelo Waifinder.
+ */
+export function notifyRavenaSoulmate(params: {
+  character: {
+    id: string;
+    name: string;
+    series: string;
+    rarity: string;
+    imageUrl?: string | null;
+  };
+  userName: string;
+}): void {
+  fetch(`${ravenaBaseUrl()}/api/market/notify-soulmate`, {
+    method: 'POST',
+    headers: ravenaMarketHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      character: params.character,
+      userName: params.userName,
+    }),
+    signal: AbortSignal.timeout(5000),
+  }).catch((err) => {
+    console.error('[Waifinder] Falha ao notificar Soulmate na Ravena:', err?.message || err);
+  });
+}
+
 function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
