@@ -256,6 +256,7 @@ export const privateMarketRoutes: FastifyPluginAsync = async (fastify) => {
         characterIdOrSlug: characterId,
         shares,
         groupId,
+        notifyRavena: false,
       });
 
       return reply.send({ success: true, data: result });

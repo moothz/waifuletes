@@ -112,8 +112,12 @@
 
   function messageHtml(m, refs, opts) {
     const canOffer = !m.mine && m.kind === 'LISTING';
+    const isAdminAuthor = m.author && m.author.name && m.author.name.toLowerCase() === 'moothz';
+    const authorLabel = isAdminAuthor
+      ? `<span style="color: #dc2626; font-weight: 800;">🛡️ ${esc(m.author.name)}</span>`
+      : esc(m.author ? m.author.name : '');
     const author = opts.showAuthor && m.author
-      ? `<button type="button" class="chat-author-btn" data-peer="${esc(m.author.publicId)}" title="Puxar conversa com ${esc(m.author.name)}">${esc(m.author.name)}</button>`
+      ? `<button type="button" class="chat-author-btn" data-peer="${esc(m.author.publicId)}" title="Puxar conversa com ${esc(m.author.name)}">${authorLabel}</button>`
       : '';
     const del = m.mine && opts.canDelete
       ? `<button type="button" class="chat-del-btn" data-msg="${esc(m.id)}" title="Apagar mensagem"><i class="fas fa-trash"></i></button>`

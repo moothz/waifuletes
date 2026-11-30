@@ -6,6 +6,8 @@
   const MarketSellModal = {
     _initialized: false,
     _activeCharacter: null,
+    _activeKeys: 1,
+    _activeSoulmate: false,
     _token: '',
     _publicId: 'token-session',
     _onSuccess: null,
@@ -129,12 +131,12 @@
       if (!warnEl) return;
       const count = Number(keys || 0);
       if (count > 1) {
-        const soulmateNote = (isSoulmate || count >= 10)
-          ? ' e o vínculo de Soulmate serão perdidos'
-          : ' não são transferidas';
+        const extra = count - 1;
+        const extraLabel = extra === 1 ? '1 chave extra' : `${extra} chaves extras`;
+        const soulmatePart = (isSoulmate || count >= 10) ? ' e o vínculo de Soulmate' : '';
         warnEl.innerHTML = `
-          <div class="sell-keys-warning-title">⚠️ ATENÇÃO! Você tem ${count} chaves deste personagem que está anunciando</div>
-          <div class="sell-keys-warning-desc">Se alguém comprar ou trocar por este anúncio, a pessoa receberá o personagem com apenas <strong>1 chave</strong> (suas chaves extras${soulmateNote}).</div>
+          <div class="sell-keys-warning-title">⚠️ Você tem ${count} chaves neste personagem</div>
+          <div class="sell-keys-warning-desc">Se alguém comprar ou trocar por este anúncio, o personagem vai com apenas <strong>1 chave</strong>. Suas ${extraLabel}${soulmatePart} se perdem na transferência.</div>
         `;
         warnEl.classList.remove('hidden');
       } else {
@@ -172,6 +174,8 @@
 
       const initialKeys = Number(options.keys ?? char.keys ?? 1);
       const initialSoulmate = Boolean(options.isSoulmate ?? char.isSoulmate ?? initialKeys >= 10);
+      this._activeKeys = initialKeys;
+      this._activeSoulmate = initialSoulmate;
       this._updateKeysWarning(initialKeys, initialSoulmate);
 
       if (nameEl) nameEl.textContent = char.name || 'Personagem';
@@ -191,6 +195,8 @@
             if (res && res.success && res.data) {
               const currentKeys = Number(res.data.currentKeys ?? initialKeys);
               const isSoulmate = Boolean(res.data.isSoulmate || initialSoulmate || currentKeys >= 10);
+              this._activeKeys = currentKeys;
+              this._activeSoulmate = isSoulmate;
               this._updateKeysWarning(currentKeys, isSoulmate);
               const val = res.data.refundedKakera ?? res.data.fullRefundKakera ?? 0;
               if (inputEl.value === 'Valor mínimo: calculando...' || inputEl.value === '') {
@@ -240,6 +246,30 @@
         this._toast('Por favor, informe o que você busca em troca.', '⚠️');
         inputEl?.focus();
         return;
+      }
+
+      const keysCount = Number(this._activeKeys || 1);
+      if (keysCount > 1) {
+        const extra = keysCount - 1;
+        const extraLabel = extra === 1 ? '1 chave extra' : `${extra} chaves extras`;
+        const soulmatePart = (this._activeSoulmate || keysCount >= 10) ? ' e o vínculo de Soulmate' : '';
+        const charName = this._activeCharacter.name || 'este personagem';
+        let confirmed = true;
+        if (global.Api && typeof global.Api.showConfirm === 'function') {
+          confirmed = await global.Api.showConfirm({
+            icon: '⚠️',
+            title: `Anunciar com ${keysCount} chaves?`,
+            message: `${charName} tem ${keysCount} chaves no seu harém. Se alguém aceitar seu anúncio, o personagem chega ao outro jogador com 1 chave só, e você perde as ${extraLabel}${soulmatePart}.`,
+            notice: 'Quando uma proposta for aceita, a transferência acontece na hora e as chaves não voltam.',
+            noticeTone: 'warning',
+            confirmText: 'Publicar mesmo assim',
+            cancelText: 'Voltar',
+            confirmClass: 'btn-gold',
+          });
+        } else if (typeof global.confirm === 'function') {
+          confirmed = global.confirm(`${charName} tem ${keysCount} chaves. Ao transferir, ele vai com apenas 1 chave e você perde as ${extraLabel}${soulmatePart}. Deseja publicar mesmo assim?`);
+        }
+        if (!confirmed) return;
       }
 
       this._isSubmitting = true;

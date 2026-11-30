@@ -674,6 +674,107 @@ export class DivorceService {
     };
   }
 
+  /**
+   * Reembolsa todas as cotas compradas em um personagem removido por denúncia/deduplicação,
+   * devolvendo o valor investido com bônus (padrão: +5%, config.REPORT_REMOVAL_INVESTMENT_REFUND_RATE).
+   * Aplica-se tanto a investidores terceiros quanto ao próprio dono casado.
+   */
+  async refundReportRemovalInvestments(characterId: string) {
+    return withBusinessSpan('divorce report_investment_refund', {}, () =>
+      this.refundReportRemovalInvestmentsImpl(characterId)
+    );
+  }
+
+  private async refundReportRemovalInvestmentsImpl(characterId: string) {
+    if (typeof (this.prisma as any).characterInvestment?.findMany !== 'function') {
+      setAttrs({ 'waifu.divorce.investments_refunded_count': 0 });
+      return [];
+    }
+
+    const investments = await this.prisma.characterInvestment.findMany({
+      where: { characterId },
+      include: {
+        character: { select: { id: true, name: true } },
+      },
+    });
+
+    if (investments.length === 0) {
+      setAttrs({ 'waifu.divorce.investments_refunded_count': 0 });
+      return [];
+    }
+
+    const refundRate = config.REPORT_REMOVAL_INVESTMENT_REFUND_RATE;
+    const refunded: Array<{
+      userId: string;
+      characterId: string;
+      characterName: string;
+      shares: number;
+      totalInvested: number;
+      refundAmount: number;
+      bonusAmount: number;
+      refundRate: number;
+    }> = [];
+
+    let totalRefunded = 0;
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const inv of investments) {
+        // Apagar pelo id garante idempotência caso duas aprovações ocorram simultaneamente
+        await tx.characterInvestment.delete({ where: { id: inv.id } });
+
+        const refundAmount = Math.max(0, Math.round(inv.totalZinthos * refundRate));
+        const bonusAmount = refundAmount - inv.totalZinthos;
+        const characterName = inv.character?.name || characterId;
+
+        if (refundAmount > 0) {
+          await tx.user.update({
+            where: { id: inv.userId },
+            data: { kakera: { increment: refundAmount } },
+          });
+
+          await tx.kakeraTransaction.create({
+            data: {
+              userId: inv.userId,
+              amount: refundAmount,
+              reason: 'MARKET_REFUND',
+              metadata: {
+                source: 'report_removal_investment_refund',
+                characterId,
+                characterName,
+                shares: inv.shares,
+                totalInvested: inv.totalZinthos,
+                refundRate,
+                bonusAmount,
+                refundAmount,
+              },
+            },
+          });
+        }
+
+        totalRefunded += refundAmount;
+        refunded.push({
+          userId: inv.userId,
+          characterId,
+          characterName,
+          shares: inv.shares,
+          totalInvested: inv.totalZinthos,
+          refundAmount,
+          bonusAmount,
+          refundRate,
+        });
+      }
+    });
+
+    setAttrs({
+      'waifu.divorce.investments_refunded_count': refunded.length,
+      'waifu.divorce.investment_refund_rate': refundRate,
+      'waifu.kakera.amount': totalRefunded,
+    });
+    addEvent('tx.commit', { 'waifu.divorce.investments_refunded_count': refunded.length });
+
+    return refunded;
+  }
+
   async forceDivorce(userId: string, characterId: string) {
     const haremEntry = await this.prisma.haremEntry.findFirst({
       where: {

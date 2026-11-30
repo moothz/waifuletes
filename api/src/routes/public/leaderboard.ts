@@ -4,9 +4,32 @@ import { CharacterService } from '../../services/CharacterService.js';
 import { isTrustedRequest } from '../../plugins/auth.js';
 import { config } from '../../config.js';
 import { KEY_RANKING_FULL_POINTS, SOULMATE_RANKING_BONUS_RATE } from '../../utils/rarityCalculator.js';
+import { withBusinessSpan, withSpan, setAttrs } from '../../telemetry.js';
+
+export const ZINTHOS_EARNED_CACHE_TTL_SECONDS = 7200; // 2 horas
+export const ZINTHOS_EARNED_CACHE_KEY_PREFIX = 'cache:leaderboard:zinthos_earned';
+
+type EarnedPeriod = '7d' | 'all';
+
+interface EarnedLeaderboardRow {
+  rank: number;
+  id: string;
+  publicId: string;
+  name: string;
+  platform: string;
+  haremName: string | null;
+  haremPrivate: boolean;
+  totalEarned: number;
+}
+
+interface CachedEarnedPayload {
+  cachedAt: string;
+  rows: EarnedLeaderboardRow[];
+}
 
 export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
   const characterService = new CharacterService(fastify.prisma, fastify.redis);
+  const inFlightEarned = new Map<EarnedPeriod, Promise<CachedEarnedPayload>>();
 
   fastify.get('/leaderboard/characters', {
     schema: {
@@ -321,6 +344,206 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
         data: {
           topHarem: sanitizedTopHarem,
         },
+      });
+    },
+  });
+
+  /**
+   * Ranking público de Zinthos ganhos (últimos 7 dias ou histórico total da conta).
+   * Critério de ganho: ganhos do jogo (DAILY_REWARD, ROLL_CRYSTAL, DIVORCE, EVENT_REWARD,
+   * WISHLIST_BONUS, SOULMATE_BONUS, ADMIN_GRANT de donor_bonus/slots_prize/report_removal_compensation)
+   * + vendas nos Classificados (MARKET_TRADE positivo líquido da taxa de 5%, sem reversões admin).
+   * Exclui: HOSTING_FEE_WAIFU (confisco), MARKET_REFUND (estorno de cotas), câmbio/saque bank_* e edições manuais.
+   * Resultado completo fica em cache no Redis por 2 horas (7200s); buscas filtram sobre o cache.
+   */
+  const computeEarnedLeaderboard = async (period: EarnedPeriod): Promise<CachedEarnedPayload> => {
+    const cutoffDate = period === '7d' ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) : null;
+    const periodFilter = cutoffDate ? Prisma.sql`AND t."createdAt" >= ${cutoffDate}` : Prisma.empty;
+
+    const rawRows = await withSpan(
+      'leaderboard zinthos_earned.query',
+      { attributes: { 'waifu.leaderboard.period': period } },
+      () =>
+        fastify.prisma.$queryRaw<
+          Array<{
+            id: string;
+            publicId: string;
+            name: string;
+            platform: string;
+            haremName: string | null;
+            haremPrivate: boolean;
+            totalEarned: bigint | number;
+          }>
+        >`
+          SELECT
+            u.id,
+            u."publicId",
+            u.name,
+            u.platform::text AS platform,
+            u.harem_name AS "haremName",
+            u.harem_private AS "haremPrivate",
+            SUM(t.amount)::bigint AS "totalEarned"
+          FROM kakera_transactions t
+          JOIN users u ON u.id = t."userId"
+          WHERE t.amount > 0
+            AND u.id != 'test_web_user_1'
+            AND LOWER(u.name) NOT LIKE '%jogador web teste%'
+            ${periodFilter}
+            AND (
+              t.reason IN (
+                'DAILY_REWARD'::"KakeraReason",
+                'ROLL_CRYSTAL'::"KakeraReason",
+                'DIVORCE'::"KakeraReason",
+                'EVENT_REWARD'::"KakeraReason",
+                'WISHLIST_BONUS'::"KakeraReason",
+                'SOULMATE_BONUS'::"KakeraReason"
+              )
+              OR (
+                t.reason = 'MARKET_TRADE'::"KakeraReason"
+                AND COALESCE(t.metadata->>'type', '') <> 'market_offer_reverted_admin'
+              )
+              OR (
+                t.reason = 'ADMIN_GRANT'::"KakeraReason"
+                AND lower(COALESCE(
+                  NULLIF(CASE WHEN jsonb_typeof(t.metadata->'reason') = 'string' THEN t.metadata->>'reason' END, ''),
+                  CASE WHEN jsonb_typeof(t.metadata->'source') = 'string' THEN t.metadata->>'source' END,
+                  ''
+                )) IN ('donor_bonus', 'slots_prize', 'report_removal_compensation')
+              )
+            )
+          GROUP BY u.id, u."publicId", u.name, u.platform, u.harem_name, u.harem_private
+          HAVING SUM(t.amount) > 0
+          ORDER BY "totalEarned" DESC, u.id ASC
+        `,
+    );
+
+    const rows: EarnedLeaderboardRow[] = (rawRows || []).map((r, idx) => ({
+      rank: idx + 1,
+      id: r.id,
+      publicId: r.publicId,
+      name: r.name,
+      platform: r.platform,
+      haremName: r.haremName,
+      haremPrivate: Boolean(r.haremPrivate),
+      totalEarned: Number(r.totalEarned),
+    }));
+
+    const payload: CachedEarnedPayload = {
+      cachedAt: new Date().toISOString(),
+      rows,
+    };
+
+    const cacheKey = `${ZINTHOS_EARNED_CACHE_KEY_PREFIX}:${period}`;
+    const ttl = rows.length > 0 ? ZINTHOS_EARNED_CACHE_TTL_SECONDS : 60;
+    await fastify.redis.set(cacheKey, JSON.stringify(payload), 'EX', ttl);
+    return payload;
+  };
+
+  fastify.get('/leaderboard/zinthos-earned', {
+    schema: {
+      description: 'Ranking público de jogadores por total de Zinthos ganhos (7 dias ou histórico total, cache de 2h)',
+      tags: ['Rankings (Público)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          period: { type: 'string', enum: ['7d', 'all'], default: '7d' },
+          limit: { type: 'integer', minimum: 1, maximum: 500, default: 25 },
+          search: { type: 'string', maxLength: 100 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { period = '7d', limit = 25, search } = request.query as {
+        period?: EarnedPeriod;
+        limit?: number;
+        search?: string;
+      };
+      const parsedPeriod: EarnedPeriod = period === 'all' ? 'all' : '7d';
+      const parsedLimit = Math.min(500, Math.max(1, Number(limit)));
+      const cleanSearch = typeof search === 'string' ? search.trim() : '';
+      const isTrusted = isTrustedRequest(request);
+
+      const result = await withBusinessSpan(
+        'leaderboard zinthos_earned',
+        {
+          'waifu.leaderboard.period': parsedPeriod,
+          'waifu.leaderboard.limit': parsedLimit,
+          'waifu.leaderboard.searched': Boolean(cleanSearch),
+        },
+        async () => {
+          const cacheKey = `${ZINTHOS_EARNED_CACHE_KEY_PREFIX}:${parsedPeriod}`;
+          const cached = await fastify.redis.get(cacheKey);
+
+          let payload: CachedEarnedPayload | null = null;
+          if (cached) {
+            try {
+              const parsed = JSON.parse(cached);
+              if (parsed && Array.isArray(parsed.rows)) {
+                payload = parsed as CachedEarnedPayload;
+              }
+            } catch (_) {
+              payload = null;
+            }
+          }
+
+          const cacheHit = payload !== null;
+          setAttrs({ 'waifu.leaderboard.cache': cacheHit ? 'hit' : 'miss' });
+
+          if (!payload) {
+            let pending = inFlightEarned.get(parsedPeriod);
+            if (!pending) {
+              pending = computeEarnedLeaderboard(parsedPeriod).finally(() => {
+                inFlightEarned.delete(parsedPeriod);
+              });
+              inFlightEarned.set(parsedPeriod, pending);
+            }
+            payload = await pending;
+          }
+
+          const lowerSearch = cleanSearch.toLowerCase();
+          const filtered = lowerSearch
+            ? payload.rows.filter(
+                (u) =>
+                  u.name.toLowerCase().includes(lowerSearch) ||
+                  Boolean(u.haremName && u.haremName.toLowerCase().includes(lowerSearch)),
+              )
+            : payload.rows;
+
+          const sliced = filtered.slice(0, parsedLimit);
+
+          const sanitizedTopEarned = sliced.map((u) => {
+            if (isTrusted) {
+              return u;
+            }
+            return {
+              rank: u.rank,
+              name: u.name,
+              publicId: u.publicId,
+              haremName: u.haremName,
+              haremPrivate: Boolean(u.haremPrivate),
+              totalEarned: u.totalEarned,
+            };
+          });
+
+          setAttrs({ 'waifu.leaderboard.results': sanitizedTopEarned.length });
+
+          return {
+            period: parsedPeriod,
+            cachedAt: payload.cachedAt,
+            cacheTtlSeconds: ZINTHOS_EARNED_CACHE_TTL_SECONDS,
+            topEarned: sanitizedTopEarned,
+          };
+        },
+      );
+
+      if (!isTrusted) {
+        reply.header('Cache-Control', 'public, max-age=300');
+      }
+
+      return reply.send({
+        success: true,
+        data: result,
       });
     },
   });

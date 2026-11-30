@@ -12,6 +12,7 @@ import { config } from '../src/config.js';
 describe('🔞 Compensação por denúncia de remoção aprovada', () => {
   let calls: any[];
   let haremEntry: any;
+  let investments: any[];
 
   function buildMockPrisma(): any {
     const tx: any = {
@@ -19,6 +20,12 @@ describe('🔞 Compensação por denúncia de remoção aprovada', () => {
         delete: async (args: any) => {
           calls.push({ op: 'harem.delete', ...args });
           return { id: 'harem_1' };
+        },
+      },
+      characterInvestment: {
+        delete: async (args: any) => {
+          calls.push({ op: 'investment.delete', ...args });
+          return { id: args.where.id };
         },
       },
       soulmate: {
@@ -52,6 +59,9 @@ describe('🔞 Compensação por denúncia de remoção aprovada', () => {
       haremEntry: {
         findUnique: async () => haremEntry,
       },
+      characterInvestment: {
+        findMany: async () => investments,
+      },
       soulmate: {
         findUnique: async () => null,
       },
@@ -70,6 +80,7 @@ describe('🔞 Compensação por denúncia de remoção aprovada', () => {
 
   beforeEach(() => {
     calls = [];
+    investments = [];
     haremEntry = {
       id: 'harem_1',
       userId: 'owner1',
@@ -186,5 +197,92 @@ describe('🔞 Compensação por denúncia de remoção aprovada', () => {
     expect(deactivateIdx).toBeGreaterThan(deleteIdx);
     expect(res.data.message).toContain('30x');
     spy.mockRestore();
+  });
+
+  it('reembolsa cotas compradas com +5% de bônus (inclusive quando dono e terceiros investiram)', async () => {
+    investments = [
+      {
+        id: 'inv_owner',
+        userId: 'owner1',
+        characterId: 'char_x',
+        shares: 2,
+        totalZinthos: 100000,
+        character: { id: 'char_x', name: 'Personagem X' },
+      },
+      {
+        id: 'inv_other',
+        userId: 'investor2',
+        characterId: 'char_x',
+        shares: 3,
+        totalZinthos: 200000,
+        character: { id: 'char_x', name: 'Personagem X' },
+      },
+    ];
+
+    const prisma = buildMockPrisma();
+    prisma.characterSuggestion = {
+      findUnique: async () => ({
+        id: 'sug_2',
+        type: 'DELETE_CHARACTER',
+        status: 'PENDING',
+        characterId: 'char_x',
+        userId: 'reporter_other',
+        character: { id: 'char_x', name: 'Personagem X' },
+      }),
+      update: async (args: any) => ({ id: 'sug_2', ...args.data }),
+    };
+    const notifications: any[] = [];
+    prisma.userNotification = {
+      create: async (args: any) => {
+        notifications.push(args.data);
+        return {};
+      },
+    };
+    prisma.user.findUnique = async () => ({ mutedNotificationTypes: [] });
+    const redis: any = { keys: async () => [], del: async () => 0, get: async () => null, set: async () => 'OK' };
+    const service = new SuggestionService(prisma, redis, {} as any);
+
+    const res = await service.approveSuggestion('sug_2', 'admin');
+
+    expect(config.REPORT_REMOVAL_INVESTMENT_REFUND_RATE).toBe(1.05);
+    const invDeletes = calls.filter((c) => c.op === 'investment.delete');
+    expect(invDeletes.map((c) => c.where.id)).toEqual(['inv_owner', 'inv_other']);
+
+    const refundTxs = calls.filter(
+      (c) => c.op === 'tx.create' && c.data.reason === 'MARKET_REFUND'
+    );
+    expect(refundTxs).toHaveLength(2);
+    expect(refundTxs[0].data.userId).toBe('owner1');
+    expect(refundTxs[0].data.amount).toBe(105000);
+    expect(refundTxs[1].data.userId).toBe('investor2');
+    expect(refundTxs[1].data.amount).toBe(210000);
+
+    // Dono recebe TANTO a compensação do divórcio QUANTO o reembolso das cotas
+    const ownerCredits = calls.filter((c) => c.op === 'user.update' && c.where.id === 'owner1');
+    expect(ownerCredits).toHaveLength(2);
+    expect(res.data.message).toContain('2 investidor(es) de cotas reembolsado(s) com 315000');
+  });
+
+  it('reembolsa cotas com +5% mesmo quando personagem removido está solteiro', async () => {
+    haremEntry = null;
+    investments = [
+      {
+        id: 'inv_single',
+        userId: 'investor3',
+        characterId: 'char_x',
+        shares: 1,
+        totalZinthos: 50000,
+        character: { id: 'char_x', name: 'Personagem X' },
+      },
+    ];
+    const service = new DivorceService(buildMockPrisma());
+
+    const comp = await service.compensateReportRemoval('char_x', 'reporter_other');
+    const refs = await service.refundReportRemovalInvestments('char_x');
+
+    expect(comp).toBeNull();
+    expect(refs).toHaveLength(1);
+    expect(refs[0].refundAmount).toBe(52500);
+    expect(refs[0].bonusAmount).toBe(2500);
   });
 });

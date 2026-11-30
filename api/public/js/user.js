@@ -95,7 +95,7 @@ function matchesHaremCard(entry, searchText, rarityFilter) {
   }
 
   if (searchText) {
-    return matchesTextFilter(searchText, char.name, char.series, char.id);
+    return matchesTextFilter(searchText, char.name, char.series, ...(Array.isArray(char.otherSeries) ? char.otherSeries : []), char.id);
   }
 
   return true;
@@ -1672,12 +1672,12 @@ function updateSellModalKeysWarning(keys, isSoulmate = false) {
   if (!warnEl) return;
   const count = Number(keys || 0);
   if (count > 1) {
-    const soulmateNote = (isSoulmate || count >= 10)
-      ? ' e o vínculo de Soulmate serão perdidos'
-      : ' não são transferidas';
+    const extra = count - 1;
+    const extraLabel = extra === 1 ? '1 chave extra' : `${extra} chaves extras`;
+    const soulmatePart = (isSoulmate || count >= 10) ? ' e o vínculo de Soulmate' : '';
     warnEl.innerHTML = `
-      <div class="sell-keys-warning-title">⚠️ ATENÇÃO! Você tem ${count} chaves deste personagem que está anunciando</div>
-      <div class="sell-keys-warning-desc">Se alguém comprar ou trocar por este anúncio, a pessoa receberá o personagem com apenas <strong>1 chave</strong> (suas chaves extras${soulmateNote}).</div>
+      <div class="sell-keys-warning-title">⚠️ Você tem ${count} chaves neste personagem</div>
+      <div class="sell-keys-warning-desc">Se alguém comprar ou trocar por este anúncio, o personagem vai com apenas <strong>1 chave</strong>. Suas ${extraLabel}${soulmatePart} se perdem na transferência.</div>
     `;
     warnEl.classList.remove('hidden');
   } else {
@@ -1768,7 +1768,15 @@ function openCardOptionsModal(charId) {
   const listEl = document.getElementById('card-options-buttons-list');
 
   if (nameEl) nameEl.textContent = char.name;
-  if (seriesEl) seriesEl.innerHTML = renderSeriesFilterLinkHtml(char.series);
+  if (seriesEl) {
+    const otherList = Array.isArray(char.otherSeries)
+      ? char.otherSeries.map((s) => String(s || '').trim()).filter(Boolean)
+      : [];
+    const otherHtml = otherList.length > 0
+      ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Outras Séries: ${otherList.map((s) => renderSeriesFilterLinkHtml(s)).join(' · ')}</div>`
+      : '';
+    seriesEl.innerHTML = renderSeriesFilterLinkHtml(char.series) + otherHtml;
+  }
   if (imgEl) imgEl.src = char.imageUrl || '/media/characters/default.jpg';
 
   if (char.isMythic || char.baseRarity === 'MYTHIC' || char.rarity === 'MYTHIC') {
@@ -2757,7 +2765,7 @@ function renderPrivateWishlist(wishlist) {
     if (!char) return false;
     const isMarried = Boolean(entry.isMarried || char.isMarried);
     if (onlyMarried && !isMarried) return false;
-    return matchesTextFilter(searchText, char.name, char.series, char.id);
+    return matchesTextFilter(searchText, char.name, char.series, ...(Array.isArray(char.otherSeries) ? char.otherSeries : []), char.id);
   });
 
   // Ordenação: Personagens casadas com o próprio usuário vêm PRIMEIRO!
@@ -5699,14 +5707,14 @@ function openSellModal(characterId, characterName, imageUrl, series) {
     Api.showToast('Personagens Míticos pertencem exclusivamente ao criador e não podem ser anunciados nos classificados.', '⚠️');
     return;
   }
-  activeSellCharacter = { id: characterId, name: characterName };
+  const initialKeys = Number(entry?.keys ?? char?.keys ?? 1);
+  const initialSoulmate = Boolean(entry?.isSoulmate ?? char?.isSoulmate ?? initialKeys >= 10);
+  activeSellCharacter = { id: characterId, name: characterName, keys: initialKeys, isSoulmate: initialSoulmate };
   document.getElementById('sell-modal-char-name').textContent = characterName;
   document.getElementById('sell-modal-char-series').textContent = series || 'Sem série';
   document.getElementById('sell-modal-char-img').src = getCharImg(imageUrl);
   const interestInput = document.getElementById('sell-modal-interest');
 
-  const initialKeys = Number(entry?.keys ?? char?.keys ?? 1);
-  const initialSoulmate = Boolean(entry?.isSoulmate ?? char?.isSoulmate ?? initialKeys >= 10);
   updateSellModalKeysWarning(initialKeys, initialSoulmate);
 
   const auth = typeof getActiveAuthUser === 'function' ? getActiveAuthUser() : { isOwner: true, token: userSessionData?.token, publicId: userPublicId };
@@ -5729,6 +5737,8 @@ function openSellModal(characterId, characterName, imageUrl, series) {
             if (activeSellCharacter?.id !== characterId) return;
             const currentKeys = Number(res.data.currentKeys ?? initialKeys);
             const isSoulmate = Boolean(res.data.isSoulmate || initialSoulmate || currentKeys >= 10);
+            activeSellCharacter.keys = currentKeys;
+            activeSellCharacter.isSoulmate = isSoulmate;
             updateSellModalKeysWarning(currentKeys, isSoulmate);
             if (interestInput.value === 'Valor mínimo: calculando...' || interestInput.value === '') {
               interestInput.value = val > 0 ? `Valor mínimo: ${Number(val).toLocaleString('pt-BR')}z` : '';
@@ -5764,6 +5774,25 @@ async function confirmPublishListing() {
     Api.showToast('Por favor, informe o que você busca em troca.', '⚠️');
     interestInput.focus();
     return;
+  }
+
+  const keysCount = Number(activeSellCharacter.keys || 1);
+  if (keysCount > 1 && typeof Api.showConfirm === 'function') {
+    const extra = keysCount - 1;
+    const extraLabel = extra === 1 ? '1 chave extra' : `${extra} chaves extras`;
+    const soulmatePart = (activeSellCharacter.isSoulmate || keysCount >= 10) ? ' e o vínculo de Soulmate' : '';
+    const charName = activeSellCharacter.name || 'este personagem';
+    const confirmed = await Api.showConfirm({
+      icon: '⚠️',
+      title: `Anunciar com ${keysCount} chaves?`,
+      message: `${charName} tem ${keysCount} chaves no seu harém. Se alguém aceitar seu anúncio, o personagem chega ao outro jogador com 1 chave só, e você perde as ${extraLabel}${soulmatePart}.`,
+      notice: 'Quando uma proposta for aceita, a transferência acontece na hora e as chaves não voltam.',
+      noticeTone: 'warning',
+      confirmText: 'Publicar mesmo assim',
+      cancelText: 'Voltar',
+      confirmClass: 'btn-gold',
+    });
+    if (!confirmed) return;
   }
 
   const btn = document.getElementById('btn-confirm-sell');
@@ -5899,6 +5928,11 @@ function createMyListingCard(listing) {
       </div>
     </div>
   `;
+  myListingsMetaMap.set(listing.id, {
+    characterId: char.id,
+    keys: Number(keys || 1),
+    isSoulmate,
+  });
   bindDataActions(card, {
     'view-offers': () => openViewOffersModal(listing.id, char.name),
     'cancel-listing': (event, el) => cancelMyListing(listing.id, el),
@@ -5906,6 +5940,7 @@ function createMyListingCard(listing) {
   return card;
 }
 
+const myListingsMetaMap = new Map();
 let activeMyListingsCharIds = new Set();
 
 async function loadMyListings() {
@@ -6213,6 +6248,26 @@ function promptAcceptMarketOffer(offerId) {
 
   const itemsSummaryEl = document.getElementById('confirm-offer-items-summary');
   if (itemsSummaryEl) itemsSummaryEl.innerHTML = itemsHtml;
+
+  const keysWarnEl = document.getElementById('confirm-offer-keys-warning');
+  if (keysWarnEl) {
+    const meta = myListingsMetaMap.get(listingId);
+    const listedKeys = Number(meta?.keys || 1);
+    const listedSoulmate = Boolean(meta?.isSoulmate || listedKeys >= 10);
+    if (listedKeys > 1) {
+      const extra = listedKeys - 1;
+      const extraLabel = extra === 1 ? '1 chave extra' : `${extra} chaves extras`;
+      const soulmatePart = listedSoulmate ? ' e o vínculo de Soulmate' : '';
+      keysWarnEl.innerHTML = `
+        <div class="sell-keys-warning-title">⚠️ ${escapeHtml(characterName)} tem ${listedKeys} chaves</div>
+        <div class="sell-keys-warning-desc">Ao aceitar, ${escapeHtml(characterName)} vai para ${escapeHtml(buyerName)} com apenas <strong>1 chave</strong>. Suas ${extraLabel}${soulmatePart} serão perdidos.</div>
+      `;
+      keysWarnEl.classList.remove('hidden');
+    } else {
+      keysWarnEl.innerHTML = '';
+      keysWarnEl.classList.add('hidden');
+    }
+  }
 
   const btnConfirm = document.getElementById('btn-confirm-accept-offer');
   if (btnConfirm) {
@@ -6667,9 +6722,9 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
       const r = (char.baseRarity || char.rarity || 'COMMON').toUpperCase();
       const isCoveted = (Number(item.activeCovetsCount || item.unseenCovetsCount || 0) > 0) ? '1' : '0';
       return `
-        <label class="offer-waifu-card" title="${escapeHtml(char.name)} (${sm ? '💖' : '🔑'} ${k})" data-name="${escapeHtml(char.name || '')}" data-series="${escapeHtml(char.series || '')}" data-rarity="${r}" data-coveted="${isCoveted}">
+        <label class="offer-waifu-card" title="${escapeHtml(char.name)} (${sm ? '💖' : '🔑'} ${k})" data-name="${escapeHtml(char.name || '')}" data-series="${escapeHtml(char.series || '')}" data-rarity="${r}" data-coveted="${isCoveted}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}">
           <img decoding="async" src="${getCharImg(char)}" class="offer-waifu-img" onerror="handleImgError(this)" loading="lazy">
-          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked)">
+          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" data-name="${escapeHtml(char.name || '')}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked); updateOfferModalKeysWarning();">
           <div class="offer-waifu-overlay">
             <span class="offer-waifu-name">${escapeHtml(char.name)}</span>
             <span class="offer-waifu-keys" style="color: ${sm ? '#f472b6' : '#fde047'};">${sm ? '💖' : '🔑'}${k}</span>
@@ -6679,6 +6734,7 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
       `;
     }).join('');
   }
+  updateOfferModalKeysWarning();
 
   // Prepara placeholders enquanto carrega o inventário ao vivo
   const runasInput = document.getElementById('offer-runas-input');
@@ -7098,12 +7154,60 @@ function onInputOfferFarmQty(farmIdx, max) {
   else if (val > max) input.value = max;
 }
 
+function getSelectedOfferWaifusWithKeys() {
+  return Array.from(document.querySelectorAll('input[name="offer-waifu-cb"]:checked')).map(cb => {
+    const keys = Number(cb.dataset?.keys || cb.getAttribute('data-keys') || 1);
+    const isSoulmate = (cb.dataset?.soulmate || cb.getAttribute('data-soulmate')) === '1' || keys >= 10;
+    const name = cb.dataset?.name || cb.getAttribute('data-name') || cb.value;
+    return { id: cb.value, name, keys, isSoulmate };
+  });
+}
+
+function updateOfferModalKeysWarning() {
+  const warnEl = document.getElementById('offer-modal-keys-warning');
+  if (!warnEl) return;
+  const isFree = Boolean(document.getElementById('offer-is-free-checkbox')?.checked);
+  if (isFree) {
+    warnEl.innerHTML = '';
+    warnEl.classList.add('hidden');
+    return;
+  }
+
+  const withExtraKeys = getSelectedOfferWaifusWithKeys().filter(w => w.keys > 1);
+  if (withExtraKeys.length === 0) {
+    warnEl.innerHTML = '';
+    warnEl.classList.add('hidden');
+    return;
+  }
+
+  if (withExtraKeys.length === 1) {
+    const w = withExtraKeys[0];
+    const extra = w.keys - 1;
+    const extraLabel = extra === 1 ? '1 chave extra' : `${extra} chaves extras`;
+    const soulmatePart = w.isSoulmate ? ' e o vínculo de Soulmate' : '';
+    warnEl.innerHTML = `
+      <div class="sell-keys-warning-title">⚠️ ${escapeHtml(w.name)} tem ${w.keys} chaves</div>
+      <div class="sell-keys-warning-desc">Se a proposta for aceita, ${escapeHtml(w.name)} vai para o outro jogador com apenas <strong>1 chave</strong>. Suas ${extraLabel}${soulmatePart} se perdem na transferência.</div>
+    `;
+  } else {
+    const summary = withExtraKeys
+      .map(w => `${escapeHtml(w.name)} (${w.keys} chaves${w.isSoulmate ? ', Soulmate' : ''})`)
+      .join(', ');
+    warnEl.innerHTML = `
+      <div class="sell-keys-warning-title">⚠️ ${withExtraKeys.length} personagens selecionados têm chaves extras</div>
+      <div class="sell-keys-warning-desc">Se a proposta for aceita, cada um vai para o outro jogador com apenas <strong>1 chave</strong>: ${summary}. As chaves extras e eventuais vínculos de Soulmate se perdem na transferência.</div>
+    `;
+  }
+  warnEl.classList.remove('hidden');
+}
+
 function toggleFreeOffer(isFree) {
   const area = document.getElementById('offer-items-selection-area');
   if (area) {
     area.style.opacity = isFree ? '0.35' : '1';
     area.style.pointerEvents = isFree ? 'none' : 'auto';
   }
+  updateOfferModalKeysWarning();
 }
 
 async function submitMarketOffer() {
@@ -7185,6 +7289,58 @@ async function submitMarketOffer() {
   if (!auth.token) {
     openModal('modal-public-offer-help');
     return;
+  }
+
+  if (typeof Api.showConfirm === 'function') {
+    const targetName = activeOfferListing?.character?.name || 'este personagem';
+    const selectedWaifus = isFree ? [] : getSelectedOfferWaifusWithKeys();
+    const extraKeyWaifus = selectedWaifus.filter(w => w.keys > 1);
+    const details = [];
+    if (isFree) {
+      details.push({ label: 'Tipo', value: 'Pedido de doação (sem itens)' });
+    } else {
+      if (selectedWaifus.length > 0) {
+        details.push({
+          label: `Waifus (${selectedWaifus.length})`,
+          value: selectedWaifus.map(w => `${w.name} (${w.keys} ${w.keys === 1 ? 'chave' : 'chaves'})`).join(', '),
+        });
+      }
+      if (netZinthos > 0) {
+        details.push({ label: 'Zinthos', value: `${zinthos.toLocaleString('pt-BR')}z debitados (${netZinthos.toLocaleString('pt-BR')}z líquidos)` });
+      }
+      if (runas > 0) details.push({ label: 'Runas', value: `${runas.toLocaleString('pt-BR')} ᚱ` });
+      if (petalitas > 0) details.push({ label: 'Petalitas', value: petalitas.toLocaleString('pt-BR') });
+      if (selectedBuffs.length > 0) details.push({ label: 'Buffs de pesca', value: String(selectedBuffs.length) });
+      if (farmItems.length > 0) {
+        details.push({
+          label: 'Fazenda',
+          value: farmItems.map(it => `${it.amount}x ${it.name}`).join(', '),
+        });
+      }
+    }
+
+    let notice = 'Se o vendedor aceitar esta proposta, os itens saem da sua conta na hora e a troca não pode ser desfeita.';
+    let noticeTone = 'warning';
+    if (extraKeyWaifus.length > 0) {
+      const namesList = extraKeyWaifus
+        .map(w => `${w.name} (${w.keys} chaves${w.isSoulmate ? ', Soulmate' : ''})`)
+        .join(', ');
+      notice = `Atenção às chaves: ${namesList} chegam ao outro jogador com apenas 1 chave. As chaves extras e vínculos de Soulmate se perdem na transferência.`;
+      noticeTone = 'danger';
+    }
+
+    const confirmed = await Api.showConfirm({
+      icon: extraKeyWaifus.length > 0 ? '⚠️' : '🤝',
+      title: extraKeyWaifus.length > 0 ? 'Enviar proposta com chaves extras?' : 'Confirmar envio da proposta',
+      message: `Você está enviando uma oferta por ${targetName}.`,
+      details,
+      notice,
+      noticeTone,
+      confirmText: 'Enviar proposta',
+      cancelText: 'Voltar',
+      confirmClass: extraKeyWaifus.length > 0 ? 'btn-danger' : 'btn-gold',
+    });
+    if (!confirmed) return;
   }
 
   const btn = document.getElementById('btn-submit-offer');
@@ -7878,13 +8034,15 @@ async function confirmInvest() {
 }
 
 // ========================================================
-// RANKINGS GLOBAIS NO PAINEL DO USUÁRIO
+// RANKINGS GLOBAIS NO PAINEL DO USUÁRIO (GRID 2x2)
 // ========================================================
 let userRankingsLoaded = false;
 let userRankingsSearchTerm = '';
 
 async function loadRankings(searchTerm = '') {
+  const tbodyWeekly = document.getElementById('tbody-ranking-zinthos-weekly');
   const tbodyZinthos = document.getElementById('tbody-ranking-zinthos');
+  const tbodyFortunes = document.getElementById('tbody-ranking-fortunes');
   const tbodyWaifus = document.getElementById('tbody-ranking-waifus');
   if (!tbodyZinthos || !tbodyWaifus) return;
 
@@ -7894,10 +8052,14 @@ async function loadRankings(searchTerm = '') {
 
   try {
     const searchParam = cleanTerm ? `&search=${encodeURIComponent(cleanTerm)}` : '';
-    const [resUsers, resHarem] = await Promise.all([
-      Api.get(`/leaderboard/users?limit=25${searchParam}`),
+    const [resWeekly, resHarem, resUsers, resFortunes] = await Promise.all([
+      Api.get(`/leaderboard/zinthos-earned?period=7d&limit=25${searchParam}`),
       Api.get(`/leaderboard/harem?limit=25${searchParam}`),
+      Api.get(`/leaderboard/users?limit=25${searchParam}`),
+      Api.get(`/leaderboard/zinthos-earned?period=all&limit=25${searchParam}`),
     ]);
+
+    if (cleanTerm !== userRankingsSearchTerm) return;
 
     const isAuthenticated = Boolean(
       userSessionToken ||
@@ -7906,44 +8068,56 @@ async function loadRankings(searchTerm = '') {
       userSessionData
     );
 
-    // 1. Ranking por Zinthos
-    const topRich = resUsers?.data?.topRich || [];
-    if (topRich.length === 0) {
-      tbodyZinthos.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 20px;">${cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro ainda.'}</td></tr>`;
-    } else {
-      tbodyZinthos.innerHTML = topRich
+    const renderZinthosTable = (tbody, rows, valueKey, color, emptyText) => {
+      if (!tbody) return;
+      if (!rows || rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="2" style="text-align: center; padding: 20px;">${emptyText}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows
         .map((u, i) => {
-          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}º`;
+          const pos = Number(u.rank) || i + 1;
+          const medal = pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : `${pos}º`;
           const displayName = u.name;
           const isLinkable = isAuthenticated && !u.haremPrivate && Boolean(u.publicId);
+          const titleAttr = ` title="${escapeHtml(displayName)}"`;
           const nameHtml = isLinkable
-            ? `<a href="/user/${u.publicId}" target="_blank" style="text-decoration:none; color:inherit; font-weight:800;">${escapeHtml(displayName)}</a>`
-            : `<strong>${escapeHtml(displayName)}</strong>${u.haremPrivate ? ' <i class="fas fa-lock" style="font-size:10px; opacity:0.6; margin-left:3px;" title="Harém Privado"></i>' : ''}`;
-          const zinthos = Number(u.kakera || 0).toLocaleString('pt-BR');
-          const haremCount = u._count?.harem || 0;
+            ? `<a href="/user/${u.publicId}" target="_blank"${titleAttr} style="text-decoration:none; color:inherit; font-weight:800;">${escapeHtml(displayName)}</a>`
+            : `<strong${titleAttr}>${escapeHtml(displayName)}</strong>${u.haremPrivate ? ' <i class="fas fa-lock" style="font-size:10px; opacity:0.6; margin-left:3px;" title="Harém Privado"></i>' : ''}`;
+          const valueFormatted = Number(u[valueKey] || 0).toLocaleString('pt-BR');
 
           return `
             <tr>
-              <td><span style="display:inline-block; min-width: 26px; font-weight: 800; margin-right: 4px;">${medal}</span> ${nameHtml}</td>
-              <td style="text-align: right; font-weight: 700; color: #9333ea;">${zinthos}</td>
-              <td style="text-align: center;">${haremCount}</td>
+              <td class="ranking-name-cell"><span style="display:inline-block; min-width: 26px; font-weight: 800; margin-right: 4px;">${medal}</span> ${nameHtml}</td>
+              <td style="text-align: right; font-weight: 700; color: ${color};">${valueFormatted}</td>
             </tr>
           `;
         })
         .join('');
-    }
+    };
+
+    // 1. Zinthos na Semana (últimos 7 dias)
+    renderZinthosTable(
+      tbodyWeekly,
+      resWeekly?.data?.topEarned || [],
+      'totalEarned',
+      '#9333ea',
+      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nos últimos 7 dias.',
+    );
 
     // 2. Ranking por Waifus (Harém)
     const topHarem = resHarem?.data?.topHarem || [];
     if (topHarem.length === 0) {
-      tbodyWaifus.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px;">${cleanTerm ? 'Nenhum harém encontrado.' : 'Nenhum registro ainda.'}</td></tr>`;
+      tbodyWaifus.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 20px;">${cleanTerm ? 'Nenhum harém encontrado.' : 'Nenhum registro ainda.'}</td></tr>`;
     } else {
       tbodyWaifus.innerHTML = topHarem
         .map((u, i) => {
           const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}º`;
           const haremCustomName = u.haremName && String(u.haremName).trim();
           const displayName = haremCustomName ? haremCustomName : u.name;
-          const titleAttr = haremCustomName ? ` title="Jogador: ${escapeHtml(u.name)}"` : '';
+          const titleAttr = haremCustomName
+            ? ` title="${escapeHtml(displayName)} (Jogador: ${escapeHtml(u.name)})"`
+            : ` title="${escapeHtml(displayName)}"`;
           const isLinkable = isAuthenticated && !u.haremPrivate && Boolean(u.publicId);
           const nameHtml = isLinkable
             ? `<a href="/user/${u.publicId}" target="_blank"${titleAttr} style="text-decoration:none; color:inherit; font-weight:800;">${escapeHtml(displayName)}</a>`
@@ -7954,9 +8128,8 @@ async function loadRankings(searchTerm = '') {
 
           return `
             <tr>
-              <td><span style="display:inline-block; min-width: 26px; font-weight: 800; margin-right: 4px;">${medal}</span> ${nameHtml}</td>
-              <td style="text-align: center; font-weight: 700; color: #e11d48;">${totalMarriages} 💍</td>
-              <td style="text-align: center; font-weight: 700; color: #ec4899;">${totalSoulmates} 💖</td>
+              <td class="ranking-name-cell"><span style="display:inline-block; min-width: 26px; font-weight: 800; margin-right: 4px;">${medal}</span> ${nameHtml}</td>
+              <td style="text-align: center; font-weight: 700;"><span style="color: #e11d48;">${totalMarriages} 💍</span> / <span style="color: #ec4899;">${totalSoulmates} 💖</span></td>
               <td style="text-align: right; font-weight: 700;">${points} pts</td>
             </tr>
           `;
@@ -7964,11 +8137,31 @@ async function loadRankings(searchTerm = '') {
         .join('');
     }
 
+    // 3. Zinthos Atual (Saldo)
+    renderZinthosTable(
+      tbodyZinthos,
+      resUsers?.data?.topRich || [],
+      'kakera',
+      '#7c3aed',
+      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro ainda.',
+    );
+
+    // 4. Maiores Fortunas (Histórico total ganho)
+    renderZinthosTable(
+      tbodyFortunes,
+      resFortunes?.data?.topEarned || [],
+      'totalEarned',
+      '#ca8a04',
+      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro ainda.',
+    );
+
     userRankingsLoaded = true;
   } catch (err) {
     console.error('Erro ao carregar rankings no painel do usuário:', err);
-    tbodyZinthos.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
-    tbodyWaifus.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
+    if (tbodyWeekly) tbodyWeekly.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
+    tbodyZinthos.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
+    if (tbodyFortunes) tbodyFortunes.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
+    tbodyWaifus.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
   }
 }
 

@@ -37,3 +37,7 @@ backups/
 *.sql.gz
 *.tar.gz
 .ai-memory.toml
+api/scripts/dedup_round2_report.json
+api/scripts/dedup_round2_decisions.json
+__pycache__/
+*.pyc

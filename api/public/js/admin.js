@@ -131,6 +131,7 @@ function setupAdminEvents() {
         loadAdminInactivity();
         loadAdminCurrentInactivePlayers();
       } else if (targetId === 'tab-chat-reports') {
+        loadAdminPublicChat();
         loadChatReports();
       }
     });
@@ -1205,14 +1206,9 @@ function createSuggestionItem(s) {
   let marriageHtml = '';
   if (s.isMarriedToSuggester) {
     marriageHtml = `
-      <div style="margin: 10px 0; background: #fee2e2; border: 2px solid #ef4444; border-radius: 6px; padding: 10px; font-weight: 800; color: #991b1b; display: flex; align-items: center; gap: 10px;">
-        <span style="font-size: 24px;">⚠️</span>
-        <div>
-          <div style="font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px;">ALERTA DE CASAMENTO</div>
-          <div style="font-size: 13px; font-weight: 700; margin-top: 2px;">
-            Este personagem é <u>CASADO COM QUEM SUGERIU</u> (<strong>${escapeHtml(s.marriage?.name || user.name || 'Autor')}</strong>)! As pessoas tentam alterar a raridade para levar vantagem indevida.
-          </div>
-        </div>
+      <div style="margin: 10px 0; background: #fee2e2; border: 2px solid #ef4444; border-radius: 6px; padding: 8px 10px; font-weight: 800; color: #991b1b; display: flex; align-items: center; gap: 8px; font-size: 13px;">
+        <span>⚠️</span>
+        <span>Alerta: Este personagem é <u>CASADO COM QUEM SUGERIU</u> (<strong>${escapeHtml(s.marriage?.name || user.name || 'Autor')}</strong>)!</span>
       </div>
     `;
   } else if (s.marriage) {
@@ -1345,20 +1341,31 @@ function createSuggestionItem(s) {
     `;
   }
 
+  const charRarity = char.baseRarity || s.suggestedRarity || null;
+  const charRarityEmoji = charRarity && RARITY_CONFIG[charRarity] ? RARITY_CONFIG[charRarity].emoji : '';
+  const charRarityLabel = charRarity && RARITY_CONFIG[charRarity] ? RARITY_CONFIG[charRarity].label : '';
+  const catalogSearchUrl = `/catalogo.html?q=${encodeURIComponent(charTitle)}`;
+  const duplicatesHtml = s.type === 'DELETE_CHARACTER'
+    ? `<div id="dup-container-${s.id}" style="margin: 10px 0; background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 6px; padding: 10px;">
+         <div style="font-size: 12px; font-weight: 800; color: #475569;">
+           <i class="fas fa-spinner fa-spin"></i> Buscando possíveis duplicatas...
+         </div>
+       </div>`
+    : '';
+
   card.innerHTML = `
     <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <a href="${catalogSearchUrl}" target="_blank" rel="noopener noreferrer" style="color: #1d4ed8; text-decoration: none; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; gap: 4px;" title="Buscar '${escapeHtml(charTitle)}' no catálogo em nova aba">
+          <span>${escapeHtml(charTitle)}</span>
+          <i class="fas fa-external-link-alt" style="font-size: 11px; opacity: 0.7;"></i>
+        </a>
+        ${charRarityEmoji ? `<span title="Raridade: ${escapeHtml(charRarityLabel)}" style="font-size: 15px;">${charRarityEmoji}</span>` : ''}
         ${(char.id || s.characterId) ? `
-          <a href="/character/${encodeURIComponent(char.id || s.characterId)}" target="_blank" rel="noopener noreferrer" style="color: #1d4ed8; text-decoration: none; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; gap: 4px;" title="Abrir página do personagem em nova aba">
-            <span>${escapeHtml(charTitle)}</span>
-            <i class="fas fa-external-link-alt" style="font-size: 11px; opacity: 0.7;"></i>
-          </a>
           <a href="/character/${encodeURIComponent(char.id || s.characterId)}" target="_blank" rel="noopener noreferrer" class="btn-retro btn-sm" style="font-size: 11px; padding: 2px 8px; text-decoration: none; background: #eff6ff; border-color: #3b82f6; color: #1d4ed8; font-weight: 700;" title="Abrir página do personagem em nova aba">
             <i class="fas fa-eye"></i> Ver Waifu
           </a>
-        ` : `
-          <strong style="font-size: 15px;">${escapeHtml(charTitle)}</strong>
-        `}
+        ` : ''}
         <span style="font-size: 12px; color: #64748b;">(${escapeHtml(charSeries)})</span>
       </div>
       <div style="font-size: 12px; font-weight: 700; display: flex; align-items: center; flex-wrap: wrap;">
@@ -1371,10 +1378,16 @@ function createSuggestionItem(s) {
 
     ${bodyContent}
 
+    ${duplicatesHtml}
+
     ${aiAdvisorHtml}
 
     ${actionButtonsHtml}
   `;
+
+  if (s.type === 'DELETE_CHARACTER') {
+    setTimeout(() => loadPossibleDuplicates(s.id), 0);
+  }
 
   if (targetUserId) {
     card.querySelector('[data-action="unblock-user-suggestions"]')
@@ -3050,3 +3063,183 @@ async function unblockChatPlayer(publicId, btn) {
     }
   }, true);
 })();
+
+async function loadPossibleDuplicates(suggestionId) {
+  const container = document.getElementById(`dup-container-${suggestionId}`);
+  if (!container) return;
+
+  try {
+    const res = await fetch(`/api/admin/suggestions/${encodeURIComponent(suggestionId)}/duplicates`, {
+      headers: { 'Authorization': `Bearer ${adminToken}` },
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.success) {
+      container.innerHTML = '<div style="font-size: 12px; color: #b91c1c;">Erro ao buscar possíveis duplicatas.</div>';
+      return;
+    }
+
+    const dups = payload.data || [];
+    if (dups.length === 0) {
+      container.innerHTML = '<div style="font-size: 12px; color: #64748b; font-weight: 600;">🔍 Nenhuma possível duplicata encontrada no catálogo.</div>';
+      return;
+    }
+
+    const rowsHtml = dups.map((d) => {
+      const rInfo = RARITY_CONFIG[d.baseRarity] || { emoji: '⚪', label: d.baseRarity || '?' };
+      const rawImg = d.imageUrl || '/media/characters/default.jpg';
+      const imgSrc = (rawImg.startsWith('http://') || rawImg.startsWith('https://') || rawImg.startsWith('/'))
+        ? rawImg
+        : `/media/${rawImg.replace(/^\/+/, '')}`;
+      const marriedBadge = d.isMarried
+        ? `<span style="background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">💍 Casado (${escapeHtml(d.marriedToName || 'Jogador')})</span>`
+        : `<span style="background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">💚 Solteiro</span>`;
+
+      return `
+        <div id="dup-row-${suggestionId}-${d.id}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; flex-wrap: wrap;">
+          <div style="display: flex; align-items: center; gap: 8px; min-width: 200px; flex: 1;">
+            <img src="${escapeHtml(imgSrc)}" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #cbd5e1;">
+            <div>
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span title="Raridade: ${escapeHtml(rInfo.label)}">${rInfo.emoji}</span>
+                <a href="/character/${encodeURIComponent(d.id)}" target="_blank" rel="noopener noreferrer" style="font-weight: 800; color: #1d4ed8; text-decoration: none; font-size: 13px;">
+                  ${escapeHtml(d.name)} <i class="fas fa-external-link-alt" style="font-size: 10px; opacity: 0.7;"></i>
+                </a>
+                ${marriedBadge}
+              </div>
+              <div style="font-size: 11px; color: #64748b;">${escapeHtml(d.series || 'Sem série')} · ${escapeHtml(rInfo.label)}</div>
+            </div>
+          </div>
+          <button type="button" class="btn-retro btn-sm btn-danger" style="font-size: 11px; padding: 4px 10px;" onclick="removeDuplicateCharacter('${d.id}', '${suggestionId}', this)">
+            <i class="fas fa-trash"></i> Remover este
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div style="font-size: 12px; font-weight: 800; color: #334155; margin-bottom: 6px;">
+        🔍 Possíveis duplicatas encontradas (${dups.length}):
+      </div>
+      <div style="display: grid; gap: 6px;">
+        ${rowsHtml}
+      </div>
+    `;
+  } catch (err) {
+    container.innerHTML = '<div style="font-size: 12px; color: #b91c1c;">Erro ao carregar possíveis duplicatas.</div>';
+  }
+}
+
+async function removeDuplicateCharacter(characterId, suggestionId, btnEl) {
+  if (!confirm('Remover este personagem do catálogo? Se estiver casado, o dono receberá a compensação padrão de denúncia.')) {
+    return;
+  }
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Removendo...';
+  }
+
+  try {
+    const res = await fetch(`/api/admin/characters/${encodeURIComponent(characterId)}/remove-duplicate`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ suggestionId }),
+    });
+    const payload = await res.json();
+    if (!res.ok || !payload.success) {
+      throw new Error(payload?.error?.message || 'Erro ao remover personagem.');
+    }
+
+    Api.showToast(payload.data?.message || 'Personagem removido com sucesso!', '✅');
+    const row = document.getElementById(`dup-row-${suggestionId}-${characterId}`);
+    if (row) {
+      row.style.opacity = '0.55';
+      if (btnEl) {
+        btnEl.outerHTML = '<span style="font-size: 11px; font-weight: 800; color: #dc2626;">✅ Removido</span>';
+      }
+    }
+  } catch (err) {
+    Api.showToast(err.message || 'Erro ao remover personagem.', '❌');
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = '<i class="fas fa-trash"></i> Remover este';
+    }
+  }
+}
+
+async function loadAdminPublicChat() {
+  const box = document.getElementById('admin-public-chat-messages');
+  if (!box) return;
+
+  try {
+    const res = await fetch('/api/admin/chat/public', { headers: { 'Authorization': `Bearer ${adminToken}` } });
+    const payload = await res.json();
+    if (!res.ok || !payload.success) {
+      box.innerHTML = '<div style="color: #b91c1c; font-size: 12px;">Erro ao carregar chat público.</div>';
+      return;
+    }
+
+    const messages = payload.data?.messages || [];
+    if (messages.length === 0) {
+      box.innerHTML = '<div style="text-align: center; color: #64748b; font-size: 12px;">Nenhuma mensagem no chat público ainda.</div>';
+      return;
+    }
+
+    box.innerHTML = messages.map((m) => {
+      const authorName = m.author?.name || 'Jogador';
+      const isAdmin = authorName.toLowerCase() === 'moothz';
+      const authorHtml = isAdmin
+        ? `<span style="color: #dc2626; font-weight: 800;">🛡️ ${escapeHtml(authorName)}</span>`
+        : `<strong style="color: #0f172a;">${escapeHtml(authorName)}</strong>`;
+      const time = m.createdAt ? new Date(m.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div style="font-size: 13px; line-height: 1.4; padding: 6px 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 4px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+            <span>${authorHtml}</span>
+            <span style="font-size: 11px; color: #94a3b8;">${time}</span>
+          </div>
+          <div style="color: #1e293b; word-break: break-word;">${escapeHtml(m.text || '')}</div>
+        </div>
+      `;
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  } catch (err) {
+    box.innerHTML = '<div style="color: #b91c1c; font-size: 12px;">Erro ao carregar chat público.</div>';
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const refreshBtn = document.getElementById('admin-public-chat-refresh');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => loadAdminPublicChat());
+  }
+
+  const chatForm = document.getElementById('admin-public-chat-form');
+  if (chatForm) {
+    chatForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('admin-public-chat-input');
+      const text = input?.value?.trim() || '';
+      if (!text) return;
+
+      input.disabled = true;
+      try {
+        const res = await fetch('/api/admin/chat/public', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        const payload = await res.json();
+        if (!res.ok || !payload.success) {
+          throw new Error(payload?.error?.message || 'Erro ao enviar mensagem.');
+        }
+        input.value = '';
+        await loadAdminPublicChat();
+      } catch (err) {
+        Api.showToast(err.message || 'Erro ao enviar mensagem.', '❌');
+      } finally {
+        input.disabled = false;
+        input.focus();
+      }
+    });
+  }
+});

@@ -28,6 +28,7 @@ const SAFE_QUERY_PARAMS = new Set([
   'all',
   'format',
   'updatedAfter',
+  'period',
 ]);
 
 /** Segmentos literais dos caminhos de saída conhecidos (ravena, JDS, Hub, Telegram, LLM). */
@@ -56,6 +57,7 @@ const SAFE_CLIENT_SEGMENTS = new Set([
   'reserve',
   'refund',
   'notify-legendary-marriage',
+  'notify-soulmate',
 ]);
 const TELEGRAM_METHOD = /^(?:send|edit|delete|get|set|answer|pin|unpin|copy|forward)[A-Z][A-Za-z]{2,40}$/;
 const VERSION_SEGMENT = /^v\d{1,2}$/;

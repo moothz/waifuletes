@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel de Administração • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261129-chat-casamento">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261130-rankings-nowrap">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
@@ -68,7 +68,7 @@
           <i class="fas fa-user-clock"></i> Inatividade
         </button>
         <button class="retro-tab" data-tab="tab-chat-reports">
-          <i class="fas fa-flag"></i> Denúncias do Chat <span id="chat-report-badge" class="badge-rarity" style="position: static; font-size: 11px; margin-left: 6px;">0</span>
+          <i class="fas fa-comments"></i> Chat <span id="chat-report-badge" class="badge-rarity" style="position: static; font-size: 11px; margin-left: 6px;">0</span>
         </button>
       </div>
 
@@ -231,8 +231,26 @@
         </div>
       </div>
 
-      <!-- Aba: Denúncias de mensagem do chat -->
+      <!-- Aba: Chat (Chat Público + Denúncias de mensagem do chat) -->
       <div class="tab-content hidden" id="tab-chat-reports">
+        <div class="retro-card" style="margin-bottom: 20px; padding: 14px; background: #fff; border: 2px solid #0f172a; border-radius: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <strong style="font-size: 14px;">💬 Chat Público <span style="color: #dc2626; font-weight: 800; margin-left: 6px;">🛡️ moothz</span></strong>
+            <button type="button" class="btn-retro btn-sm" id="admin-public-chat-refresh">
+              <i class="fas fa-rotate"></i> Atualizar
+            </button>
+          </div>
+          <div id="admin-public-chat-messages" style="max-height: 280px; overflow-y: auto; border: 1.5px solid #cbd5e1; border-radius: 6px; padding: 10px; background: #f8fafc; display: grid; gap: 8px; margin-bottom: 10px;">
+            <div style="text-align: center; color: #64748b; font-size: 12px;">Carregando mensagens...</div>
+          </div>
+          <form id="admin-public-chat-form" style="display: flex; gap: 8px;">
+            <input type="text" id="admin-public-chat-input" class="retro-input" placeholder="Enviar mensagem no chat público como 🛡️ moothz..." maxlength="500" style="flex: 1;">
+            <button type="submit" class="btn-retro btn-sm" style="background: #dc2626; color: #fff; font-weight: 800;">
+              <i class="fas fa-paper-plane"></i> Enviar
+            </button>
+          </form>
+        </div>
+
         <div class="search-panel" style="margin-bottom: 20px;">
           <div class="search-input-group" style="margin-bottom: 0;">
             <i class="fas fa-search"></i>
@@ -761,6 +779,6 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
-  <script src="/js/admin.js?v=20261129-chat-casamento"></script>
+  <script src="/js/admin.js?v=20261130-admin-duplicatas-fix2"></script>
 </body>
 </html>

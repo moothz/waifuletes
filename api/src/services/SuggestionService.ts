@@ -1518,14 +1518,17 @@ export class SuggestionService {
         suggestion.characterId,
         suggestion.userId
       );
+      const investmentRefunds = await this.divorceService.refundReportRemovalInvestments(
+        suggestion.characterId
+      );
       await this.prisma.character.update({
         where: { id: suggestion.characterId },
         data: { isActive: false },
       });
       await this.cancelActiveListingsForCharacter(suggestion.characterId);
       successMessage = `Personagem desativado/removido do catálogo com sucesso.`;
+      const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
       if (compensation) {
-        const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
         successMessage += ` Dono compensado com ${compensation.compensation} ${currency} (${compensation.compensationMultiplier}x o divórcio${compensation.selfReported ? ', autodenúncia' : ''}).`;
         this.notificationService
           .createNotification({
@@ -1541,6 +1544,9 @@ export class SuggestionService {
             force: true,
           })
           .catch((err) => console.error('Erro ao notificar compensação por denúncia:', err));
+      }
+      if (investmentRefunds.length > 0) {
+        successMessage += this.notifyReportInvestmentRefunds(investmentRefunds, currency);
       }
     }
 
@@ -1796,6 +1802,12 @@ export class SuggestionService {
       });
     }
     if (!character) return null;
+
+    const investmentRefunds = await this.divorceService.refundReportRemovalInvestments(character.id);
+    if (investmentRefunds.length > 0) {
+      const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
+      this.notifyReportInvestmentRefunds(investmentRefunds, currency);
+    }
 
     await this.prisma.character.update({
       where: { id: character.id },
@@ -2105,5 +2117,280 @@ export class SuggestionService {
         console.warn(`[SuggestionService] Erro no parecer de IA em background para ${suggestionId}:`, err?.message || err);
       }
     });
+  }
+
+  /**
+   * Busca possíveis personagens duplicados para uma sugestão (ex: denúncia de duplicata).
+   * Combina busca por similaridade de nome/série (pg_trgm + normalização fonética) e filtro opcional por LLM.
+   */
+  async findPossibleDuplicates(suggestionId: string) {
+    const suggestion = await this.prisma.characterSuggestion.findUnique({
+      where: { id: suggestionId },
+      include: { character: true },
+    });
+    if (!suggestion) {
+      throw new DomainError('SUGGESTION_NOT_FOUND', 'Sugestão não encontrada.', 404);
+    }
+
+    const targetId = suggestion.characterId;
+    const targetName = suggestion.character?.name || suggestion.characterName || '';
+    const targetSeries = suggestion.character?.series || suggestion.series || '';
+    if (!targetName) return [];
+
+    const normalize = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/ou/g, 'o')
+        .replace(/uu/g, 'u')
+        .replace(/k/g, 'c')
+        .replace(/ph/g, 'f')
+        .replace(/y/g, 'i')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const normTargetName = normalize(targetName);
+    const cacheKey = `dup_candidates_v2:${targetId || suggestionId}`;
+    if (this.redis) {
+      try {
+        const cached = await this.redis.get(cacheKey);
+        if (cached) return JSON.parse(cached);
+      } catch (_) {}
+    }
+
+    type RawCandidate = {
+      id: string;
+      name: string;
+      series: string;
+      baseRarity: string;
+      imageUrls: string[];
+      nameSim: number;
+      seriesSim: number;
+    };
+
+    const rawCandidates = await this.prisma.$queryRaw<RawCandidate[]>`
+      SELECT
+        c.id,
+        c.name,
+        c.series,
+        c."baseRarity",
+        c."imageUrls",
+        similarity(c.name, ${targetName}) AS "nameSim",
+        similarity(c.series, ${targetSeries}) AS "seriesSim"
+      FROM characters c
+      WHERE c."isActive" = true
+        AND (${targetId}::text IS NULL OR c.id <> ${targetId})
+        AND (
+          similarity(c.name, ${targetName}) > 0.35
+          OR (${targetSeries} <> '' AND similarity(c.series, ${targetSeries}) > 0.55)
+        )
+      ORDER BY
+        (similarity(c.name, ${targetName}) * 2 + similarity(c.series, ${targetSeries})) DESC
+      LIMIT 25
+    `;
+
+    const candidateIds = rawCandidates.map((c) => c.id);
+    const haremEntries = candidateIds.length > 0
+      ? await this.prisma.haremEntry.findMany({
+          where: { characterId: { in: candidateIds } },
+          select: {
+            characterId: true,
+            user: { select: { id: true, name: true } },
+          },
+        })
+      : [];
+
+    const marriageByCharId = new Map<string, { userId: string; userName: string }>();
+    for (const h of haremEntries) {
+      marriageByCharId.set(h.characterId, { userId: h.user.id, userName: h.user.name });
+    }
+
+    const enriched = rawCandidates.map((c) => {
+      const normName = normalize(c.name);
+      const phoneticExact = normName === normTargetName;
+      const marriage = marriageByCharId.get(c.id) || null;
+      return {
+        id: c.id,
+        name: c.name,
+        series: c.series,
+        baseRarity: c.baseRarity,
+        imageUrl: c.imageUrls?.[0]
+          ? this.characterService.formatImageUrl(c.id, c.imageUrls[0])
+          : '/media/characters/default.jpg',
+        isMarried: Boolean(marriage),
+        marriedToName: marriage?.userName || null,
+        nameSim: Number(c.nameSim || 0),
+        seriesSim: Number(c.seriesSim || 0),
+        phoneticExact,
+      };
+    });
+
+    // Ordena priorizando match fonético exato, depois similaridade de nome e série
+    enriched.sort((a, b) => {
+      if (a.phoneticExact !== b.phoneticExact) return a.phoneticExact ? -1 : 1;
+      const scoreA = a.nameSim * 2 + a.seriesSim;
+      const scoreB = b.nameSim * 2 + b.seriesSim;
+      return scoreB - scoreA;
+    });
+
+    let result = enriched.slice(0, 10);
+
+    // Se houver LLM configurado e candidatos da mesma série com nomes diferentes, pede ajuda para ranquear
+    if (config.HYPERION_LLM_URL && enriched.length > 0) {
+      try {
+        const listText = enriched
+          .slice(0, 20)
+          .map((c, idx) => `${idx + 1}. id="${c.id}" | nome="${c.name}" | serie="${c.series}" | raridade=${c.baseRarity}`)
+          .join('\n');
+
+        const prompt = `Você é um moderador de catálogo de personagens de anime/jogos.
+Personagem denunciado: nome="${targetName}", série="${targetSeries}".
+Lista de candidatos no banco:
+${listText}
+
+Retorne APENAS um JSON array com os IDs dos candidatos que provavelmente são o MESMO personagem (considere variações de romanização como Tojo/Toujo/Toujou, Rico/Riko, nomes em inglês/japonês, ou apelidos/títulos na mesma série). Se nenhum parecer duplicado, retorne [].`;
+
+        const llmRes = await fetch(config.HYPERION_LLM_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(config.HYPERION_LLM_KEY ? { Authorization: `Bearer ${config.HYPERION_LLM_KEY}` } : {}),
+          },
+          body: JSON.stringify({
+            model: config.HYPERION_LLM_MODEL,
+            messages: [{ role: 'user', content: prompt }],
+            temperature: 0.1,
+            max_tokens: 300,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+
+        if (llmRes.ok) {
+          const data: any = await llmRes.json();
+          const content = data?.choices?.[0]?.message?.content || '';
+          const match = content.match(/\[[\s\S]*?\]/);
+          if (match) {
+            const ids: string[] = JSON.parse(match[0]);
+            if (Array.isArray(ids) && ids.length > 0) {
+              const idSet = new Set(ids);
+              const llmPicked = enriched.filter((c) => idSet.has(c.id));
+              const others = enriched.filter((c) => !idSet.has(c.id));
+              result = [...llmPicked, ...others].slice(0, 10);
+            }
+          }
+        }
+      } catch (_) {
+        // Fallback silencioso para o ranking algorítmico
+      }
+    }
+
+    if (this.redis) {
+      try {
+        await this.redis.set(cacheKey, JSON.stringify(result), 'EX', 3600);
+      } catch (_) {}
+    }
+
+    return result;
+  }
+
+  /**
+   * Remove um personagem duplicado diretamente (como se uma denúncia tivesse sido aceita para ele),
+   * aplicando compensação ao dono casado e mantendo a sugestão original intacta.
+   */
+  async removeDuplicateCharacter(characterId: string, suggestionId?: string) {
+    const character = await this.prisma.character.findUnique({
+      where: { id: characterId },
+      select: { id: true, name: true, isActive: true },
+    });
+    if (!character || !character.isActive) {
+      throw new DomainError('CHARACTER_NOT_FOUND', 'Personagem não encontrado ou já removido.', 404);
+    }
+
+    let reporterUserId: string | null = null;
+    if (suggestionId) {
+      const suggestion = await this.prisma.characterSuggestion.findUnique({
+        where: { id: suggestionId },
+        select: { userId: true },
+      });
+      reporterUserId = suggestion?.userId || null;
+    }
+
+    const compensation = await this.divorceService.compensateReportRemoval(
+      characterId,
+      reporterUserId
+    );
+    const investmentRefunds = await this.divorceService.refundReportRemovalInvestments(characterId);
+    await this.prisma.character.update({
+      where: { id: characterId },
+      data: { isActive: false },
+    });
+    await this.cancelActiveListingsForCharacter(characterId);
+
+    let message = `Personagem ${character.name} removido do catálogo com sucesso.`;
+    const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
+    if (compensation) {
+      message += ` Dono compensado com ${compensation.compensation} ${currency} (${compensation.compensationMultiplier}x o divórcio${compensation.selfReported ? ', autodenúncia' : ''}).`;
+      this.notificationService
+        .createNotification({
+          userId: compensation.userId,
+          type: 'SYSTEM',
+          title: 'Personagem removido do catálogo',
+          message: `${compensation.characterName} foi removido do catálogo após denúncia e saiu do seu harém. Você recebeu ${compensation.compensation} ${currency} de compensação (${compensation.compensationMultiplier}x o valor do divórcio).`,
+          metadata: {
+            characterId: compensation.characterId,
+            compensation: compensation.compensation,
+            compensationMultiplier: compensation.compensationMultiplier,
+          },
+          force: true,
+        })
+        .catch((err) => console.error('Erro ao notificar compensação por denúncia:', err));
+    }
+    if (investmentRefunds.length > 0) {
+      message += this.notifyReportInvestmentRefunds(investmentRefunds, currency);
+    }
+
+    await this.invalidateCharacterCaches();
+    return { message, compensation, investmentRefunds };
+  }
+
+  private notifyReportInvestmentRefunds(
+    refunds: Array<{
+      userId: string;
+      characterId: string;
+      characterName: string;
+      shares: number;
+      totalInvested: number;
+      refundAmount: number;
+      bonusAmount: number;
+      refundRate: number;
+    }>,
+    currency: string
+  ): string {
+    const bonusPct = Math.round((config.REPORT_REMOVAL_INVESTMENT_REFUND_RATE - 1) * 100);
+    let totalRefunded = 0;
+
+    for (const ref of refunds) {
+      totalRefunded += ref.refundAmount;
+      this.notificationService
+        .createNotification({
+          userId: ref.userId,
+          type: 'SYSTEM',
+          title: 'Cotas reembolsadas',
+          message: `${ref.characterName} foi removido do catálogo. Suas ${ref.shares} cota(s) foram devolvidas com ${ref.refundAmount} ${currency} (valor investido + ${bonusPct}% de bônus).`,
+          metadata: {
+            characterId: ref.characterId,
+            shares: ref.shares,
+            totalInvested: ref.totalInvested,
+            refundAmount: ref.refundAmount,
+            bonusAmount: ref.bonusAmount,
+          },
+          force: true,
+        })
+        .catch((err) => console.error('Erro ao notificar reembolso de cotas por remoção:', err));
+    }
+
+    return ` ${refunds.length} investidor(es) de cotas reembolsado(s) com ${totalRefunded} ${currency} (+${bonusPct}%).`;
   }
 }

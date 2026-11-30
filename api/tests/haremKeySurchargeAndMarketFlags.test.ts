@@ -83,6 +83,58 @@ describe('Sobretaxa por chaves extras no harém e flags dos classificados', () =
     expect(quote.pricing.haremSurchargePercent).toBe(4.5);
   });
 
+  it('listagem de investimentos (!mu-cotas) cobra a mesma próxima cota que a cotação', async () => {
+    const character = {
+      id: 'char-1',
+      name: 'Teste',
+      series: 'Anime',
+      baseRarity: 'COMMON',
+      rarityRank: 100,
+      imageUrls: [],
+      claimCount: 0,
+      likeCount: 0,
+      isMythic: false,
+    };
+    const harem = [
+      { characterId: 'char-1', keys: 5 },
+      { characterId: 'char-2', keys: 4 },
+      { characterId: 'char-3', keys: 10 },
+    ];
+    const mockPrisma: any = {
+      user: { aggregate: vi.fn().mockResolvedValue({ _sum: { kakera: 4_000_000 } }) },
+      $queryRaw: vi.fn().mockResolvedValue([
+        { baseRarity: 'COMMON', total: 100n, claimed: 0n },
+        { baseRarity: 'UNCOMMON', total: 100n, claimed: 0n },
+        { baseRarity: 'RARE', total: 100n, claimed: 0n },
+        { baseRarity: 'EPIC', total: 100n, claimed: 0n },
+        { baseRarity: 'LEGENDARY', total: 100n, claimed: 0n },
+      ]),
+      haremEntry: {
+        findFirst: vi.fn().mockResolvedValue({ userId: 'user-1', keys: 5, user: { id: 'user-1', name: 'U' } }),
+        findMany: vi.fn().mockResolvedValue(harem),
+      },
+      soulmate: { findUnique: vi.fn().mockResolvedValue(null) },
+      marketOffer: { findMany: vi.fn().mockResolvedValue([]) },
+      characterInvestment: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'inv-1', userId: 'user-1', user: { id: 'user-1', name: 'U' }, shares: 2, totalZinthos: 1000, character, createdAt: new Date(), updatedAt: new Date() },
+        ]),
+      },
+    };
+    const mockCharService: any = {
+      findCharacter: vi.fn().mockResolvedValue(character),
+      getRandomImageUrl: vi.fn().mockReturnValue(null),
+      formatImageUrl: vi.fn().mockReturnValue(''),
+    };
+
+    const svc = new MarketInvestmentService(mockPrisma, mockCharService);
+    const quote = await svc.getCharacterQuote('char-1', 'user-1');
+    const [inv] = await svc.getUserInvestments('user-1');
+
+    expect(quote.pricing.haremExtraKeys).toBe(4 + 3 + 9);
+    expect(inv.cotaPriceCurrent).toBe(quote.pricing.cotaPrice);
+  });
+
   it('bloqueia envio de Runas e itens da fazenda nos classificados quando flags estão desabilitadas', async () => {
     const prevRunas = config.MARKET_ALLOW_RUNAS_OFFER;
     const prevFarm = config.MARKET_ALLOW_FARM_ITEMS_OFFER;
