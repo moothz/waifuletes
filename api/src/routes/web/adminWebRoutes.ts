@@ -846,6 +846,123 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Busca possíveis personagens duplicados para uma sugestão/denúncia
+   */
+  fastify.get('/api/admin/suggestions/:id/duplicates', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Lista possíveis personagens duplicados para uma sugestão',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string', minLength: 1 } },
+      },
+    },
+    handler: async (request) => {
+      const { id } = request.params as { id: string };
+      const duplicates = await suggestionService.findPossibleDuplicates(id);
+      return { success: true, data: duplicates };
+    },
+  });
+
+  /**
+   * Remove diretamente um personagem duplicado (como denúncia aceita, mantendo a sugestão original)
+   */
+  fastify.post('/api/admin/characters/:id/remove-duplicate', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Remove um personagem duplicado diretamente e compensa o dono casado',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string', minLength: 1 } },
+      },
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          suggestionId: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request) => {
+      const { id } = request.params as { id: string };
+      const body = (request.body || {}) as { suggestionId?: string };
+      const result = await suggestionService.removeDuplicateCharacter(id, body.suggestionId);
+      return { success: true, data: result };
+    },
+  });
+
+  /**
+   * Lista mensagens do chat público para o painel admin
+   */
+  fastify.get('/api/admin/chat/public', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Lista mensagens recentes do chat público no painel admin',
+      tags: ['Admin (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          since: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request) => {
+      const { since } = request.query as { since?: string };
+      const adminUser = await fastify.prisma.user.findFirst({
+        where: { name: { equals: 'moothz', mode: 'insensitive' } },
+        select: { id: true },
+      });
+      const fallbackUser = adminUser || await fastify.prisma.user.findFirst({ select: { id: true } });
+      if (!fallbackUser) {
+        return { success: true, data: { messages: [] } };
+      }
+      const data = await chatService.getPublicRoom(fallbackUser.id, since);
+      return { success: true, data };
+    },
+  });
+
+  /**
+   * Envia mensagem no chat público como admin (moothz)
+   */
+  fastify.post('/api/admin/chat/public', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Envia mensagem no chat público como admin (moothz)',
+      tags: ['Admin (Web)'],
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: {
+          text: { type: 'string', minLength: 1, maxLength: 500 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { text } = request.body as { text: string };
+      const adminUser = await fastify.prisma.user.findFirst({
+        where: { name: { equals: 'moothz', mode: 'insensitive' } },
+        select: { id: true },
+      });
+      if (!adminUser) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'ADMIN_USER_NOT_FOUND', message: 'Usuário "moothz" não encontrado no banco.' },
+        });
+      }
+      const data = await chatService.sendPublic(adminUser.id, { text });
+      return { success: true, data };
+    },
+  });
+
+  /**
    * Listagem de usuários com contagem de harém, wishlist e busca por nome/número
    */
   fastify.get('/api/admin/users', {
