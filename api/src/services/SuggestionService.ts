@@ -2140,7 +2140,7 @@ export class SuggestionService {
         .trim();
 
     const normTargetName = normalize(targetName);
-    const cacheKey = `dup_candidates:${targetId || suggestionId}`;
+    const cacheKey = `dup_candidates_v2:${targetId || suggestionId}`;
     if (this.redis) {
       try {
         const cached = await this.redis.get(cacheKey);
@@ -2204,7 +2204,9 @@ export class SuggestionService {
         name: c.name,
         series: c.series,
         baseRarity: c.baseRarity,
-        imageUrl: c.imageUrls?.[0] || '/media/characters/default.jpg',
+        imageUrl: c.imageUrls?.[0]
+          ? this.characterService.formatImageUrl(c.id, c.imageUrls[0])
+          : '/media/characters/default.jpg',
         isMarried: Boolean(marriage),
         marriedToName: marriage?.userName || null,
         nameSim: Number(c.nameSim || 0),

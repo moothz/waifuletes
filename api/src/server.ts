@@ -80,21 +80,38 @@ async function buildServer() {
     contentSecurityPolicy: false,
   });
 
-  // Rate Limiting (600 req/min geral para anônimos; bot e arquivos estáticos/mídia são isentos)
+  // Rate Limiting (600 req/min geral para anônimos; bot, admin autenticado e arquivos estáticos/mídia são isentos)
   await fastify.register(rateLimit, {
     max: 600,
     timeWindow: '1 minute',
-    allowList: (req) => {
+    allowList: async (req) => {
       if (isTrustedRequest(req)) return true;
       const cleanUrl = req.url.split('?')[0];
-      return (
+      if (
         cleanUrl.startsWith('/media/') ||
         cleanUrl.startsWith('/css/') ||
         cleanUrl.startsWith('/js/') ||
         cleanUrl.startsWith('/vendor/') ||
         cleanUrl.startsWith('/health') ||
         cleanUrl === '/favicon.ico'
-      );
+      ) {
+        return true;
+      }
+      // Isenta sessões válidas de administrador do rate limit
+      const authHeader = req.headers.authorization;
+      let adminToken = '';
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        adminToken = authHeader.slice(7).trim();
+      } else if (req.headers['x-admin-token']) {
+        adminToken = String(req.headers['x-admin-token']).trim();
+      }
+      if (adminToken && fastify.redis) {
+        try {
+          const val = await fastify.redis.get(`admin:session:${adminToken}`);
+          if (val === 'admin') return true;
+        } catch (_) {}
+      }
+      return false;
     },
   });
 

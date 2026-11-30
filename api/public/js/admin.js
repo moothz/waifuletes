@@ -1342,8 +1342,8 @@ function createSuggestionItem(s) {
   }
 
   const charRarity = char.baseRarity || s.suggestedRarity || null;
-  const charRarityEmoji = charRarity && RARITY_MAP[charRarity] ? RARITY_MAP[charRarity].emoji : '';
-  const charRarityLabel = charRarity && RARITY_MAP[charRarity] ? RARITY_MAP[charRarity].label : '';
+  const charRarityEmoji = charRarity && RARITY_CONFIG[charRarity] ? RARITY_CONFIG[charRarity].emoji : '';
+  const charRarityLabel = charRarity && RARITY_CONFIG[charRarity] ? RARITY_CONFIG[charRarity].label : '';
   const catalogSearchUrl = `/catalogo.html?q=${encodeURIComponent(charTitle)}`;
   const duplicatesHtml = s.type === 'DELETE_CHARACTER'
     ? `<div id="dup-container-${s.id}" style="margin: 10px 0; background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 6px; padding: 10px;">
@@ -3070,7 +3070,7 @@ async function loadPossibleDuplicates(suggestionId) {
 
   try {
     const res = await fetch(`/api/admin/suggestions/${encodeURIComponent(suggestionId)}/duplicates`, {
-      headers: getAuthHeaders(),
+      headers: { 'Authorization': `Bearer ${adminToken}` },
     });
     const payload = await res.json();
     if (!res.ok || !payload.success) {
@@ -3085,7 +3085,11 @@ async function loadPossibleDuplicates(suggestionId) {
     }
 
     const rowsHtml = dups.map((d) => {
-      const rInfo = RARITY_MAP[d.baseRarity] || { emoji: '⚪', label: d.baseRarity || '?' };
+      const rInfo = RARITY_CONFIG[d.baseRarity] || { emoji: '⚪', label: d.baseRarity || '?' };
+      const rawImg = d.imageUrl || '/media/characters/default.jpg';
+      const imgSrc = (rawImg.startsWith('http://') || rawImg.startsWith('https://') || rawImg.startsWith('/'))
+        ? rawImg
+        : `/media/${rawImg.replace(/^\/+/, '')}`;
       const marriedBadge = d.isMarried
         ? `<span style="background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">💍 Casado (${escapeHtml(d.marriedToName || 'Jogador')})</span>`
         : `<span style="background: #dcfce7; color: #166534; border: 1px solid #86efac; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">💚 Solteiro</span>`;
@@ -3093,7 +3097,7 @@ async function loadPossibleDuplicates(suggestionId) {
       return `
         <div id="dup-row-${suggestionId}-${d.id}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; background: #fff; border: 1px solid #cbd5e1; border-radius: 4px; flex-wrap: wrap;">
           <div style="display: flex; align-items: center; gap: 8px; min-width: 200px; flex: 1;">
-            <img src="${escapeHtml(d.imageUrl || '/media/characters/default.jpg')}" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #cbd5e1;">
+            <img src="${escapeHtml(imgSrc)}" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #cbd5e1;">
             <div>
               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                 <span title="Raridade: ${escapeHtml(rInfo.label)}">${rInfo.emoji}</span>
@@ -3137,7 +3141,7 @@ async function removeDuplicateCharacter(characterId, suggestionId, btnEl) {
   try {
     const res = await fetch(`/api/admin/characters/${encodeURIComponent(characterId)}/remove-duplicate`, {
       method: 'POST',
-      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      headers: { 'Authorization': `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ suggestionId }),
     });
     const payload = await res.json();
@@ -3145,7 +3149,7 @@ async function removeDuplicateCharacter(characterId, suggestionId, btnEl) {
       throw new Error(payload?.error?.message || 'Erro ao remover personagem.');
     }
 
-    showToast(payload.data?.message || 'Personagem removido com sucesso!', 'success');
+    Api.showToast(payload.data?.message || 'Personagem removido com sucesso!', '✅');
     const row = document.getElementById(`dup-row-${suggestionId}-${characterId}`);
     if (row) {
       row.style.opacity = '0.55';
@@ -3154,7 +3158,7 @@ async function removeDuplicateCharacter(characterId, suggestionId, btnEl) {
       }
     }
   } catch (err) {
-    showToast(err.message || 'Erro ao remover personagem.', 'error');
+    Api.showToast(err.message || 'Erro ao remover personagem.', '❌');
     if (btnEl) {
       btnEl.disabled = false;
       btnEl.innerHTML = '<i class="fas fa-trash"></i> Remover este';
@@ -3167,7 +3171,7 @@ async function loadAdminPublicChat() {
   if (!box) return;
 
   try {
-    const res = await fetch('/api/admin/chat/public', { headers: getAuthHeaders() });
+    const res = await fetch('/api/admin/chat/public', { headers: { 'Authorization': `Bearer ${adminToken}` } });
     const payload = await res.json();
     if (!res.ok || !payload.success) {
       box.innerHTML = '<div style="color: #b91c1c; font-size: 12px;">Erro ao carregar chat público.</div>';
@@ -3221,7 +3225,7 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const res = await fetch('/api/admin/chat/public', {
           method: 'POST',
-          headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+          headers: { 'Authorization': `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ text }),
         });
         const payload = await res.json();
@@ -3231,7 +3235,7 @@ document.addEventListener('DOMContentLoaded', () => {
         input.value = '';
         await loadAdminPublicChat();
       } catch (err) {
-        showToast(err.message || 'Erro ao enviar mensagem.', 'error');
+        Api.showToast(err.message || 'Erro ao enviar mensagem.', '❌');
       } finally {
         input.disabled = false;
         input.focus();
