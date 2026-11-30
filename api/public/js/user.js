@@ -95,7 +95,7 @@ function matchesHaremCard(entry, searchText, rarityFilter) {
   }
 
   if (searchText) {
-    return matchesTextFilter(searchText, char.name, char.series, char.id);
+    return matchesTextFilter(searchText, char.name, char.series, ...(Array.isArray(char.otherSeries) ? char.otherSeries : []), char.id);
   }
 
   return true;
@@ -1768,7 +1768,15 @@ function openCardOptionsModal(charId) {
   const listEl = document.getElementById('card-options-buttons-list');
 
   if (nameEl) nameEl.textContent = char.name;
-  if (seriesEl) seriesEl.innerHTML = renderSeriesFilterLinkHtml(char.series);
+  if (seriesEl) {
+    const otherList = Array.isArray(char.otherSeries)
+      ? char.otherSeries.map((s) => String(s || '').trim()).filter(Boolean)
+      : [];
+    const otherHtml = otherList.length > 0
+      ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Outras Séries: ${otherList.map((s) => renderSeriesFilterLinkHtml(s)).join(' · ')}</div>`
+      : '';
+    seriesEl.innerHTML = renderSeriesFilterLinkHtml(char.series) + otherHtml;
+  }
   if (imgEl) imgEl.src = char.imageUrl || '/media/characters/default.jpg';
 
   if (char.isMythic || char.baseRarity === 'MYTHIC' || char.rarity === 'MYTHIC') {
@@ -2757,7 +2765,7 @@ function renderPrivateWishlist(wishlist) {
     if (!char) return false;
     const isMarried = Boolean(entry.isMarried || char.isMarried);
     if (onlyMarried && !isMarried) return false;
-    return matchesTextFilter(searchText, char.name, char.series, char.id);
+    return matchesTextFilter(searchText, char.name, char.series, ...(Array.isArray(char.otherSeries) ? char.otherSeries : []), char.id);
   });
 
   // Ordenação: Personagens casadas com o próprio usuário vêm PRIMEIRO!

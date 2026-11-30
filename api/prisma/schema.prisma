@@ -130,6 +130,7 @@ model Character {
   rarityRank  Int?         @map("rarity_rank")
   name        String
   series      String
+  otherSeries String[]     @default([]) @map("other_series")
   description String?
   baseRarity  Rarity       @default(COMMON)
   rank        Int?

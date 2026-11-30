@@ -202,12 +202,21 @@ export class CharacterService {
     });
   }
 
+  private async findIdsMatchingOtherSeries(term: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT id FROM characters WHERE cardinality("other_series") > 0 AND EXISTS (SELECT 1 FROM unnest("other_series") AS os WHERE os ILIKE $1)`,
+      `%${term}%`
+    );
+    return rows.map((r) => r.id);
+  }
+
   async listCharacters(filter: CharacterFilter, isTrusted = true) {
     const page = Math.max(1, filter.page ?? 1);
     const limit = Math.min(100, Math.max(1, filter.limit ?? 20));
     const skip = (page - 1) * limit;
 
     const where: any = {};
+    const andClauses: any[] = [];
 
     if (filter.status === 'inactive' || filter.isActive === false) {
       where.isActive = false;
@@ -218,7 +227,17 @@ export class CharacterService {
     }
 
     if (filter.series) {
-      where.series = { contains: filter.series, mode: 'insensitive' };
+      const otherIds = await this.findIdsMatchingOtherSeries(filter.series);
+      if (otherIds.length > 0) {
+        andClauses.push({
+          OR: [
+            { series: { contains: filter.series, mode: 'insensitive' } },
+            { id: { in: otherIds } },
+          ],
+        });
+      } else {
+        where.series = { contains: filter.series, mode: 'insensitive' };
+      }
     }
     if (filter.rarity) {
       if (filter.rarity === 'MYTHIC') {
@@ -236,22 +255,21 @@ export class CharacterService {
     }
     if (filter.search) {
       const searchTerms = filter.search.trim().split(/\s+/).filter(Boolean);
-      if (searchTerms.length > 1) {
-        where.AND = searchTerms.map((term) => ({
-          OR: [
-            { id: { contains: term, mode: 'insensitive' } },
-            { name: { contains: term, mode: 'insensitive' } },
-            { series: { contains: term, mode: 'insensitive' } },
-          ],
-        }));
-      } else if (searchTerms.length === 1) {
-        const term = searchTerms[0];
-        where.OR = [
+      for (const term of searchTerms) {
+        const otherIds = await this.findIdsMatchingOtherSeries(term);
+        const orConditions: any[] = [
           { id: { contains: term, mode: 'insensitive' } },
           { name: { contains: term, mode: 'insensitive' } },
           { series: { contains: term, mode: 'insensitive' } },
         ];
+        if (otherIds.length > 0) {
+          orConditions.push({ id: { in: otherIds } });
+        }
+        andClauses.push({ OR: orConditions });
       }
+    }
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
     if (filter.maritalStatus === 'married') {
       where.haremEntries = { some: {} };
@@ -296,7 +314,7 @@ export class CharacterService {
       }
 
       if (filter.series) {
-        conditions.push(`"series" ILIKE $${paramIdx}`);
+        conditions.push(`("series" ILIKE $${paramIdx} OR (cardinality("other_series") > 0 AND EXISTS (SELECT 1 FROM unnest("other_series") AS os WHERE os ILIKE $${paramIdx})))`);
         values.push(`%${filter.series}%`);
         paramIdx++;
       }
@@ -310,7 +328,7 @@ export class CharacterService {
       if (filter.search) {
         const terms = filter.search.trim().split(/\s+/).filter(Boolean);
         for (const term of terms) {
-          conditions.push(`("name" ILIKE $${paramIdx} OR "series" ILIKE $${paramIdx} OR "id" ILIKE $${paramIdx})`);
+          conditions.push(`("name" ILIKE $${paramIdx} OR "series" ILIKE $${paramIdx} OR "id" ILIKE $${paramIdx} OR (cardinality("other_series") > 0 AND EXISTS (SELECT 1 FROM unnest("other_series") AS os WHERE os ILIKE $${paramIdx})))`);
           values.push(`%${term}%`);
           paramIdx++;
         }

@@ -143,6 +143,26 @@ const CharacterPage = {
       }
     }
 
+    const otherSeriesEl = document.getElementById('char-other-series');
+    if (otherSeriesEl) {
+      const otherList = Array.isArray(c.otherSeries)
+        ? c.otherSeries.map((s) => String(s || '').trim()).filter(Boolean)
+        : [];
+      if (otherList.length > 0) {
+        const linksHtml = otherList
+          .map((s) => {
+            const url = `/?q=${encodeURIComponent(s)}`;
+            return `<a href="${url}" class="series-filter-link" title="Filtrar catálogo por ${escapeHtml(s)}" style="color: var(--text-info, #60a5fa); text-decoration: underline;">${escapeHtml(s)}</a>`;
+          })
+          .join(' · ');
+        otherSeriesEl.innerHTML = `<span style="opacity:0.85;">Outras Séries:</span> ${linksHtml}`;
+        otherSeriesEl.style.display = 'block';
+      } else {
+        otherSeriesEl.innerHTML = '';
+        otherSeriesEl.style.display = 'none';
+      }
+    }
+
     // Ranks
     const rankEl = document.getElementById('char-rank-line');
     if (rankEl) {
