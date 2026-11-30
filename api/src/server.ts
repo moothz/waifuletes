@@ -45,6 +45,7 @@ import { privateDivorceRoutes } from './routes/private/divorce.js';
 import { privateHaremRoutes } from './routes/private/harem.js';
 import { privateWishlistRoutes } from './routes/private/wishlist.js';
 import { privateKakeraRoutes } from './routes/private/kakera.js';
+import { privateUserDataRoutes } from './routes/private/userData.js';
 import { privateAdminRoutes } from './routes/private/admin.js';
 import { privateMarketRoutes } from './routes/private/market.js';
 import { privateCovetRoutes } from './routes/private/covet.js';
@@ -349,6 +350,7 @@ async function buildServer() {
   await fastify.register(privateHaremRoutes);
   await fastify.register(privateWishlistRoutes);
   await fastify.register(privateKakeraRoutes);
+  await fastify.register(privateUserDataRoutes);
   await fastify.register(privateAdminRoutes);
   await fastify.register(privateMarketRoutes);
   await fastify.register(privateCovetRoutes);
