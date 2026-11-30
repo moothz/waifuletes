@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Waifuletes — Revisor Visual de Duplicatas (Rodada 2)</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #171a23;
+      --panel2: #1e2230;
+      --border: #2a3042;
+      --text: #e6eaf2;
+      --muted: #939db5;
+      --green: #22c55e;
+      --green-bg: rgba(34, 197, 94, 0.12);
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.12);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --blue: #3b82f6;
+      --blue-bg: rgba(59, 130, 246, 0.15);
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(15, 17, 23, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 18px;
+    }
+    .header-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stats-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .stat-pill {
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      border-radius: 999px;
+      color: var(--muted);
+    }
+    .stat-pill b { color: var(--text); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .tabs, .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    button, select, input {
+      background: var(--panel2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:hover { border-color: #4a5578; background: #262c3e; }
+    button.active {
+      background: var(--blue-bg);
+      border-color: var(--blue);
+      color: #93c5fd;
+      font-weight: 600;
+    }
+    button.primary {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+      font-weight: 600;
+    }
+    button.primary:hover { background: #2563eb; }
+    button.danger {
+      background: var(--red-bg);
+      border-color: var(--red);
+      color: #fca5a5;
+    }
+    button.danger:hover { background: rgba(239, 68, 68, 0.25); }
+    button.warn {
+      background: var(--amber-bg);
+      border-color: var(--amber);
+      color: #fcd34d;
+    }
+    button.success {
+      background: var(--green-bg);
+      border-color: var(--green);
+      color: #86efac;
+    }
+    input[type="text"], input[type="number"] {
+      cursor: text;
+      min-width: 180px;
+    }
+    main {
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .pagination {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 12px 0;
+      padding: 10px 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .cards-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .pair-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      transition: border-color 0.15s, opacity 0.15s;
+    }
+    .pair-card.is-ignored {
+      opacity: 0.52;
+      border-color: var(--amber);
+      background: #17161d;
+    }
+    .pair-card.is-bookmark {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+    }
+    .pair-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--panel2);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .pair-head-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .idx-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 6px;
+      color: #cbd5e1;
+    }
+    .kind-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .kind-FUZZY_EDIT, .kind-FUZZY_SUBSET { background: var(--amber-bg); color: #fcd34d; border: 1px solid var(--amber); }
+    .kind-CROSSOVER_FRANCHISE, .kind-CROSSOVER_GACHA { background: rgba(168,85,247,0.18); color: #d8b4fe; border: 1px solid var(--purple); }
+    .kind-EXACT_SAME_SERIES { background: var(--blue-bg); color: #93c5fd; border: 1px solid var(--blue); }
+    .kind-EXACT_MAPPED_SERIES { background: var(--green-bg); color: #86efac; border: 1px solid var(--green); }
+    .reason-text { color: var(--muted); font-size: 12.5px; }
+
+    .pair-body {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 12px 14px;
+    }
+    @media (max-width: 860px) {
+      .pair-body { grid-template-columns: 1fr; }
+    }
+    .char-box {
+      display: flex;
+      gap: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #12151d;
+      border: 1px solid var(--border);
+    }
+    .char-box.keep { border-left: 4px solid var(--green); }
+    .char-box.remove { border-left: 4px solid var(--red); }
+    .char-img-wrap {
+      flex-shrink: 0;
+      width: 112px;
+      height: 156px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #0a0c10;
+      border: 1px solid var(--border);
+      cursor: zoom-in;
+    }
+    .char-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .char-info { flex: 1; min-width: 0; font-size: 13px; }
+    .role-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+    .role-label.keep { color: var(--green); }
+    .role-label.remove { color: var(--red); }
+    .char-name {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 4px 0;
+      word-break: break-word;
+    }
+    .char-series {
+      color: #cbd5e1;
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .series-arrow {
+      color: #86efac;
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0;
+      align-items: center;
+    }
+    .rarity {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .rarity-COMMON { background: #334155; color: #e2e8f0; }
+    .rarity-UNCOMMON { background: #14532d; color: #86efac; }
+    .rarity-RARE { background: #1e3a8a; color: #93c5fd; }
+    .rarity-EPIC { background: #581c87; color: #e9d5ff; }
+    .rarity-LEGENDARY { background: #78350f; color: #fde68a; }
+    .chip {
+      font-size: 11.5px;
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 5px;
+      color: var(--muted);
+    }
+    .married-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(59, 130, 246, 0.1);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      font-size: 12px;
+      color: #bfdbfe;
+    }
+    .comp-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--red-bg);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      font-size: 12px;
+      color: #fecaca;
+    }
+    .inv-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--amber-bg);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      font-size: 12px;
+      color: #fde68a;
+    }
+    .mig-box {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: rgba(168, 85, 247, 0.14);
+      border: 1px solid rgba(168, 85, 247, 0.4);
+      font-size: 12px;
+      color: #e9d5ff;
+    }
+    .pair-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 14px;
+      background: #131620;
+      border-top: 1px solid var(--border);
+    }
+    .pair-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .note-input {
+      min-width: 240px;
+      padding: 5px 9px;
+      font-size: 12.5px;
+    }
+    /* Series table */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th { background: var(--panel2); color: var(--muted); font-size: 12px; text-transform: uppercase; }
+    tr.ignored-row { opacity: 0.5; background: #1d1a16; }
+
+    /* Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 820px;
+      width: 100%;
+      max-height: 86vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 12px 16px;
+      background: var(--panel2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-body {
+      padding: 14px 16px;
+      overflow: auto;
+    }
+    textarea.export-box {
+      width: 100%;
+      min-height: 360px;
+      background: #0b0d12;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+    }
+    .zoom-img {
+      max-width: 90vw;
+      max-height: 85vh;
+      border-radius: 10px;
+      border: 2px solid var(--border);
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: #1e293b;
+      border: 1px solid var(--blue);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      z-index: 200;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-top">
+      <h1>🧹 Waifuletes — Revisor Visual de Duplicatas</h1>
+      <div class="stats-bar" id="statsBar">Carregando...</div>
+      <div class="tabs">
+        <button id="tabCards" class="active" onclick="switchView('cards')">🃏 Cards Lado a Lado</button>
+        <button id="tabSeries" onclick="switchView('series')">🗺️ Séries Pareadas (EN → JP)</button>
+        <button id="tabRanking" onclick="switchView('ranking')">🏆 Ranking Zinthos</button>
+        <button id="btnGoBookmark" onclick="goToBookmark()">📌 Ir p/ onde parei</button>
+        <button class="primary" onclick="openExportModal()">📋 Exportar problemas</button>
+      </div>
+    </div>
+
+    <div class="toolbar" id="cardsToolbar">
+      <div class="filters" id="filterButtons"></div>
+      <input type="text" id="searchInput" placeholder="Buscar nome, série, dono, #idx..." oninput="debouncedSearch()" />
+      <input type="number" id="jumpInput" placeholder="Ir p/ #idx" style="width:105px;min-width:105px;" onkeydown="if(event.key==='Enter') jumpToIndex()" />
+      <button onclick="jumpToIndex()">Ir</button>
+      <select id="pageSizeSelect" onchange="changePageSize()">
+        <option value="20" selected>20 / pág</option>
+        <option value="50">50 / pág</option>
+        <option value="100">100 / pág</option>
+      </select>
+      <span id="seriesChip" style="display:none;"></span>
+    </div>
+
+    <div class="toolbar" id="seriesToolbar" style="display:none;">
+      <input type="text" id="seriesSearchInput" placeholder="Filtrar série EN ou JP..." oninput="renderSeriesTable()" style="min-width:280px;" />
+      <label style="font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px;">
+        <input type="checkbox" id="seriesOnlyIgnored" onchange="renderSeriesTable()" /> Só ignoradas
+      </label>
+    </div>
+
+    <div class="toolbar" id="rankingToolbar" style="display:none;">
+      <input type="text" id="rankingSearchInput" placeholder="Buscar jogador ou personagem..." oninput="renderRankingTable()" style="min-width:280px;" />
+      <span id="rankingTotals" style="font-size:13px;color:var(--muted);"></span>
+    </div>
+  </header>
+
+  <main>
+    <div id="cardsView">
+      <div class="pagination" id="paginationTop"></div>
+      <div class="cards-grid" id="cardsGrid"></div>
+      <div class="pagination" id="paginationBottom"></div>
+    </div>
+
+    <div id="seriesView" style="display:none;">
+      <table>
+        <thead>
+          <tr>
+            <th>Série em Inglês / Secundária</th>
+            <th>Série Canônica JP</th>
+            <th>Fonte</th>
+            <th>Overlap</th>
+            <th>Duplicatas</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="seriesTableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="rankingView" style="display:none;">
+      <table>
+        <thead>
+          <tr>
+            <th style="width:54px;">#</th>
+            <th>Jogador</th>
+            <th>Zinthos por Divórcio</th>
+            <th>Divórcios</th>
+            <th>Cotas (+5%)</th>
+            <th>Total Geral</th>
+            <th>Maiores compensações (não ignoradas)</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="rankingTableBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" id="exportModal" onclick="if(event.target===this) closeExportModal()">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>📋 Problemas / Itens Ignorados (copie e cole no chat)</strong>
+        <div style="display:flex;gap:8px;">
+          <button class="primary" onclick="copyExportText()">Copiar texto</button>
+          <button onclick="closeExportModal()">Fechar</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <textarea class="export-box" id="exportText" readonly></textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="zoomModal" onclick="this.classList.remove('open')">
+    <img id="zoomImg" class="zoom-img" src="" alt="Zoom" />
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      view: 'cards',
+      filter: 'all',
+      search: '',
+      seriesFilter: '',
+      page: 1,
+      pageSize: 20,
+      summary: null,
+      bookmarkIndex: null,
+      currentItems: [],
+      totalItems: 0,
+      totalPages: 1,
+    };
+
+    const FILTERS = [
+      { id: 'all', label: 'Todos (ordem fixa)' },
+      { id: 'fuzzy', label: '⚠️ Fuzzy' },
+      { id: 'crossovers', label: '🔀 Crossovers {XX}' },
+      { id: 'divorces', label: '💔 Divórcios' },
+      { id: 'migrations', label: '🔁 Migrações' },
+      { id: 'investments', label: '📈 Cotas +5%' },
+      { id: 'same_series', label: 'Mesma série' },
+      { id: 'exact', label: '✅ Exatos EN→JP' },
+      { id: 'ignored', label: '🚫 Ignorados' },
+    ];
+
+    function fmtNum(n) {
+      return Number(n || 0).toLocaleString('pt-BR');
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function imgSrc(imgPath) {
+      if (!imgPath) return '/media/default.jpg';
+      if (imgPath.startsWith('http://') || imgPath.startsWith('https://')) return imgPath;
+      return '/media/' + encodeURI(imgPath.replace(/^\/+/, ''));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2400);
+    }
+
+    async function loadSummary() {
+      const res = await fetch('/api/summary');
+      const data = await res.json();
+      if (!res.ok || !data.ready) {
+        document.getElementById('statsBar').innerHTML =
+          `<span class="stat-pill" style="border-color:var(--red);color:#fca5a5;">${esc(data.error || 'Erro ao carregar')}</span>`;
+        return;
+      }
+      state.summary = data;
+      state.bookmarkIndex = data.decisions.bookmarkIndex;
+
+      const s = data.summary;
+      const d = data.decisions;
+      document.getElementById('statsBar').innerHTML = `
+        <span class="stat-pill">Duplicatas: <b>${fmtNum(s.deactivatedCount)}</b></span>
+        <span class="stat-pill">Ignorados: <b style="color:#fcd34d;">${fmtNum(d.ignoredPairsCount)} pares · ${fmtNum(d.ignoredSeriesCount)} séries</b></span>
+        <span class="stat-pill">Divórcios: <b>${fmtNum(s.totalDivorces)}</b> (${fmtNum(s.totalDivorceZinthos)} 💜)</span>
+        <span class="stat-pill">Cotas +5%: <b>${fmtNum(s.totalInvRefunds)}</b></span>
+        <span class="stat-pill">Séries EN→JP: <b>${fmtNum(s.mappedSeriesCount)}</b></span>
+        <span class="stat-pill">Limpar {XX}: <b>${fmtNum(s.braceNameCleanupsCount)}</b></span>
+      `;
+
+      const bmBtn = document.getElementById('btnGoBookmark');
+      bmBtn.textContent = state.bookmarkIndex ? `📌 Ir p/ #${state.bookmarkIndex}` : '📌 Sem marcador';
+
+      renderFilterButtons();
+      if (state.view === 'series') renderSeriesTable();
+    }
+
+    function renderFilterButtons() {
+      const counts = state.summary?.filterCounts || {};
+      const html = FILTERS.map((f) => {
+        const cnt = counts[f.id] ?? 0;
+        const active = state.filter === f.id ? 'active' : '';
+        return `<button class="${active}" onclick="setFilter('${f.id}')">${f.label} (${fmtNum(cnt)})</button>`;
+      }).join('');
+      document.getElementById('filterButtons').innerHTML = html;
+    }
+
+    async function loadItems() {
+      const params = new URLSearchParams({
+        filter: state.filter,
+        search: state.search,
+        series: state.seriesFilter,
+        page: String(state.page),
+        pageSize: String(state.pageSize),
+      });
+      const res = await fetch('/api/items?' + params.toString());
+      const data = await res.json();
+      if (!res.ok) return;
+
+      state.currentItems = data.items || [];
+      state.totalItems = data.total || 0;
+      state.totalPages = data.totalPages || 1;
+      state.page = data.page || 1;
+      state.bookmarkIndex = data.bookmarkIndex;
+
+      renderSeriesChip();
+      renderPagination();
+      renderCards();
+    }
+
+    function renderSeriesChip() {
+      const chip = document.getElementById('seriesChip');
+      if (state.seriesFilter) {
+        chip.style.display = 'inline-flex';
+        chip.innerHTML = `<button class="warn" onclick="clearSeriesFilter()">Série: ${esc(state.seriesFilter)} ✕</button>`;
+      } else {
+        chip.style.display = 'none';
+        chip.innerHTML = '';
+      }
+    }
+
+    function renderPagination() {
+      const start = state.totalItems === 0 ? 0 : (state.page - 1) * state.pageSize + 1;
+      const end = Math.min(state.totalItems, state.page * state.pageSize);
+      const html = `
+        <div>Mostrando <b>${fmtNum(start)}–${fmtNum(end)}</b> de <b>${fmtNum(state.totalItems)}</b> (pág. ${state.page} / ${state.totalPages})</div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button onclick="goPage(1)" ${state.page <= 1 ? 'disabled' : ''}>⏮ Primeira</button>
+          <button onclick="goPage(${state.page - 1})" ${state.page <= 1 ? 'disabled' : ''}>◀ Anterior</button>
+          <button onclick="goPage(${state.page + 1})" ${state.page >= state.totalPages ? 'disabled' : ''}>Próxima ▶</button>
+          <button onclick="goPage(${state.totalPages})" ${state.page >= state.totalPages ? 'disabled' : ''}>Última ⏭</button>
+        </div>
+      `;
+      document.getElementById('paginationTop').innerHTML = html;
+      document.getElementById('paginationBottom').innerHTML = html;
+    }
+
+    function fmtDate(iso) {
+      if (!iso) return '—';
+      try {
+        return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+      } catch { return iso; }
+    }
+
+    function renderCards() {
+      const grid = document.getElementById('cardsGrid');
+      if (!state.currentItems.length) {
+        grid.innerHTML = `<div style="padding:32px;text-align:center;color:var(--muted);">Nenhum par encontrado neste filtro.</div>`;
+        return;
+      }
+
+      grid.innerHTML = state.currentItems.map((act) => {
+        const isIgn = act.ignored || act.ignoredBySeries;
+        const isBm = state.bookmarkIndex === act.index;
+        const cardCls = `pair-card ${isIgn ? 'is-ignored' : ''} ${isBm ? 'is-bookmark' : ''}`;
+
+        const wSeriesArrow = act.winnerSeries !== act.targetSeries
+          ? `<div class="series-arrow">→ renomeia série para: <b>${esc(act.targetSeries)}</b></div>`
+          : '';
+        const wRank = act.winnerRank != null
+          ? `Rank #${act.winnerRank}`
+          : (act.inheritRank != null ? `Sem rank (herda #${act.inheritRank})` : 'Sem rank Mudae');
+        const lRank = act.loserRank != null ? `Rank #${act.loserRank}` : 'Sem rank Mudae';
+
+        const wMarriedHtml = act.winnerMarried
+          ? `<div class="married-box">💍 Casado com <b>${esc(act.winnerOwner)}</b> · ${act.winnerKeys} key(s) · desde ${fmtDate(act.winnerMarriedAt)}</div>`
+          : `<div class="chip" style="display:inline-block;margin-top:4px;">Solteiro</div>`;
+
+        const lMarriedHtml = act.loserMarried
+          ? `<div class="married-box">💍 Casado com <b>${esc(act.loserOwner)}</b> · ${act.loserKeys} key(s) · desde ${fmtDate(act.loserMarriedAt)}</div>`
+          : `<div class="chip" style="display:inline-block;margin-top:4px;">Solteiro</div>`;
+
+        const compHtml = (act.divorces || []).map((d) => `
+          <div class="comp-box">
+            💔 Divórcio p/ <b>${esc(d.userName)}</b>: <b>${fmtNum(d.compensation)} 💜</b>
+            (${d.multiplier}x divórcio atual de ${fmtNum(d.divorceValue)} · rank ${Number(d.rankMultiplier).toFixed(2)}x${d.isSoulmate ? ' · Soulmate' : ''})
+          </div>
+        `).join('');
+
+        const migHtml = act.migration
+          ? `<div class="mig-box">🔁 Casamento mais antigo de <b>${esc(act.migration.userName)}</b> (${act.migration.keys} key(s)) será migrado para o registro JP</div>`
+          : '';
+
+        const invHtml = (act.investmentRefunds || []).map((inv) => `
+          <div class="inv-box">
+            📈 Cota de <b>${esc(inv.userName)}</b> (${inv.shares} cota(s)): devolve <b>${fmtNum(inv.refundAmount)} 💜</b> (investido ${fmtNum(inv.totalInvested)} + 5%)
+          </div>
+        `).join('');
+
+        const ignBadge = act.ignoredBySeries
+          ? `<span class="kind-badge kind-FUZZY_EDIT">SÉRIE IGNORADA</span>`
+          : (act.ignored ? `<span class="kind-badge kind-FUZZY_EDIT">IGNORADO</span>` : '');
+
+        const seriesBtn = act.loserSeries !== act.targetSeries
+          ? `<button class="${act.ignoredBySeries ? 'success' : 'warn'}" onclick="toggleIgnoreSeries('${esc(act.loserSeries).replace(/'/g, "\\'")}', '${esc(act.targetSeries).replace(/'/g, "\\'")}', ${!act.ignoredBySeries})">
+               ${act.ignoredBySeries ? '↩️ Reativar série EN' : '🚫 Ignorar série EN inteira'}
+             </button>`
+          : '';
+
+        return `
+          <article class="${cardCls}" id="card-${act.index}">
+            <div class="pair-head">
+              <div class="pair-head-left">
+                <span class="idx-badge">#${act.index}</span>
+                <span class="kind-badge kind-${act.matchKind}">${act.matchKind}</span>
+                ${ignBadge}
+                ${isBm ? '<span class="kind-badge kind-EXACT_SAME_SERIES">📌 PAREI AQUI</span>' : ''}
+                <span class="reason-text">${esc(act.note)}</span>
+              </div>
+              <span class="chip">Compensação: ${act.multiplier}x</span>
+            </div>
+
+            <div class="pair-body">
+              <div class="char-box keep">
+                <div class="char-img-wrap" onclick="zoomImage('${imgSrc(act.winnerImage)}')">
+                  <img src="${imgSrc(act.winnerImage)}" loading="lazy" alt="${esc(act.winnerName)}" onerror="this.src='/media/default.jpg'" />
+                </div>
+                <div class="char-info">
+                  <div class="role-label keep">✓ MANTER (Vencedor)</div>
+                  <div class="char-name">${esc(act.winnerName)}</div>
+                  <div class="char-series">📺 ${esc(act.winnerSeries)}${wSeriesArrow}</div>
+                  <div class="meta-row">
+                    <span class="rarity rarity-${act.winnerRarity}">${act.winnerRarity}</span>
+                    <span class="chip">${wRank}</span>
+                    <span class="chip">#${act.winnerNumericId} · ${esc(act.winnerId)}</span>
+                  </div>
+                  ${wMarriedHtml}
+                  ${migHtml}
+                </div>
+              </div>
+
+              <div class="char-box remove">
+                <div class="char-img-wrap" onclick="zoomImage('${imgSrc(act.loserImage)}')">
+                  <img src="${imgSrc(act.loserImage)}" loading="lazy" alt="${esc(act.loserName)}" onerror="this.src='/media/default.jpg'" />
+                </div>
+                <div class="char-info">
+                  <div class="role-label remove">✕ REMOVER (Soft-Delete)</div>
+                  <div class="char-name">${esc(act.loserName)}</div>
+                  <div class="char-series">📺 ${esc(act.loserSeries)}</div>
+                  <div class="meta-row">
+                    <span class="rarity rarity-${act.loserRarity}">${act.loserRarity}</span>
+                    <span class="chip">${lRank}</span>
+                    <span class="chip">#${act.loserNumericId} · ${esc(act.loserId)}</span>
+                  </div>
+                  ${lMarriedHtml}
+                  ${compHtml}
+                  ${invHtml}
+                </div>
+              </div>
+            </div>
+
+            <div class="pair-foot">
+              <div class="pair-actions">
+                <input type="text" class="note-input" id="note-${act.index}" value="${esc(act.ignoreNote || '')}" placeholder="Nota opcional (ex: são personagens diferentes)..." />
+                <button class="${act.ignored ? 'success' : 'danger'}" onclick="toggleIgnorePair(${act.index}, ${!act.ignored})">
+                  ${act.ignored ? '↩️ Desfazer ignorar' : '🚫 Ignorar este'}
+                </button>
+                ${seriesBtn}
+              </div>
+              <div class="pair-actions">
+                <button class="${isBm ? 'active' : ''}" onclick="setBookmark(${act.index})">
+                  ${isBm ? '📌 Marcado (parei aqui)' : '📌 Marcar "parei aqui"'}
+                </button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    async function toggleIgnorePair(index, ignored) {
+      const act = state.currentItems.find((a) => a.index === index);
+      if (!act) return;
+      const noteEl = document.getElementById('note-' + index);
+      const note = noteEl ? noteEl.value.trim() : '';
+
+      const res = await fetch('/api/ignore-pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pairKey: act.pairKey,
+          ignored,
+          note,
+          meta: {
+            index: act.index,
+            matchKind: act.matchKind,
+            winnerName: act.winnerName,
+            winnerSeries: act.winnerSeries,
+            loserName: act.loserName,
+            loserSeries: act.loserSeries,
+          },
+        }),
+      });
+      if (res.ok) {
+        showToast(ignored ? `Par #${index} marcado como ignorado` : `Par #${index} reativado`);
+        await Promise.all([loadSummary(), loadItems()]);
+      }
+    }
+
+    async function toggleIgnoreSeries(enSeries, target, ignored) {
+      let note = '';
+      if (ignored) {
+        const ans = prompt(`Nota opcional para ignorar a série "${enSeries}" (ou deixe vazio):`, '');
+        if (ans === null) return;
+        note = ans.trim();
+      }
+      const res = await fetch('/api/ignore-series', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enSeries, target, ignored, note }),
+      });
+      if (res.ok) {
+        showToast(ignored ? `Série "${enSeries}" ignorada` : `Série "${enSeries}" reativada`);
+        await Promise.all([loadSummary(), loadItems()]);
+      }
+    }
+
+    async function setBookmark(index) {
+      const res = await fetch('/api/bookmark', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index }),
+      });
+      if (res.ok) {
+        state.bookmarkIndex = index;
+        showToast(`Marcador salvo em #${index}`);
+        await Promise.all([loadSummary(), loadItems()]);
+      }
+    }
+
+    async function goToBookmark() {
+      if (!state.bookmarkIndex) {
+        showToast('Nenhum marcador salvo ainda.');
+        return;
+      }
+      switchView('cards');
+      state.filter = 'all';
+      state.search = '';
+      state.seriesFilter = '';
+      document.getElementById('searchInput').value = '';
+      state.page = Math.ceil(state.bookmarkIndex / state.pageSize);
+      renderFilterButtons();
+      await loadItems();
+      const card = document.getElementById('card-' + state.bookmarkIndex);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    async function jumpToIndex() {
+      const val = parseInt(document.getElementById('jumpInput').value, 10);
+      if (!val || val < 1) return;
+      switchView('cards');
+      state.filter = 'all';
+      state.search = '';
+      state.seriesFilter = '';
+      document.getElementById('searchInput').value = '';
+      state.page = Math.ceil(val / state.pageSize);
+      renderFilterButtons();
+      await loadItems();
+      const card = document.getElementById('card-' + val);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function setFilter(flt) {
+      state.filter = flt;
+      state.page = 1;
+      renderFilterButtons();
+      loadItems();
+    }
+
+    function clearSeriesFilter() {
+      state.seriesFilter = '';
+      state.page = 1;
+      loadItems();
+    }
+
+    function filterBySeries(seriesName) {
+      switchView('cards');
+      state.filter = 'all';
+      state.seriesFilter = seriesName;
+      state.page = 1;
+      renderFilterButtons();
+      loadItems();
+    }
+
+    function debouncedSearch() {
+      clearTimeout(window._searchTimer);
+      window._searchTimer = setTimeout(() => {
+        state.search = document.getElementById('searchInput').value;
+        state.page = 1;
+        loadItems();
+      }, 220);
+    }
+
+    function changePageSize() {
+      state.pageSize = parseInt(document.getElementById('pageSizeSelect').value, 10) || 20;
+      state.page = 1;
+      loadItems();
+    }
+
+    function goPage(p) {
+      state.page = Math.max(1, Math.min(state.totalPages, p));
+      loadItems();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function switchView(v) {
+      state.view = v;
+      document.getElementById('cardsView').style.display = v === 'cards' ? 'block' : 'none';
+      document.getElementById('seriesView').style.display = v === 'series' ? 'block' : 'none';
+      document.getElementById('rankingView').style.display = v === 'ranking' ? 'block' : 'none';
+      document.getElementById('cardsToolbar').style.display = v === 'cards' ? 'flex' : 'none';
+      document.getElementById('seriesToolbar').style.display = v === 'series' ? 'flex' : 'none';
+      document.getElementById('rankingToolbar').style.display = v === 'ranking' ? 'flex' : 'none';
+      document.getElementById('tabCards').classList.toggle('active', v === 'cards');
+      document.getElementById('tabSeries').classList.toggle('active', v === 'series');
+      document.getElementById('tabRanking').classList.toggle('active', v === 'ranking');
+      if (v === 'series') renderSeriesTable();
+      if (v === 'ranking') loadRanking();
+    }
+
+    async function loadRanking() {
+      const res = await fetch('/api/ranking');
+      if (!res.ok) return;
+      state.rankingData = await res.json();
+      renderRankingTable();
+    }
+
+    function filterByPlayer(userName) {
+      switchView('cards');
+      state.filter = 'divorces';
+      state.seriesFilter = '';
+      state.search = userName;
+      document.getElementById('searchInput').value = userName;
+      state.page = 1;
+      renderFilterButtons();
+      loadItems();
+    }
+
+    function renderRankingTable() {
+      const data = state.rankingData;
+      if (!data) return;
+      const q = (document.getElementById('rankingSearchInput').value || '').trim().toLowerCase();
+      document.getElementById('rankingTotals').innerHTML =
+        `<b>${fmtNum(data.totalPlayers)}</b> jogadores · <b>${fmtNum(data.totalDivorces)}</b> divórcios ativos · <b style="color:#d8b4fe;">${fmtNum(data.totalDivorceZinthos)} 💜</b> em divórcios + <b style="color:#fcd34d;">${fmtNum(data.totalInvestmentZinthos)} 💜</b> em cotas (já descontando ignorados)`;
+
+      const rows = (data.ranking || []).filter((p) => {
+        if (!q) return true;
+        if (p.userName.toLowerCase().includes(q) || p.userId.toLowerCase().includes(q)) return true;
+        return (p.items || []).some((it) => (it.characterName || '').toLowerCase().includes(q));
+      });
+
+      document.getElementById('rankingTableBody').innerHTML = rows.map((p, i) => {
+        const preview = (p.items || []).slice(0, 4).map((it) => {
+          const tag = it.type === 'INVESTMENT' ? '📈' : `${it.multiplier}x`;
+          return `<span class="chip" style="margin:2px;display:inline-block;">#${it.index} ${esc(it.characterName)} (${tag}: ${fmtNum(it.amount)})</span>`;
+        }).join('');
+        const more = (p.items || []).length > 4
+          ? `<span class="chip" style="margin:2px;display:inline-block;">+${p.items.length - 4} mais</span>`
+          : '';
+
+        return `
+          <tr>
+            <td><span class="idx-badge">#${i + 1}</span></td>
+            <td><b>${esc(p.userName)}</b><div style="font-size:11px;color:var(--muted);">${esc(p.userId)}</div></td>
+            <td style="color:#d8b4fe;font-weight:700;">${fmtNum(p.divorceZinthos)} 💜</td>
+            <td><b>${p.divorceCount}</b></td>
+            <td style="color:#fcd34d;">${p.investmentZinthos > 0 ? `${fmtNum(p.investmentZinthos)} 💜 (${p.investmentCount})` : '—'}</td>
+            <td style="font-weight:700;">${fmtNum(p.totalZinthos)} 💜</td>
+            <td>${preview}${more}</td>
+            <td>
+              <button onclick="filterByPlayer('${esc(p.userName).replace(/'/g, "\\'")}')">🔎 Ver cards</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderSeriesTable() {
+      const list = state.summary?.mappedSeries || [];
+      const q = (document.getElementById('seriesSearchInput').value || '').trim().toLowerCase();
+      const onlyIgn = document.getElementById('seriesOnlyIgnored').checked;
+      const filtered = list.filter((s) => {
+        if (onlyIgn && !s.ignored) return false;
+        if (q && !s.en.toLowerCase().includes(q) && !s.target.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      document.getElementById('seriesTableBody').innerHTML = filtered.map((s) => `
+        <tr class="${s.ignored ? 'ignored-row' : ''}">
+          <td><b>${esc(s.en)}</b>${s.ignoreNote ? `<div style="font-size:11.5px;color:#fcd34d;">Nota: ${esc(s.ignoreNote)}</div>` : ''}</td>
+          <td style="color:#86efac;">${esc(s.target)}</td>
+          <td><span class="chip">${esc(s.source)}</span></td>
+          <td>${esc(s.overlap || '—')}</td>
+          <td><b>${s.actionCount}</b></td>
+          <td style="display:flex;gap:6px;">
+            <button onclick="filterBySeries('${esc(s.en).replace(/'/g, "\\'")}')">🔎 Ver cards</button>
+            <button class="${s.ignored ? 'success' : 'danger'}" onclick="toggleIgnoreSeries('${esc(s.en).replace(/'/g, "\\'")}', '${esc(s.target).replace(/'/g, "\\'")}', ${!s.ignored})">
+              ${s.ignored ? '↩️ Reativar' : '🚫 Ignorar'}
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function openExportModal() {
+      const res = await fetch('/api/export-issues');
+      const data = await res.json();
+      document.getElementById('exportText').value = data.markdown || '';
+      document.getElementById('exportModal').classList.add('open');
+    }
+
+    function closeExportModal() {
+      document.getElementById('exportModal').classList.remove('open');
+    }
+
+    async function copyExportText() {
+      const text = document.getElementById('exportText').value;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('Resumo copiado para a área de transferência!');
+      } catch {
+        document.getElementById('exportText').select();
+        document.execCommand('copy');
+        showToast('Resumo copiado!');
+      }
+    }
+
+    function zoomImage(src) {
+      document.getElementById('zoomImg').src = src;
+      document.getElementById('zoomModal').classList.add('open');
+    }
+
+    // Boot
+    (async () => {
+      await loadSummary();
+      await loadItems();
+    })();
+  </script>
+</body>
+</html>
