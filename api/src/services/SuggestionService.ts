@@ -1518,14 +1518,17 @@ export class SuggestionService {
         suggestion.characterId,
         suggestion.userId
       );
+      const investmentRefunds = await this.divorceService.refundReportRemovalInvestments(
+        suggestion.characterId
+      );
       await this.prisma.character.update({
         where: { id: suggestion.characterId },
         data: { isActive: false },
       });
       await this.cancelActiveListingsForCharacter(suggestion.characterId);
       successMessage = `Personagem desativado/removido do catálogo com sucesso.`;
+      const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
       if (compensation) {
-        const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
         successMessage += ` Dono compensado com ${compensation.compensation} ${currency} (${compensation.compensationMultiplier}x o divórcio${compensation.selfReported ? ', autodenúncia' : ''}).`;
         this.notificationService
           .createNotification({
@@ -1541,6 +1544,9 @@ export class SuggestionService {
             force: true,
           })
           .catch((err) => console.error('Erro ao notificar compensação por denúncia:', err));
+      }
+      if (investmentRefunds.length > 0) {
+        successMessage += this.notifyReportInvestmentRefunds(investmentRefunds, currency);
       }
     }
 
@@ -1796,6 +1802,12 @@ export class SuggestionService {
       });
     }
     if (!character) return null;
+
+    const investmentRefunds = await this.divorceService.refundReportRemovalInvestments(character.id);
+    if (investmentRefunds.length > 0) {
+      const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
+      this.notifyReportInvestmentRefunds(investmentRefunds, currency);
+    }
 
     await this.prisma.character.update({
       where: { id: character.id },
@@ -2309,6 +2321,7 @@ Retorne APENAS um JSON array com os IDs dos candidatos que provavelmente são o 
       characterId,
       reporterUserId
     );
+    const investmentRefunds = await this.divorceService.refundReportRemovalInvestments(characterId);
     await this.prisma.character.update({
       where: { id: characterId },
       data: { isActive: false },
@@ -2316,8 +2329,8 @@ Retorne APENAS um JSON array com os IDs dos candidatos que provavelmente são o 
     await this.cancelActiveListingsForCharacter(characterId);
 
     let message = `Personagem ${character.name} removido do catálogo com sucesso.`;
+    const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
     if (compensation) {
-      const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
       message += ` Dono compensado com ${compensation.compensation} ${currency} (${compensation.compensationMultiplier}x o divórcio${compensation.selfReported ? ', autodenúncia' : ''}).`;
       this.notificationService
         .createNotification({
@@ -2334,8 +2347,50 @@ Retorne APENAS um JSON array com os IDs dos candidatos que provavelmente são o 
         })
         .catch((err) => console.error('Erro ao notificar compensação por denúncia:', err));
     }
+    if (investmentRefunds.length > 0) {
+      message += this.notifyReportInvestmentRefunds(investmentRefunds, currency);
+    }
 
     await this.invalidateCharacterCaches();
-    return { message, compensation };
+    return { message, compensation, investmentRefunds };
+  }
+
+  private notifyReportInvestmentRefunds(
+    refunds: Array<{
+      userId: string;
+      characterId: string;
+      characterName: string;
+      shares: number;
+      totalInvested: number;
+      refundAmount: number;
+      bonusAmount: number;
+      refundRate: number;
+    }>,
+    currency: string
+  ): string {
+    const bonusPct = Math.round((config.REPORT_REMOVAL_INVESTMENT_REFUND_RATE - 1) * 100);
+    let totalRefunded = 0;
+
+    for (const ref of refunds) {
+      totalRefunded += ref.refundAmount;
+      this.notificationService
+        .createNotification({
+          userId: ref.userId,
+          type: 'SYSTEM',
+          title: 'Cotas reembolsadas',
+          message: `${ref.characterName} foi removido do catálogo. Suas ${ref.shares} cota(s) foram devolvidas com ${ref.refundAmount} ${currency} (valor investido + ${bonusPct}% de bônus).`,
+          metadata: {
+            characterId: ref.characterId,
+            shares: ref.shares,
+            totalInvested: ref.totalInvested,
+            refundAmount: ref.refundAmount,
+            bonusAmount: ref.bonusAmount,
+          },
+          force: true,
+        })
+        .catch((err) => console.error('Erro ao notificar reembolso de cotas por remoção:', err));
+    }
+
+    return ` ${refunds.length} investidor(es) de cotas reembolsado(s) com ${totalRefunded} ${currency} (+${bonusPct}%).`;
   }
 }

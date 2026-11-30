@@ -138,6 +138,8 @@ const envSchema = z.object({
   // Épico e Lendário
   REPORT_REMOVAL_COMPENSATION_MULTIPLIER_HIGH: z.coerce.number().min(0).default(15),
   REPORT_REMOVAL_SELF_COMPENSATION_MULTIPLIER_HIGH: z.coerce.number().min(0).default(20),
+  // Taxa de reembolso de cotas compradas quando um personagem é removido por denúncia (1.05 = +5% de bônus)
+  REPORT_REMOVAL_INVESTMENT_REFUND_RATE: z.coerce.number().min(0).default(1.05),
 
   // Flags dos Classificados (Mercado)
   MARKET_ALLOW_RUNAS_OFFER: z.preprocess(
