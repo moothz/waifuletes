@@ -48,7 +48,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "prisma": "^5.19.1",
     "tsx": "^4.23.15",
     "typescript": "^5.6.2",
