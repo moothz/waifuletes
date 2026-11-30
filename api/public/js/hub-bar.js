@@ -28,7 +28,7 @@
 		bar.setAttribute("role", "navigation");
 		bar.setAttribute("aria-label", "Hub da Ravena");
 		bar.style.cssText =
-			"position:relative;z-index:2147483000;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;" +
+			"position:relative;z-index:2147483000;display:flex;box-sizing:border-box;width:100%;align-self:stretch;flex:none;margin:0;align-items:center;gap:8px;height:40px;padding:0 12px;" +
 			"background:#05060d;border-bottom:1px solid rgba(122,112,190,.35);font:600 14px/1 Roboto,system-ui,sans-serif;";
 		const link = document.createElement("a");
 		link.href = target;
