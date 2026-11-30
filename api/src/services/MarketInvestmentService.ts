@@ -904,7 +904,13 @@ export class MarketInvestmentService {
       }),
     ]);
 
-    const userHaremMap = new Map(userHaremEntries.map((h) => [h.characterId, h.keys]));
+    const userHaremMap = new Map(userHaremEntries.map((h) => [h.characterId, h.keys ?? 1]));
+    // Mesma sobretaxa de chaves extras do harém aplicada em getCharacterQuote/invest,
+    // senão a listagem mostra a próxima cota mais barata do que a compra cobra.
+    const haremExtraKeys = userHaremEntries.reduce(
+      (sum, h) => sum + Math.max(0, Math.max(1, h.keys ?? 1) - 1),
+      0
+    );
     const macro = await this.getMacroStats();
 
     return Promise.all(
@@ -925,6 +931,7 @@ export class MarketInvestmentService {
           rankMultiplier,
           isOwner: isMarried,
           currentKeys,
+          haremExtraKeys,
         });
         const boostPercent = inv.shares === 1 ? 300 : inv.shares === 2 ? 900 : 2400;
 
