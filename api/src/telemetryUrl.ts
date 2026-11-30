@@ -28,6 +28,7 @@ const SAFE_QUERY_PARAMS = new Set([
   'all',
   'format',
   'updatedAfter',
+  'period',
 ]);
 
 /** Segmentos literais dos caminhos de saída conhecidos (ravena, JDS, Hub, Telegram, LLM). */

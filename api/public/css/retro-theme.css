@@ -1691,13 +1691,19 @@ body.dark-mode .btn-card-report:hover {
 }
 
 /* ========================================================
-   RANKINGS EM DUAS COLUNAS RETRÔ
+   RANKINGS EM DUAS COLUNAS RETRÔ (2x2 NO DESKTOP)
    ======================================================== */
 .rankings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
   margin-top: 16px;
+}
+
+@media (max-width: 900px) {
+  .rankings-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ranking-column {
@@ -1706,6 +1712,7 @@ body.dark-mode .btn-card-report:hover {
   box-shadow: var(--shadow-retro);
   border-radius: var(--radius-retro);
   padding: 18px;
+  min-width: 0;
 }
 
 .ranking-header {
@@ -1717,6 +1724,24 @@ body.dark-mode .btn-card-report:hover {
   margin-bottom: 14px;
   padding-bottom: 10px;
   border-bottom: 2px dashed var(--text-muted);
+}
+
+.ranking-column .retro-table {
+  width: 100%;
+  table-layout: auto;
+}
+
+.ranking-column .retro-table th,
+.ranking-column .retro-table td {
+  white-space: nowrap;
+}
+
+.ranking-column .retro-table td.ranking-name-cell {
+  width: 100%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ========================================================
@@ -2694,6 +2719,14 @@ body.modal-open {
   .retro-table td:first-child {
     white-space: normal !important;
     max-width: 160px !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .ranking-column .retro-table td.ranking-name-cell {
+    white-space: nowrap !important;
+    width: 100% !important;
+    max-width: 0 !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
   }

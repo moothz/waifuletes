@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Waifuletes ✨ Catálogo & Harém Retrô</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261129-chat-casamento">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261130-rankings-nowrap">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <script>
     (function() {
@@ -168,7 +168,7 @@
       </main>
     </div>
 
-    <!-- Aba 2: Rankings em 2 Colunas (Zinthos e Waifus) -->
+    <!-- Aba 2: Rankings em Grid 2x2 -->
     <div class="tab-content hidden" id="tab-rankings">
       <!-- Busca de Usuários no Ranking -->
       <div class="search-panel" id="ranking-search-panel" style="margin-bottom: 20px; max-width: 650px; margin-left: auto; margin-right: auto;">
@@ -179,24 +179,23 @@
       </div>
 
       <div class="rankings-grid">
-        <!-- Coluna 1: Ranking por Zinthos -->
+        <!-- Coluna 1: Zinthos na Semana (últimos 7 dias) -->
         <div class="ranking-column">
-          <div class="ranking-header">
+          <div class="ranking-header" title="Total de Zinthos ganhos nos últimos 7 dias">
             <i class="fas fa-coins" style="color: #9333ea;"></i>
-            <span>Mais Ricos em Zinthos</span>
+            <span>Zinthos na Semana</span>
           </div>
           <div style="overflow-x: auto;">
-            <table class="retro-table" id="table-ranking-zinthos">
+            <table class="retro-table" id="table-ranking-zinthos-weekly">
               <thead>
                 <tr style="background: var(--bg-retro-accent);">
                   <th style="width: 45px; text-align: center;">#</th>
                   <th>Jogador</th>
-                  <th style="text-align: right;">Saldo Zinthos</th>
-                  <th style="text-align: center;">Harém</th>
+                  <th style="text-align: right;">Zinthos - 7 Dias</th>
                 </tr>
               </thead>
-              <tbody id="tbody-ranking-zinthos">
-                <tr><td colspan="4" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
+              <tbody id="tbody-ranking-zinthos-weekly">
+                <tr><td colspan="3" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
               </tbody>
             </table>
           </div>
@@ -215,12 +214,55 @@
                   <th style="width: 45px; text-align: center;">#</th>
                   <th>Harém / Jogador</th>
                   <th style="text-align: center;">Casamentos</th>
-                  <th style="text-align: center;">Soulmates</th>
                   <th style="text-align: right;">Pontos Coleção</th>
                 </tr>
               </thead>
               <tbody id="tbody-ranking-waifus">
-                <tr><td colspan="5" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
+                <tr><td colspan="4" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Coluna 3: Zinthos Atual (Saldo) -->
+        <div class="ranking-column">
+          <div class="ranking-header" title="Saldo atual de Zinthos na conta">
+            <i class="fas fa-wallet" style="color: #7c3aed;"></i>
+            <span>Zinthos Atual</span>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="retro-table" id="table-ranking-zinthos">
+              <thead>
+                <tr style="background: var(--bg-retro-accent);">
+                  <th style="width: 45px; text-align: center;">#</th>
+                  <th>Jogador</th>
+                  <th style="text-align: right;">Saldo Zinthos</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-ranking-zinthos">
+                <tr><td colspan="3" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Coluna 4: Maiores Fortunas (Histórico total ganho) -->
+        <div class="ranking-column">
+          <div class="ranking-header" title="Total de Zinthos ganhos na conta">
+            <i class="fas fa-crown" style="color: #eab308;"></i>
+            <span>Maiores Fortunas</span>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="retro-table" id="table-ranking-fortunes">
+              <thead>
+                <tr style="background: var(--bg-retro-accent);">
+                  <th style="width: 45px; text-align: center;">#</th>
+                  <th>Jogador</th>
+                  <th style="text-align: right;">Total Ganho</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-ranking-fortunes">
+                <tr><td colspan="3" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
               </tbody>
             </table>
           </div>
@@ -264,6 +306,6 @@
   <div id="retro-toast" class="retro-toast hidden"></div>
 
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
-  <script src="/js/home.js?v=20261129-ranking-soulmates"></script>
+  <script src="/js/home.js?v=20261130-rankings-nowrap"></script>
 </body>
 </html>
