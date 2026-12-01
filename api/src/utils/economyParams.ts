@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { config, activeHostingRates, inactiveHostingRates } from '../config.js';
+import { config, activeHostingRates, inactiveHostingRates, cotaRollMultipliers } from '../config.js';
 import {
   RARITY_BASE_WEIGHTS,
   KAKERA_CRYSTAL_BASE,
@@ -74,6 +74,11 @@ const GROUPS: Record<string, Record<string, Source>> = {
     ROLL_RANK_REF_CUTOFF: config.ROLL_RANK_REF_CUTOFF,
     ROLL_MARRIED_REFUND_CHANCE: config.ROLL_MARRIED_REFUND_CHANCE,
     ROLL_SOULMATE_BONUS_ROLLS: config.ROLL_SOULMATE_BONUS_ROLLS,
+    COTA_ROLL_MULT_COMMON: cotaRollMultipliers.COMMON,
+    COTA_ROLL_MULT_UNCOMMON: cotaRollMultipliers.UNCOMMON,
+    COTA_ROLL_MULT_RARE: cotaRollMultipliers.RARE,
+    COTA_ROLL_MULT_EPIC: cotaRollMultipliers.EPIC,
+    COTA_ROLL_MULT_LEGENDARY: cotaRollMultipliers.LEGENDARY,
   },
   claim: {
     RARITY_CLAIM_COOLDOWNS,

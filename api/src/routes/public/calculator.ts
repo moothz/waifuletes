@@ -1,5 +1,5 @@
 import { FastifyPluginAsync } from 'fastify';
-import { config, getLegendaryChanceCap, activeHostingRates, inactiveHostingRates } from '../../config.js';
+import { config, getLegendaryChanceCap, activeHostingRates, inactiveHostingRates, cotaRollMultipliers } from '../../config.js';
 import { withSoulmateHostingRate } from '../../services/HostingFeeService.js';
 import { DAILY_STREAK_MAX_DAYS, DAILY_STREAK_MISS_PENALTY } from '../../services/KakeraService.js';
 import { CharacterService } from '../../services/CharacterService.js';
@@ -40,7 +40,7 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     handler: async (_request, reply) => {
-      const CACHE_KEY = 'cache:public:calculator:constants:v2';
+      const CACHE_KEY = 'cache:public:calculator:constants:v3';
       try {
         const cached = await fastify.redis.get(CACHE_KEY);
         if (cached) {
@@ -100,6 +100,7 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
         },
         constants: {
           rarityBaseWeights: RARITY_BASE_WEIGHTS,
+          cotaRollMultipliers,
           legendaryChanceCap: getLegendaryChanceCap(),
           weeklyLegendaryHardCap: config.WEEKLY_LEGENDARY_HARD_CAP,
           rollRankMaxDifficulty: config.ROLL_RANK_MAX_DIFFICULTY,

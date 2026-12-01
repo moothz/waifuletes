@@ -128,6 +128,12 @@ const envSchema = z.object({
   COTA_MARRIED_PROGRESSION_WEIGHTS: z.string().default('0.35,0.40,0.50,0.55,0.65,0.75,0.85,0.95,1.00'),
   COTA_INFLATION_ALPHA: z.coerce.number().min(0).default(0.25),
   COTA_SCARCITY_BETAS: z.string().default('1.0,1.0,1.5,1.5,2.5'),
+  // Multiplicadores de peso no roll por quantidade de cotas (1,2,3 cotas) por raridade
+  COTA_ROLL_MULT_COMMON: z.string().default('4,10,25'),
+  COTA_ROLL_MULT_UNCOMMON: z.string().default('4,10,25'),
+  COTA_ROLL_MULT_RARE: z.string().default('4,10,22'),
+  COTA_ROLL_MULT_EPIC: z.string().default('8,20,42'),
+  COTA_ROLL_MULT_LEGENDARY: z.string().default('10,30,60'),
   COTA_HAREM_EXTRA_KEY_SURCHARGE_PERCENT: z.coerce.number().min(0).default(0.5),
   RANK_MULTIPLIER_MAX: z.coerce.number().min(1).default(5.0),
   DIVORCE_PAYOUT_MULTIPLIER: z.coerce.number().min(0.1).default(1.0),
@@ -351,5 +357,25 @@ export function parseScarcityBetas(csv: string): Record<Rarity, number> {
 }
 
 export const cotaScarcityBetas: Record<Rarity, number> = parseScarcityBetas(config.COTA_SCARCITY_BETAS);
+
+export function parseCotaRollMultipliers(
+  csv: string,
+  fallback: [number, number, number]
+): [number, number, number] {
+  if (!csv || typeof csv !== 'string') return fallback;
+  const parts = csv.split(',').map((p) => parseFloat(p.trim()));
+  if (parts.length < 3 || parts.slice(0, 3).some((n) => !Number.isFinite(n) || n <= 0)) {
+    return fallback;
+  }
+  return [parts[0], parts[1], parts[2]];
+}
+
+export const cotaRollMultipliers: Record<Rarity, [number, number, number]> = {
+  COMMON: parseCotaRollMultipliers(config.COTA_ROLL_MULT_COMMON, [4, 10, 25]),
+  UNCOMMON: parseCotaRollMultipliers(config.COTA_ROLL_MULT_UNCOMMON, [4, 10, 25]),
+  RARE: parseCotaRollMultipliers(config.COTA_ROLL_MULT_RARE, [4, 10, 22]),
+  EPIC: parseCotaRollMultipliers(config.COTA_ROLL_MULT_EPIC, [8, 20, 42]),
+  LEGENDARY: parseCotaRollMultipliers(config.COTA_ROLL_MULT_LEGENDARY, [10, 30, 60]),
+};
 
 export type Config = typeof config;

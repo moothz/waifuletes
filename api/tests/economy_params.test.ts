@@ -13,7 +13,7 @@ const API_KEY = process.env.API_KEY || (process.env.API_KEYS ? process.env.API_K
 
 const { privateEconomyRoutes } = await import('../src/routes/private/economy.js');
 const { buildEconomyParams } = await import('../src/utils/economyParams.js');
-const { config, activeHostingRates, inactiveHostingRates } = await import('../src/config.js');
+const { config, activeHostingRates, inactiveHostingRates, cotaRollMultipliers } = await import('../src/config.js');
 const rarity = await import('../src/utils/rarityCalculator.js');
 const cooldown = await import('../src/services/CooldownService.js');
 const market = await import('../src/services/MarketInvestmentService.js');
@@ -190,6 +190,11 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       'roll.ROLL_RANK_REF_CUTOFF': config.ROLL_RANK_REF_CUTOFF,
       'roll.ROLL_MARRIED_REFUND_CHANCE': config.ROLL_MARRIED_REFUND_CHANCE,
       'roll.ROLL_SOULMATE_BONUS_ROLLS': config.ROLL_SOULMATE_BONUS_ROLLS,
+      ...flat('roll.COTA_ROLL_MULT_COMMON', cotaRollMultipliers.COMMON),
+      ...flat('roll.COTA_ROLL_MULT_UNCOMMON', cotaRollMultipliers.UNCOMMON),
+      ...flat('roll.COTA_ROLL_MULT_RARE', cotaRollMultipliers.RARE),
+      ...flat('roll.COTA_ROLL_MULT_EPIC', cotaRollMultipliers.EPIC),
+      ...flat('roll.COTA_ROLL_MULT_LEGENDARY', cotaRollMultipliers.LEGENDARY),
       ...flat('claim.RARITY_CLAIM_COOLDOWNS', cooldown.RARITY_CLAIM_COOLDOWNS),
       'claim.COOLDOWN_CLAIM_SECONDS': config.COOLDOWN_CLAIM_SECONDS,
       'claim.CLAIM_LOCK_SECONDS': config.CLAIM_LOCK_SECONDS,

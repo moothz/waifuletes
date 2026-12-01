@@ -1,5 +1,5 @@
 import { Rarity } from '@prisma/client';
-import { config, cotaRarityDays, marriedProgressionWeights } from '../config.js';
+import { config, cotaRarityDays, cotaRollMultipliers, marriedProgressionWeights } from '../config.js';
 
 export const RARITY_BASE_WEIGHTS: Record<Rarity, number> = {
   LEGENDARY: 2.5,
@@ -277,12 +277,19 @@ export function calculateRollRankWeight(
   return 1.0 + (maxDiff - 1.0) * ((rank - 1) / (refCutoff - 1));
 }
 
+export function getCotaRollMultiplier(rarity: Rarity, shares: number): number {
+  if (!shares || shares <= 0) return 1;
+  const curve = cotaRollMultipliers[rarity] ?? [4, 10, 25];
+  const idx = Math.max(0, Math.min(2, Math.floor(shares) - 1));
+  return curve[idx] ?? 1;
+}
+
 export function calculateCharacterWeight(params: WeightCalculationParams): number {
   if (params.baseRarity === 'LEGENDARY' && params.weeklyLegendaryMultiplier !== undefined && params.weeklyLegendaryMultiplier <= 0) {
     return 0;
   }
 
-  let base = RARITY_BASE_WEIGHTS[params.baseRarity] ?? 100;
+  const base = RARITY_BASE_WEIGHTS[params.baseRarity] ?? 100;
 
   // Custom rarity multiplier / donor bonus
   const rarityMult = params.bonuses?.rarityMultipliers?.[params.baseRarity];
@@ -296,45 +303,25 @@ export function calculateCharacterWeight(params: WeightCalculationParams): numbe
   const defaultWishMult = 1.5;
   const defaultStarMult = 2.0;
 
-  let finalWeight: number;
+  // Desacoplamento unificado: o multiplicador de wishlist soma com o bônus de raridade
+  // em vez de multiplicar em cascata (evita 10 * 20 = 200x em Raro/Épico/Lendário).
+  const rMult = typeof rarityMult === 'number' && rarityMult > 0 ? rarityMult : 1.0;
+  let wMult = 1.0;
+  if (params.isStarWish) {
+    wMult = params.bonuses?.starWishMultiplier ?? defaultStarMult;
+  } else if (params.isWishlisted) {
+    wMult = params.bonuses?.wishlistMultiplier ?? defaultWishMult;
+  }
+  const combinedMult = Math.max(1.0, rMult + Math.max(0, wMult - 1.0));
+  let finalWeight = base * combinedMult * popularityFactor;
 
-  if (params.baseRarity === 'LEGENDARY') {
-    // Desacoplamento para Lendários: o multiplicador de wishlist incide sobre o peso base (2.5),
-    // somando com o bônus de raridade em vez de multiplicar em cascata (evita 2.5 * 10 * 20 = 500).
-    const rMult = typeof rarityMult === 'number' && rarityMult > 0 ? rarityMult : 1.0;
-    let wMult = 1.0;
-    if (params.isStarWish) {
-      wMult = params.bonuses?.starWishMultiplier ?? defaultStarMult;
-    } else if (params.isWishlisted) {
-      wMult = params.bonuses?.wishlistMultiplier ?? defaultWishMult;
-    }
-    const combinedMult = Math.max(1.0, rMult + Math.max(0, wMult - 1.0));
-    finalWeight = base * combinedMult * popularityFactor;
-    if (typeof params.weeklyLegendaryMultiplier === 'number') {
-      finalWeight *= params.weeklyLegendaryMultiplier;
-    }
-  } else {
-    if (typeof rarityMult === 'number' && rarityMult > 0) {
-      base *= rarityMult;
-    }
-    let weight = base * popularityFactor;
-    if (params.isStarWish) {
-      const starMult = params.bonuses?.starWishMultiplier ?? defaultStarMult;
-      weight *= starMult;
-    } else if (params.isWishlisted) {
-      const wishMult = params.bonuses?.wishlistMultiplier ?? defaultWishMult;
-      weight *= wishMult;
-    }
-    finalWeight = weight;
+  if (params.baseRarity === 'LEGENDARY' && typeof params.weeklyLegendaryMultiplier === 'number') {
+    finalWeight *= params.weeklyLegendaryMultiplier;
   }
 
-  // Multiplicador de Cotas de Investimento:
-  // 1 cota (25%): 4x peso (+300%)
-  // 2 cotas (50%): 10x peso (+900%)
-  // 3 cotas (75%): 25x peso (+2400%)
+  // Multiplicador de Cotas de Investimento por raridade (configurável via .env COTA_ROLL_MULT_*)
   if (params.investmentShares && params.investmentShares > 0) {
-    const shareMult = params.investmentShares === 1 ? 4 : params.investmentShares === 2 ? 10 : 25;
-    finalWeight *= shareMult;
+    finalWeight *= getCotaRollMultiplier(params.baseRarity, params.investmentShares);
   }
 
   if (typeof params.rollRankWeight === 'number' && params.rollRankWeight > 0) {

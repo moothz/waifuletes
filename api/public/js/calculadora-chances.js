@@ -159,7 +159,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     els.wishSizeVal.textContent = fmtInt(wishSize);
 
     const shares = Math.max(0, Math.min(3, Number(els.shares.value) || 0));
-    const shareMult = shares === 0 ? 1 : shares === 1 ? 4 : shares === 2 ? 10 : 25;
+    const shareCurve = (c.cotaRollMultipliers && c.cotaRollMultipliers[rar]) || [4, 10, 25];
+    const shareMult = shares === 0 ? 1 : (shareCurve[shares - 1] ?? 1);
     els.sharesVal.textContent = `${shares} cota${shares === 1 ? '' : 's'} (${shareMult}x)`;
 
     const inWish = els.inWishlist.checked;
@@ -203,13 +204,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const grandTotal = nonLegPool + effLegPool;
 
-    // Target character weight
+    // Target character weight (desacoplamento unificado: Raridade + (Wishlist - 1))
+    const combMult = Math.max(1.0, donor.rarityMultipliers[rar] + Math.max(0, wMult - 1.0));
     let targetWeight = 0;
     if (rar === 'LEGENDARY') {
-      const combMult = Math.max(1.0, donor.rarityMultipliers.LEGENDARY + Math.max(0, wMult - 1.0));
       targetWeight = c.rarityBaseWeights.LEGENDARY * combMult * weeklyMult * shareMult * rollRankWeight * legScale;
     } else {
-      targetWeight = c.rarityBaseWeights[rar] * donor.rarityMultipliers[rar] * wMult * shareMult * rollRankWeight;
+      targetWeight = c.rarityBaseWeights[rar] * combMult * shareMult * rollRankWeight;
     }
 
     const p1 = grandTotal > 0 && targetWeight > 0 ? targetWeight / (grandTotal + targetWeight) : 0;
@@ -275,7 +276,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Pretty Equation
     els.eqBox.innerHTML = [
-      `<div><span class="eq-pink">Peso_Roll</span> = Base(<span class="eq-hl">${c.rarityBaseWeights[rar]}</span>) × Raridade(<span class="eq-hl">${donor.rarityMultipliers[rar]}x</span>) ${rar === 'LEGENDARY' ? '+' : '×'} Wishlist(<span class="eq-hl">${wMult}x</span>) × Cotas(<span class="eq-hl">${shareMult}x</span>) × Rank(<span class="eq-hl">${rollRankWeight.toFixed(3)}</span>)${rar === 'LEGENDARY' ? ` × EscalaCap(<span class="eq-hl">${legScale.toFixed(3)}</span>)` : ''} = <span class="eq-ok">${targetWeight.toFixed(2)}</span></div>`,
+      `<div><span class="eq-pink">Peso_Roll</span> = Base(<span class="eq-hl">${c.rarityBaseWeights[rar]}</span>) × [Raridade(<span class="eq-hl">${donor.rarityMultipliers[rar]}x</span>) + Wishlist(<span class="eq-hl">+${Math.max(0, wMult - 1).toFixed(1)}x</span>)] × Cotas(<span class="eq-hl">${shareMult}x</span>) × Rank(<span class="eq-hl">${rollRankWeight.toFixed(3)}</span>)${rar === 'LEGENDARY' ? ` × EscalaCap(<span class="eq-hl">${legScale.toFixed(3)}</span>)` : ''} = <span class="eq-ok">${targetWeight.toFixed(2)}</span></div>`,
       `<div><span class="eq-pink">Chance_1_Roll</span> = ${targetWeight.toFixed(2)} / ${fmtInt(grandTotal + targetWeight)} = <span class="eq-ok">${fmtPct(p1)}</span></div>`,
       `<div><span class="eq-pink">Ref_4_Cotas</span> = max(${fmtInt(info.dynamicPrice)}, (${fmtInt(soulmateBase)} + ${fmtInt(divBase + 10 * keyBonus)} × <span class="eq-hl">${rankMultiplier.toFixed(2)}</span>) × <span class="eq-hl">${m.inflationMultiplier}</span> × <span class="eq-hl">${info.scarcityMultiplier}</span>) = <span class="eq-ok">${fmtInt(refDyn)} Z</span></div>`,
     ].join('');
