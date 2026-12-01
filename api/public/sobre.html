@@ -158,7 +158,7 @@
         <p>O mercado de cotas permite investir em waifus solteiras no catálogo ou evoluir laços com personagens que você já possui no harém até atingir o status definitivo de <strong>Soulmate (Alma Gêmea)</strong>.</p>
 
         <div class="cmd-category">Preço base e cotas por raridade</div>
-        <p style="font-size: 0.95rem;">Cada personagem é dividido em <strong>4 cotas de 25%</strong>. O valor base equivale a uma quantidade de dias multiplicada pela diária de mercado (21.000 Zinthos), ajustado por inflação e escassez. Os valores de Comum, Incomum e Raro são mantidos em patamares próximos de Épico em escala progressiva:</p>
+        <p style="font-size: 0.95rem;">Cada personagem é dividido em <strong>4 cotas de 25%</strong>. O valor base equivale a uma quantidade de dias multiplicada pela diária de mercado (<span class="js-base-daily">21.000</span> Zinthos), ajustado por inflação e escassez. Os valores de Comum, Incomum e Raro são mantidos em patamares próximos de Épico em escala progressiva:</p>
         <div style="overflow-x: auto;">
           <table class="fee-table">
             <thead>
@@ -169,7 +169,7 @@
                 <th>Preço por cota (25%)</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody id="cota-price-tbody">
               <tr>
                 <td>⚪ Comum</td>
                 <td><strong>50 dias</strong></td>
@@ -207,10 +207,22 @@
         <div class="cmd-category">Investimento em personagens livres (solteiras)</div>
         <ul class="cmd-list" style="margin-top: 6px; font-size: 0.95rem;">
           <li><strong>Aquisição integral:</strong> quem adquire as 4 cotas (100%) casa imediatamente com o personagem, tornando-se seu cônjuge oficial.</li>
-          <li><strong>Multiplicador de sorteio (Roll):</strong> possuir cotas investidas aumenta expressivamente a chance de encontrar a waifu nos sorteios:
-            <br>• 1 cota (25%): <strong>4x peso</strong> (+300% de chance no roll)
-            <br>• 2 cotas (50%): <strong>10x peso</strong> (+900% de chance no roll)
-            <br>• 3 cotas (75%): <strong>25x peso</strong> (+2.400% de chance no roll)
+          <li><strong>Multiplicador de sorteio (Roll):</strong> possuir cotas investidas aumenta expressivamente a chance de encontrar a waifu nos sorteios. O multiplicador de peso depende da raridade e da quantidade de cotas (a tabela mostra os valores em vigor no servidor):
+            <div style="overflow-x: auto; margin-top: 8px;">
+              <table class="fee-table">
+                <thead>
+                  <tr>
+                    <th>Raridade</th>
+                    <th>1 cota (25%)</th>
+                    <th>2 cotas (50%)</th>
+                    <th>3 cotas (75%)</th>
+                  </tr>
+                </thead>
+                <tbody id="cota-roll-tbody">
+                  <tr><td colspan="4">Carregando valores atuais...</td></tr>
+                </tbody>
+              </table>
+            </div>
           </li>
           <li><strong>Casamento instantâneo por cota no Roll:</strong> ao sortear nos rolls uma personagem livre na qual você tenha comprado ao menos 1 cota, o casamento acontece <em>instantaneamente na hora</em>, sem consumir tempo de espera (sem cooldown de claim) e sem gastar sua cota diária de casamentos da raridade. As cotas são consumidas e você recebe o personagem com 1 chave inicial.</li>
           <li><strong>Estorno de cotas concorrentes:</strong> se outro jogador casar com a waifu (seja no roll normal ou completando 4 cotas), os investidores concorrentes recebem <strong>50% dos Zinthos investidos de volta</strong> automaticamente em seu saldo; os 50% restantes são absorvidos pela economia.</li>
@@ -449,10 +461,10 @@
 
         <div style="background: var(--bg-retro-accent); border: var(--border-retro); border-radius: var(--radius-retro); padding: 14px; margin: 12px 0;">
           <div style="font-weight: 800; margin-bottom: 6px;">1. Chance no Roll</div>
-          <div>$$\text{Peso} = B \times R \times W \times C \times K_{\text{roll}}$$</div>
+          <div>$$\text{Peso} = B \times \max\big(1,\; R + (W - 1)\big) \times C \times K_{\text{roll}}$$</div>
           <div>$$\text{Chance (\%)} = \frac{\text{Peso}}{\text{Total do Pool}} \times 100$$</div>
           <p style="font-size: 0.88rem; color: var(--text-muted); margin: 6px 0 0 0;">
-            Em <strong>Lendários</strong>, $R$ e $W$ somam em vez de multiplicar, e o total da raridade tem teto de <strong id="eq-leg-cap">0,80%</strong> por roll.
+            Em <strong>todas as raridades</strong>, o bônus de doador ($R$) e o de wishlist ($W$) se somam em vez de multiplicar em cascata. Em <strong>Lendários</strong>, o total da raridade tem ainda teto de <strong id="eq-leg-cap">0,80%</strong> por roll.
           </p>
         </div>
 
@@ -478,10 +490,10 @@
 
         <div class="cmd-category">Legenda das variáveis</div>
         <ul class="cmd-list" style="font-size: 0.92rem;">
-          <li><strong>$B$ (Base no roll):</strong> Comum <code>100</code>, Incomum <code>60</code>, Raro <code>25</code>, Épico <code>8</code>, Lendário <code>2,5</code>.</li>
+          <li><strong>$B$ (Base no roll):</strong> <code id="eq-base-weights">Comum 100, Incomum 60, Raro 25, Épico 8, Lendário 2,5</code>.</li>
           <li><strong>$R$ (Doador na raridade):</strong> <code>1x</code> (padrão) até <code>10x</code> para Raros, Épicos e Lendários.</li>
           <li><strong>$W$ (Wishlist):</strong> <code>1x</code> (fora), <code>1,5x</code> (normal) ou até <code>20x</code> (Super Wishlist).</li>
-          <li><strong>$C$ (Cotas investidas em livre):</strong> <code>1x</code> (0), <code>4x</code> (1 cota), <code>10x</code> (2 cotas) ou <code>25x</code> (3 cotas).</li>
+          <li><strong>$C$ (Cotas investidas em livre):</strong> <code>1x</code> sem cotas; com 1, 2 ou 3 cotas, os valores seguem a tabela de cotas e chances (multiplicador de sorteio por raridade, na Seção 3).</li>
           <li><strong>$K_{\text{roll}}$ (Rank no roll):</strong> de <code>1/7</code> (<code>#1</code>) até <code>1,0</code> (rank <code>20.000+</code>).</li>
           <li><strong>$\text{Base}$ (4 cotas):</strong> <code id="eq-days-desc">Dias da raridade × 21.000 Zinthos</code>.</li>
           <li><strong>$I$ (Inflação):</strong> $1 + \alpha \cdot \ln(\text{Zinthos circulando} / 4\text{M})$.</li>
@@ -593,6 +605,47 @@
           set('hosting-surcharge-example', `${firstDay}º dia offline = taxa base, ${firstDay + 1}º dia = +${pct}%, ${firstDay + 2}º dia = +${pct * 2}%`);
           set('hosting-max-mult', `${h.inactiveMaxMultiplier}x`);
           set('hosting-soulmate-pct', `+${Math.round((h.soulmateMultiplier - 1) * 100)}%`);
+        }
+
+
+        // Cotas: valor base e preço por cota por raridade (dias e diária vêm do .env)
+        const RAR = [
+          ['COMMON', '⚪ Comum'],
+          ['UNCOMMON', '🟢 Incomum'],
+          ['RARE', '🔵 Raro'],
+          ['EPIC', '🟣 Épico'],
+          ['LEGENDARY', '⭐ Lendário'],
+        ];
+        document.querySelectorAll('.js-base-daily').forEach((el) => { el.textContent = fmt(c.baseDailyZinthos); });
+        const priceBody = document.getElementById('cota-price-tbody');
+        if (priceBody && c.rarityDays && c.baseDailyZinthos) {
+          priceBody.innerHTML = RAR.map(([k, label]) => {
+            const base = c.rarityDays[k] * c.baseDailyZinthos;
+            return `
+              <tr>
+                <td>${label}</td>
+                <td><strong>${c.rarityDays[k]} dias</strong></td>
+                <td>${fmt(base)} Zinthos</td>
+                <td><strong>${fmt(base / 4)} Zinthos</strong></td>
+              </tr>`;
+          }).join('');
+        }
+
+        // Cotas: multiplicador de peso no roll por raridade (COTA_ROLL_MULT_*)
+        const multBody = document.getElementById('cota-roll-tbody');
+        if (multBody && c.cotaRollMultipliers) {
+          const num = (n) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+          multBody.innerHTML = RAR.map(([k, label]) => {
+            const cells = (c.cotaRollMultipliers[k] || []).map((m) =>
+              `<td><strong>${num(m)}x</strong> <small>(+${num((m - 1) * 100)}% de chance)</small></td>`).join('');
+            return `<tr><td>${label}</td>${cells}</tr>`;
+          }).join('');
+        }
+
+        const baseEl = document.getElementById('eq-base-weights');
+        if (baseEl && c.rarityBaseWeights) {
+          const num = (n) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+          baseEl.textContent = RAR.map(([k, label]) => `${label.split(' ')[1]} ${num(c.rarityBaseWeights[k])}`).join(', ');
         }
 
         const daysEl = document.getElementById('eq-days-desc');
