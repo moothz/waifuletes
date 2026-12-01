@@ -498,6 +498,19 @@ describe('📊 GET /internal/economy/summary — resumo da economia (Zinthos)', 
 
   describe('GET /internal/economy/players — recorte por jogador', () => {
     const players = (qs: string, headers?: Record<string, string>) => get(`/internal/economy/players?${qs}`, headers);
+    const decoded = async (qs: string) => (await players(qs)).json();
+    const allPages = async (qs: string, limit: number) => {
+      const pages: any[] = [];
+      let cursor: string | null = null;
+      do {
+        const res = await players(`${qs}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+        expect(res.statusCode).toBe(200);
+        const page = res.json();
+        pages.push(page);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return pages;
+    };
 
     describe('autenticação', () => {
       it('recusa sem Authorization e com chave errada (401)', async () => {
@@ -552,6 +565,7 @@ describe('📊 GET /internal/economy/summary — resumo da economia (Zinthos)', 
       expect(body).toMatchObject({
         currency: 'zinthos',
         schemaVersion: 1,
+        nextCursor: null,
         window: { from: FLOW_BASE, to: FLOW_BASE + 2 * HOUR },
         ledger: { available: true },
       });
@@ -581,7 +595,7 @@ describe('📊 GET /internal/economy/summary — resumo da economia (Zinthos)', 
     });
 
     it('ADMIN_GRANT separado pela mesma chave de motivo do resumo', async () => {
-      const body = (await players(`from=${SPLIT_BASE}&to=${SPLIT_BASE + HOUR}`)).json();
+      const body = await decoded(`from=${SPLIT_BASE}&to=${SPLIT_BASE + HOUR}`);
       const f = (id: string, reason: string, amountIn: number, amountOut: number, count: number) => ({
         id,
         reason,
@@ -608,7 +622,7 @@ describe('📊 GET /internal/economy/summary — resumo da economia (Zinthos)', 
       const at = Date.UTC(2026, 4, 2, 3, 4, 5, 678);
       await server.prisma.user.update({ where: { id: hid(10) }, data: { lastActiveAt: new Date(at) } });
       try {
-        const body = (await players(`from=${FLOW_BASE}&to=${FLOW_BASE + HOUR}`)).json();
+        const body = await decoded(`from=${FLOW_BASE}&to=${FLOW_BASE + HOUR}`);
         expect(body.players.find((p: any) => p.id === hid(10)).lastActiveAt).toBe(at);
       } finally {
         await server.prisma.user.update({ where: { id: hid(10) }, data: { lastActiveAt: null } });
@@ -628,11 +642,11 @@ describe('📊 GET /internal/economy/summary — resumo da economia (Zinthos)', 
         prisma.kakeraTransaction.create({ data: { userId: 'econ_zero_2', amount: -5, reason: 'MARKET_BUY', createdAt: new Date(at) } }),
       ]);
       try {
-        const before = (await players(`from=${at - HOUR}&to=${at}`)).json();
+        const before = await decoded(`from=${at - HOUR}&to=${at}`);
         expect(before.players.find((p: any) => p.id === hid(50))).toMatchObject({ balance: 583, balanceAtWindowEnd: 500 });
         expect(before.players.map((p: any) => p.id)).not.toContain('econ_zero_2');
 
-        const after = (await players(`from=${at}&to=${at + 1}`)).json();
+        const after = await decoded(`from=${at}&to=${at + 1}`);
         expect(after.players.find((p: any) => p.id === hid(50))).toMatchObject({ balance: 583, balanceAtWindowEnd: 583 });
         expect(after.players.find((p: any) => p.id === 'econ_zero_2')).toMatchObject({ balance: 0, balanceAtWindowEnd: 0 });
         expect(after.players.map((p: any) => p.id)).not.toContain('econ_zero_1');
@@ -656,11 +670,11 @@ describe('📊 GET /internal/economy/summary — resumo da economia (Zinthos)', 
         data: { userId: 'econ_zero_3', amount: -77, reason: 'MARKET_BUY', createdAt: new Date(at) },
       });
       try {
-        const day = (await players(`from=${at - DAY}&to=${at - HOUR}`)).json();
+        const day = await decoded(`from=${at - DAY}&to=${at - HOUR}`);
         expect(day.players.find((p: any) => p.id === 'econ_zero_3')).toMatchObject({ balance: 0, balanceAtWindowEnd: 77 });
         expect(day.flows.some((f: any) => f.id === 'econ_zero_3')).toBe(false);
         // Depois do gasto, zerado e sem movimento: fica de fora.
-        const later = (await players(`from=${at + HOUR}&to=${at + 2 * HOUR}`)).json();
+        const later = await decoded(`from=${at + HOUR}&to=${at + 2 * HOUR}`);
         expect(later.players.map((p: any) => p.id)).not.toContain('econ_zero_3');
       } finally {
         await server.prisma.kakeraTransaction.delete({ where: { id: row.id } });
@@ -684,13 +698,68 @@ describe('📊 GET /internal/economy/summary — resumo da economia (Zinthos)', 
         [RECV_BASE, RECV_BASE + 8 * DAY],
       ]) {
         const summary = (await get(`/internal/economy/summary?from=${from}&to=${to}&balances=0`)).json();
-        const perPlayer = (await players(`from=${from}&to=${to}`)).json();
+        const perPlayer = await decoded(`from=${from}&to=${to}`);
         expect(Object.keys(byReason(summary.ledger.flows)).length).toBeGreaterThan(0);
         expect(byReason(perPlayer.flows)).toEqual(byReason(summary.ledger.flows));
         // Todo jogador com fluxo está em players.
         const ids = new Set(perPlayer.players.map((p: any) => p.id));
         for (const f of perPlayer.flows) expect(ids.has(f.id)).toBe(true);
       }
+    });
+
+    describe('páginas', () => {
+      const qs = `from=${FLOW_BASE}&to=${FLOW_BASE + 2 * HOUR}`;
+      const ids = (pages: any[]) => pages.flatMap((p) => p.players.map((x: any) => x.id));
+
+      it('percorrer as páginas dá os mesmos jogadores e fluxos de uma página só, sem repetir', async () => {
+        const [whole] = await allPages(qs, 1000);
+        expect(whole.nextCursor).toBeNull();
+        const pages = await allPages(qs, 7);
+        expect(pages.map((p) => p.players.length)).toEqual([7, 7, 7, 7, 7, 7, 7, 1]);
+        expect(ids(pages)).toEqual(ids([whole]));
+        expect(new Set(ids(pages)).size).toBe(50);
+        expect(pages.flatMap((p) => p.flows)).toEqual(whole.flows);
+        for (const page of pages) {
+          const own = new Set(page.players.map((x: any) => x.id));
+          for (const f of page.flows) expect(own.has(f.id)).toBe(true);
+        }
+      });
+
+      it('a última página cheia já vem com nextCursor null', async () => {
+        const pages = await allPages(qs, 10);
+        expect(pages.map((p) => p.players.length)).toEqual([10, 10, 10, 10, 10]);
+      });
+
+      it('sem limit, a página tem o teto de 1000 jogadores', async () => {
+        const bulk = Array.from({ length: 1000 }, (_, k) => ({ id: `econ_bulk_${String(k).padStart(4, '0')}`, name: 'Bulk', kakera: 1 }));
+        await server.prisma.user.createMany({ data: bulk });
+        try {
+          const first = (await players(qs)).json();
+          expect(first.players).toHaveLength(1000);
+          expect(first.nextCursor).toEqual(expect.any(String));
+          const second = (await players(`${qs}&cursor=${encodeURIComponent(first.nextCursor)}`)).json();
+          expect(second.players).toHaveLength(50);
+          expect(second.nextCursor).toBeNull();
+        } finally {
+          await server.prisma.user.deleteMany({ where: { id: { in: bulk.map((u) => u.id) } } });
+        }
+      });
+
+      it.each(['0', '1001', '-1', '1.5', 'abc'])('limit=%s → 400', async (limit) => {
+        const res = await players(`${qs}&limit=${limit}`);
+        expect(res.statusCode).toBe(400);
+        expect(res.json().success).toBe(false);
+      });
+
+      it('cursor de um ID que não existe mais ainda continua depois dele', async () => {
+        const res = await players(`${qs}&limit=5&cursor=${encodeURIComponent(hid(5) + '@x')}`);
+        expect(res.statusCode).toBe(200);
+        expect(res.json().players.every((p: any) => p.id > hid(5) + '@x')).toBe(true);
+      });
+
+      it('sem a chave, a paginação também é 401', async () => {
+        expect((await players(`${qs}&limit=5`, {})).statusCode).toBe(401);
+      });
     });
   });
 

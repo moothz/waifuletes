@@ -1,6 +1,11 @@
 import { FastifyPluginAsync } from 'fastify';
 import { verifyApiKey } from '../../plugins/auth.js';
-import { EconomySummaryService, PLAYERS_MAX_WINDOW_MS, windowError } from '../../services/EconomySummaryService.js';
+import {
+  EconomySummaryService,
+  PLAYERS_MAX_WINDOW_MS,
+  PLAYERS_PAGE_MAX,
+  windowError,
+} from '../../services/EconomySummaryService.js';
 import { withBusinessSpan, setAttrs } from '../../telemetry.js';
 import { getEconomyParams } from '../../utils/economyParams.js';
 
@@ -72,7 +77,7 @@ export const privateEconomyRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/internal/economy/players', {
     schema: {
       description:
-        'Recorte por jogador da economia de Zinthos para o painel da Ravena: saldo atual, saldo no fim da janela e fluxos por motivo em [from, to). Janela de até 8 dias. Um pedido por vez: enquanto um roda, outro recebe 429 ECONOMY_BUSY.',
+        'Recorte por jogador da economia de Zinthos para o painel da Ravena: saldo atual, saldo no fim da janela e fluxos por motivo em [from, to). Janela de até 8 dias. Em páginas de até 1000 jogadores, em ordem de ID: `nextCursor` (null na última) vai em `cursor` no pedido seguinte. Um pedido por vez: enquanto um roda, outro recebe 429 ECONOMY_BUSY.',
       tags: ['Kakera & Economia (Privado)'],
       querystring: {
         type: 'object',
@@ -81,23 +86,27 @@ export const privateEconomyRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           from: { type: 'integer', minimum: 0, maximum: MAX_EPOCH_MS },
           to: { type: 'integer', minimum: 1, maximum: MAX_EPOCH_MS },
+          limit: { type: 'integer', minimum: 1, maximum: PLAYERS_PAGE_MAX, default: PLAYERS_PAGE_MAX },
+          cursor: { type: 'string', minLength: 1, maxLength: 512 },
         },
       },
     },
     handler: async (request, reply) => {
-      const { from, to } = request.query as { from: number; to: number };
+      const { from, to, limit, cursor } = request.query as { from: number; to: number; limit: number; cursor?: string };
       const now = Date.now();
 
       const result = await withBusinessSpan(
         'economy players',
-        { 'waifu.economy.window_ms': to - from },
+        { 'waifu.economy.window_ms': to - from, 'waifu.economy.page_limit': limit, 'waifu.economy.cursor': cursor !== undefined },
         async () => {
           const invalid = windowError(from, to, now, PLAYERS_MAX_WINDOW_MS);
           if (invalid) return { success: false as const, error: { code: 'INVALID_WINDOW', message: invalid } };
-          const players = await economyService.getPlayers(from, to, now);
+          const after = cursor ?? null;
+          const players = await economyService.getPlayers(from, to, now, { limit, after });
           setAttrs({
             'waifu.economy.players': players.players.length,
             'waifu.economy.flow_rows': players.flows.length,
+            'waifu.economy.has_more': players.nextCursor !== null,
           });
           return players;
         }
