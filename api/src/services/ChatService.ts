@@ -522,6 +522,19 @@ export class ChatService {
     });
   }
 
+  /** Moderação: o admin apaga qualquer mensagem da sala pública. */
+  async deletePublicAsAdmin(messageId: string) {
+    return withBusinessSpan('chat public.admin_delete', {}, async () => {
+      const { count } = await this.prisma.chatMessage.deleteMany({
+        where: { id: messageId, threadId: null },
+      });
+      if (count === 0) {
+        throw new DomainError('CHAT_MESSAGE_NOT_FOUND', 'Mensagem não encontrada na sala pública.', 404);
+      }
+      return { deleted: true };
+    });
+  }
+
   /** Bloqueia um jogador de enviar mensagem no chat (privado ou sala pública). */
   async blockFromChat(
     userIdOrPublicId: string,

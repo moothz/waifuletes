@@ -92,6 +92,8 @@
       .join('');
   }
 
+  const RARITY_EMOJI = { COMMON: '⚪', UNCOMMON: '🟢', RARE: '🔵', EPIC: '🟣', LEGENDARY: '⭐' };
+
   function listingHtml(listing, refs, canOffer) {
     const l = refs && refs.listings ? refs.listings[listing] : null;
     if (!l) return '<div class="chat-listing-card"><em>Classificado indisponível.</em></div>';
@@ -102,7 +104,7 @@
       <div class="chat-listing-card">
         <img src="${esc(l.character.imageUrl || '/media/characters/default.jpg')}" alt="" onerror="handleImgError(this)">
         <div class="chat-listing-info">
-          <strong>${esc(l.character.name)}</strong>
+          <strong>${RARITY_EMOJI[l.character.baseRarity] ? `<span class="chat-listing-rarity" title="${esc(l.character.baseRarity)}">${RARITY_EMOJI[l.character.baseRarity]}</span> ` : ''}<span class="chat-listing-name">${esc(l.character.name)}</span></strong>
           <span>${esc(l.character.series || '')}</span>
           <em>Procura: ${esc(l.interest || '—')}</em>
         </div>
@@ -110,15 +112,10 @@
       </div>`;
   }
 
-  function messageHtml(m, refs, opts) {
+  /* Uma mensagem (conteúdo + hora/ações). Mensagens seguidas do mesmo autor
+     entram como vários .chat-item dentro do mesmo .chat-bubble. */
+  function itemHtml(m, refs, opts) {
     const canOffer = !m.mine && m.kind === 'LISTING';
-    const isAdminAuthor = m.author && m.author.name && m.author.name.toLowerCase() === 'moothz';
-    const authorLabel = isAdminAuthor
-      ? `<span style="color: #dc2626; font-weight: 800;">🛡️ ${esc(m.author.name)}</span>`
-      : esc(m.author ? m.author.name : '');
-    const author = opts.showAuthor && m.author
-      ? `<button type="button" class="chat-author-btn" data-peer="${esc(m.author.publicId)}" title="Puxar conversa com ${esc(m.author.name)}">${authorLabel}</button>`
-      : '';
     const del = m.mine && opts.canDelete
       ? `<button type="button" class="chat-del-btn" data-msg="${esc(m.id)}" title="Apagar mensagem"><i class="fas fa-trash"></i></button>`
       : '';
@@ -129,11 +126,23 @@
     const content = m.kind === 'LISTING'
       ? `${text ? `<div class="chat-listing-text">${text}</div>` : ''}${listingHtml(m.listingId, refs, canOffer)}`
       : text;
-    const cls = ['chat-msg', m.mine ? 'mine' : '', opts.grouped ? 'grouped' : '', opts.animate ? 'chat-msg-new' : ''].filter(Boolean).join(' ');
+    const cls = ['chat-item', opts.animate && opts.joined ? 'chat-item-new' : ''].filter(Boolean).join(' ');
+    return `<div class="${cls}" data-id="${esc(m.id)}">${content}<div class="chat-msg-time">${fmtTime(m.createdAt)}${del}${flag}</div></div>`;
+  }
+
+  function messageHtml(m, refs, opts) {
+    const isAdminAuthor = m.author && m.author.name && m.author.name.toLowerCase() === 'moothz';
+    const authorLabel = isAdminAuthor
+      ? `<span style="color: #dc2626; font-weight: 800;">🛡️ ${esc(m.author.name)}</span>`
+      : esc(m.author ? m.author.name : '');
+    const author = opts.showAuthor && m.author
+      ? `<button type="button" class="chat-author-btn" data-peer="${esc(m.author.publicId)}" title="Puxar conversa com ${esc(m.author.name)}">${authorLabel}</button>`
+      : '';
+    const cls = ['chat-msg', m.mine ? 'mine' : '', opts.animate ? 'chat-msg-new' : ''].filter(Boolean).join(' ');
     return `
       <div class="${cls}" data-id="${esc(m.id)}">
-        ${opts.grouped ? '' : author}
-        <div class="chat-bubble">${content}<div class="chat-msg-time">${fmtTime(m.createdAt)}${del}${flag}</div></div>
+        ${author}
+        <div class="chat-bubble">${itemHtml(m, refs, opts)}</div>
       </div>`;
   }
 
@@ -172,7 +181,7 @@
   ];
 
   function openReportMenu(btn) {
-    const msg = btn.closest('.chat-msg');
+    const msg = btn.closest('.chat-item');
     if (!msg) return;
 
     const existing = msg.querySelector('.chat-report-menu');
@@ -208,7 +217,7 @@
   function openListingFromChat(listingId, container) {
     const card = container.querySelector(`.chat-offer-btn[data-listing="${listingId}"]`);
     const info = card ? card.closest('.chat-listing-card') : null;
-    const name = info ? (info.querySelector('strong')?.textContent || 'Personagem') : 'Personagem';
+    const name = info ? (info.querySelector('.chat-listing-name')?.textContent || 'Personagem') : 'Personagem';
     const interest = info ? (info.querySelector('em')?.textContent || '').replace(/^Procura:\s*/, '') : '';
     const img = info ? info.querySelector('img')?.src : '';
     if (typeof openOfferModal === 'function') openOfferModal(listingId, name, img, interest);
@@ -230,14 +239,15 @@
     return m.mine ? 'me' : 'peer';
   }
 
-  /* Diz se a mensagem continua o bloco da anterior (mesmo autor, até 5 min depois). */
-  function groupWithPrevious(container, m) {
+  /* Devolve o balão da mensagem anterior se esta continua o bloco dela
+     (mesmo autor, até 5 min depois); senão null. */
+  function groupTarget(container, m) {
     const prev = lastByContainer.get(container);
-    const key = authorKey(m);
     const ts = new Date(m.createdAt).getTime();
-    const grouped = Boolean(prev && prev.key === key && Number.isFinite(ts) && ts - prev.ts >= 0 && ts - prev.ts <= GROUP_WINDOW_MS);
-    lastByContainer.set(container, { key, ts });
-    return grouped;
+    if (!prev || !prev.bubble || !prev.bubble.isConnected) return null;
+    if (prev.key !== authorKey(m) || !Number.isFinite(ts)) return null;
+    const gap = ts - prev.ts;
+    return gap >= 0 && gap <= GROUP_WINDOW_MS ? prev.bubble : null;
   }
 
   function resetGrouping(container) {
@@ -306,8 +316,16 @@
     for (const m of messages) {
       if (seen.has(m.id)) continue;
       seen.add(m.id);
-      const grouped = groupWithPrevious(container, m);
-      container.insertAdjacentHTML('beforeend', messageHtml(m, refs, { ...baseOpts, grouped, animate }));
+      const bubble = groupTarget(container, m);
+      let target = bubble;
+      if (bubble) {
+        bubble.insertAdjacentHTML('beforeend', itemHtml(m, refs, { ...baseOpts, animate, joined: true }));
+      } else {
+        container.insertAdjacentHTML('beforeend', messageHtml(m, refs, { ...baseOpts, animate }));
+        target = container.lastElementChild.querySelector('.chat-bubble');
+      }
+      const ts = new Date(m.createdAt).getTime();
+      lastByContainer.set(container, { key: authorKey(m), ts, bubble: target });
       if (!m.mine) incoming += 1;
     }
     return incoming;

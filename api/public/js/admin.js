@@ -3184,6 +3184,19 @@ async function loadAdminPublicChat() {
       return;
     }
 
+    const refs = payload.data || {};
+    const bodyText = (m) => {
+      const text = String(m.body || '').replace(/\[\[c:(\d{1,9})\]\]/g, (_, id) => {
+        const c = refs.characters ? refs.characters[id] : null;
+        return `@${c ? c.name : 'personagem'}`;
+      });
+      if (m.kind === 'LISTING') {
+        const l = refs.listings ? refs.listings[m.listingId] : null;
+        const label = `📌 Classificado: ${l ? l.character.name : 'indisponível'}`;
+        return text ? `${text}\n${label}` : label;
+      }
+      return text;
+    };
     box.innerHTML = messages.map((m) => {
       const authorName = m.author?.name || 'Jogador';
       const isAdmin = authorName.toLowerCase() === 'moothz';
@@ -3193,11 +3206,14 @@ async function loadAdminPublicChat() {
       const time = m.createdAt ? new Date(m.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
       return `
         <div style="font-size: 13px; line-height: 1.4; padding: 6px 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 4px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; gap: 8px;">
             <span>${authorHtml}</span>
-            <span style="font-size: 11px; color: #94a3b8;">${time}</span>
+            <span style="font-size: 11px; color: #94a3b8; display: inline-flex; align-items: center; gap: 8px;">
+              ${time}
+              <button type="button" class="admin-chat-del-btn" data-msg="${escapeHtml(m.id)}" title="Apagar mensagem" aria-label="Apagar mensagem" style="background: none; border: none; cursor: pointer; color: #94a3b8; padding: 0;"><i class="fas fa-trash"></i></button>
+            </span>
           </div>
-          <div style="color: #1e293b; word-break: break-word;">${escapeHtml(m.text || '')}</div>
+          <div style="color: #1e293b; word-break: break-word; white-space: pre-wrap;">${escapeHtml(bodyText(m))}</div>
         </div>
       `;
     }).join('');
@@ -3211,6 +3227,30 @@ document.addEventListener('DOMContentLoaded', () => {
   const refreshBtn = document.getElementById('admin-public-chat-refresh');
   if (refreshBtn) {
     refreshBtn.addEventListener('click', () => loadAdminPublicChat());
+  }
+
+  const adminChatBox = document.getElementById('admin-public-chat-messages');
+  if (adminChatBox) {
+    adminChatBox.addEventListener('click', async (event) => {
+      const btn = event.target.closest('.admin-chat-del-btn');
+      if (!btn || btn.disabled) return;
+      if (!window.confirm('Apagar esta mensagem do chat público?')) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/admin/chat/public/messages/${encodeURIComponent(btn.dataset.msg)}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${adminToken}` },
+        });
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+          throw new Error(result?.error?.message || 'Erro ao apagar mensagem.');
+        }
+        await loadAdminPublicChat();
+      } catch (err) {
+        btn.disabled = false;
+        window.alert(err.message || 'Erro ao apagar mensagem.');
+      }
+    });
   }
 
   const chatForm = document.getElementById('admin-public-chat-form');

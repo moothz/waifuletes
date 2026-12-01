@@ -10,8 +10,8 @@
   padding: 8px 12px 16px 12px;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  max-height: 100dvh;
+  height: calc(100vh - var(--hub-bar-h, 0px));
+  max-height: calc(100dvh - var(--hub-bar-h, 0px));
   box-sizing: border-box;
   overflow: hidden;
   user-select: none;
@@ -1341,6 +1341,15 @@ body.dark-mode .btn-like-action.is-marry-ring:disabled {
   .waifinder-char-desc {
     max-height: 46px;
   }
+}
+
+/* Dentro do Hub a barra "Voltar ao hub" (44px) come altura: card e descrição enxutos, sem scroll na página */
+html.has-hub-bar .waifinder-card-img-wrap {
+  height: 52%;
+  min-height: 180px;
+}
+html.has-hub-bar .waifinder-char-desc {
+  max-height: 46px;
 }
 
 /* ── Tela "Pronto para os rolls!": cooldowns de casamento por raridade ── */

@@ -963,6 +963,30 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Apaga qualquer mensagem do chat público (moderação)
+   */
+  fastify.delete('/api/admin/chat/public/messages/:messageId', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Apaga uma mensagem do chat público no painel admin',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['messageId'],
+        properties: {
+          messageId: { type: 'string', minLength: 1, maxLength: 64 },
+        },
+      },
+    },
+    handler: async (request) => {
+      const { messageId } = request.params as { messageId: string };
+      const data = await chatService.deletePublicAsAdmin(messageId);
+      return { success: true, data };
+    },
+  });
+
+  /**
    * Listagem de usuários com contagem de harém, wishlist e busca por nome/número
    */
   fastify.get('/api/admin/users', {
