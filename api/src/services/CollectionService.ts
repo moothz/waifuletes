@@ -168,6 +168,29 @@ export class CollectionService {
     };
   }
 
+  private async resolveUserCollection<T extends { _count?: { select: { haremEntries: boolean } } }>(
+    userId: string,
+    identifier: string,
+    include?: T,
+  ) {
+    let collection = await this.prisma.userCollection.findFirst({
+      where: { userId, id: identifier },
+      ...(include ? { include } : {}),
+    });
+
+    if (!collection) {
+      collection = await this.prisma.userCollection.findFirst({
+        where: {
+          userId,
+          name: { equals: identifier, mode: 'insensitive' },
+        },
+        ...(include ? { include } : {}),
+      });
+    }
+
+    return collection;
+  }
+
   /**
    * Atualiza o nome ou descrição de uma coleção
    */
@@ -177,15 +200,7 @@ export class CollectionService {
       throw new DomainError('INVALID_IDENTIFIER', 'Informe o ID ou nome da coleção.', 400);
     }
 
-    const collection = await this.prisma.userCollection.findFirst({
-      where: {
-        userId,
-        OR: [
-          { id: identifier },
-          { name: { equals: identifier, mode: 'insensitive' } },
-        ],
-      },
-    });
+    const collection = await this.resolveUserCollection(userId, identifier);
 
     if (!collection) {
       throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
@@ -244,19 +259,12 @@ export class CollectionService {
       throw new DomainError('INVALID_IDENTIFIER', 'Informe o ID ou nome da coleção.', 400);
     }
 
-    // Procura por ID ou por nome
-    const collection = await this.prisma.userCollection.findFirst({
-      where: {
-        userId,
-        OR: [
-          { id: identifier },
-          { name: { equals: identifier, mode: 'insensitive' } },
-        ],
-      },
-      include: {
-        _count: { select: { haremEntries: true } },
-      },
-    });
+    // Procura por ID exato primeiro, depois por nome
+    const collection = (await this.resolveUserCollection(userId, identifier, {
+      _count: { select: { haremEntries: true } },
+    })) as (Awaited<ReturnType<typeof this.prisma.userCollection.findFirst>> & {
+      _count: { haremEntries: number };
+    }) | null;
 
     if (!collection) {
       throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
@@ -286,15 +294,7 @@ export class CollectionService {
       throw new DomainError('INVALID_PARAMS', 'Informe a coleção e o ID do personagem.', 400);
     }
 
-    const collection = await this.prisma.userCollection.findFirst({
-      where: {
-        userId,
-        OR: [
-          { id: colIdentifier },
-          { name: { equals: colIdentifier, mode: 'insensitive' } },
-        ],
-      },
-    });
+    const collection = await this.resolveUserCollection(userId, colIdentifier);
 
     if (!collection) {
       throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
@@ -324,8 +324,8 @@ export class CollectionService {
     }
 
     if (!haremEntry) {
-      // Fallback buscando pelo nome exato do personagem no harém
-      haremEntry = await this.prisma.haremEntry.findFirst({
+      // Fallback buscando pelo nome exato do personagem no harém (rejeita ambiguidade)
+      const matches = await this.prisma.haremEntry.findMany({
         where: {
           userId,
           character: {
@@ -333,7 +333,19 @@ export class CollectionService {
           },
         },
         include: { character: true },
+        take: 5,
       });
+      if (matches.length > 1) {
+        const candidates = matches
+          .map((m) => `${m.character.name} (${m.character.series}) [${m.characterId}]`)
+          .join(', ');
+        throw new DomainError(
+          'AMBIGUOUS_CHARACTER_NAME',
+          `Você possui mais de um personagem chamado "${charId}". Informe o ID exato: ${candidates}.`,
+          409,
+        );
+      }
+      haremEntry = matches[0] ?? null;
     }
 
     if (!haremEntry) {
@@ -389,7 +401,7 @@ export class CollectionService {
     }
 
     if (!haremEntry) {
-      haremEntry = await this.prisma.haremEntry.findFirst({
+      const matches = await this.prisma.haremEntry.findMany({
         where: {
           userId,
           character: {
@@ -397,7 +409,19 @@ export class CollectionService {
           },
         },
         include: { character: true, collection: true },
+        take: 5,
       });
+      if (matches.length > 1) {
+        const candidates = matches
+          .map((m) => `${m.character.name} (${m.character.series}) [${m.characterId}]`)
+          .join(', ');
+        throw new DomainError(
+          'AMBIGUOUS_CHARACTER_NAME',
+          `Você possui mais de um personagem chamado "${charId}". Informe o ID exato: ${candidates}.`,
+          409,
+        );
+      }
+      haremEntry = matches[0] ?? null;
     }
 
     if (!haremEntry) {
@@ -466,15 +490,7 @@ export class CollectionService {
       throw new DomainError('INVALID_IDENTIFIER', 'Informe o ID ou nome da coleção.', 400);
     }
 
-    const collection = await this.prisma.userCollection.findFirst({
-      where: {
-        userId,
-        OR: [
-          { id: identifier },
-          { name: { equals: identifier, mode: 'insensitive' } },
-        ],
-      },
-    });
+    const collection = await this.resolveUserCollection(userId, identifier);
 
     if (!collection) {
       throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
@@ -503,15 +519,7 @@ export class CollectionService {
       throw new DomainError('INVALID_IDENTIFIER', 'Informe o ID ou nome da coleção.', 400);
     }
 
-    const collection = await this.prisma.userCollection.findFirst({
-      where: {
-        userId,
-        OR: [
-          { id: identifier },
-          { name: { equals: identifier, mode: 'insensitive' } },
-        ],
-      },
-    });
+    const collection = await this.resolveUserCollection(userId, identifier);
 
     if (!collection) {
       throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);

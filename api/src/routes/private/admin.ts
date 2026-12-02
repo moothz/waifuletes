@@ -580,14 +580,30 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (!character) {
-        character = await fastify.prisma.character.findFirst({
+        const matches = await fastify.prisma.character.findMany({
           where: {
             name: { equals: cleanId, mode: 'insensitive' },
           },
           include: {
             haremEntries: true,
           },
+          take: 5,
         });
+
+        if (matches.length > 1) {
+          const candidates = matches
+            .map((c) => `${c.name} (${c.series}) [${c.id}]`)
+            .join(', ');
+          return reply.status(409).send({
+            success: false,
+            error: {
+              code: 'AMBIGUOUS_CHARACTER_NAME',
+              message: `Há mais de um personagem chamado "${cleanId}". Informe o ID exato: ${candidates}.`,
+            },
+          });
+        }
+
+        character = matches[0] ?? null;
       }
 
       if (!character) {

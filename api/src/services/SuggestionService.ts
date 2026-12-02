@@ -1795,11 +1795,25 @@ export class SuggestionService {
     }
 
     if (!character) {
-      character = await this.prisma.character.findFirst({
+      const matches = await this.prisma.character.findMany({
         where: {
           name: { equals: cleanId, mode: 'insensitive' },
         },
+        take: 5,
       });
+
+      if (matches.length > 1) {
+        const candidates = matches
+          .map((c) => `${c.name} (${c.series}) [${c.id}]`)
+          .join(', ');
+        throw new DomainError(
+          'AMBIGUOUS_CHARACTER_NAME',
+          `Há mais de um personagem chamado "${cleanId}". Informe o ID exato para desativar: ${candidates}.`,
+          409,
+        );
+      }
+
+      character = matches[0] ?? null;
     }
     if (!character) return null;
 

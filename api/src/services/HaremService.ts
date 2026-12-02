@@ -174,7 +174,7 @@ export class HaremService {
       });
     }
     if (!entry) {
-      entry = await this.prisma.haremEntry.findFirst({
+      const matches = await this.prisma.haremEntry.findMany({
         where: {
           userId,
           character: {
@@ -182,7 +182,19 @@ export class HaremService {
           },
         },
         include: { character: true },
+        take: 5,
       });
+      if (matches.length > 1) {
+        const candidates = matches
+          .map((m) => `${m.character.name} (${m.character.series}) [${m.characterId}]`)
+          .join(', ');
+        throw new DomainError(
+          'AMBIGUOUS_CHARACTER_NAME',
+          `Você possui mais de um personagem chamado "${charId}". Informe o ID exato: ${candidates}.`,
+          409,
+        );
+      }
+      entry = matches[0] ?? null;
     }
     if (!entry) {
       throw new DomainError('NOT_IN_HAREM', 'Você não é casado com este personagem.', 404);

@@ -228,18 +228,58 @@ export class WishlistService {
   }
 
   async removeFromWishlist(userId: string, characterId: string) {
-    const character = await this.characterService.findCharacter(characterId);
-    const targetId = character ? character.id : characterId;
+    const trimmed = String(characterId || '').trim();
+    const lower = trimmed.toLowerCase();
 
-    const existing = await this.prisma.wishlistEntry.findFirst({
-      where: {
-        userId,
-        OR: [
-          { characterId: targetId },
-          { characterId: characterId },
-        ],
-      },
+    // 1. Prioriza busca por ID exato na wishlist do próprio usuário
+    let existing = await this.prisma.wishlistEntry.findFirst({
+      where: { userId, characterId: trimmed },
     });
+
+    if (!existing && lower !== trimmed) {
+      existing = await this.prisma.wishlistEntry.findFirst({
+        where: { userId, characterId: lower },
+      });
+    }
+
+    // 2. Fallback por nome exato dentro da própria wishlist do usuário (rejeita ambiguidade)
+    if (!existing && trimmed) {
+      const matches = await this.prisma.wishlistEntry.findMany({
+        where: {
+          userId,
+          character: {
+            name: { equals: trimmed, mode: 'insensitive' },
+          },
+        },
+        include: { character: true },
+        take: 5,
+      });
+
+      if (matches.length > 1) {
+        const candidates = matches
+          .map((m) => `${m.character.name} (${m.character.series}) [${m.characterId}]`)
+          .join(', ');
+        return {
+          success: false,
+          error: {
+            code: 'AMBIGUOUS_CHARACTER_NAME',
+            message: `Você possui mais de um personagem chamado "${trimmed}" na sua wishlist. Informe o ID exato: ${candidates}.`,
+          },
+        };
+      }
+
+      existing = matches[0] ?? null;
+    }
+
+    // 3. Fallback final via findCharacter (suporta numericId ou slug normalizado)
+    if (!existing && trimmed) {
+      const character = await this.characterService.findCharacter(trimmed);
+      if (character) {
+        existing = await this.prisma.wishlistEntry.findFirst({
+          where: { userId, characterId: character.id },
+        });
+      }
+    }
 
     if (!existing) {
       return {
@@ -255,8 +295,8 @@ export class WishlistService {
       where: { id: existing.id },
     });
 
-    if (targetId) {
-      this.characterService.updateCharacterScore(targetId).catch(() => {});
+    if (existing.characterId) {
+      this.characterService.updateCharacterScore(existing.characterId).catch(() => {});
     }
 
     return {
