@@ -162,23 +162,28 @@ export class HaremService {
 
   private async findOwnedEntry(userId: string, characterId: string) {
     const charId = (characterId || '').trim();
-    const entry =
-      (await this.prisma.haremEntry.findUnique({
-        where: { userId_characterId: { userId, characterId: charId } },
+    const charIdLower = charId.toLowerCase();
+    let entry = await this.prisma.haremEntry.findUnique({
+      where: { userId_characterId: { userId, characterId: charId } },
+      include: { character: true },
+    });
+    if (!entry && charIdLower !== charId) {
+      entry = await this.prisma.haremEntry.findUnique({
+        where: { userId_characterId: { userId, characterId: charIdLower } },
         include: { character: true },
-      })) ||
-      (await this.prisma.haremEntry.findFirst({
+      });
+    }
+    if (!entry) {
+      entry = await this.prisma.haremEntry.findFirst({
         where: {
           userId,
           character: {
-            OR: [
-              { id: { equals: charId, mode: 'insensitive' } },
-              { name: { equals: charId, mode: 'insensitive' } },
-            ],
+            name: { equals: charId, mode: 'insensitive' },
           },
         },
         include: { character: true },
-      }));
+      });
+    }
     if (!entry) {
       throw new DomainError('NOT_IN_HAREM', 'Você não é casado com este personagem.', 404);
     }

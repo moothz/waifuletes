@@ -48,7 +48,7 @@ describe('💔 Divórcio encerra anúncios nos classificados', () => {
       $transaction: async (cb: any) => cb(tx),
       $queryRaw: async () => [{ count: BigInt(0) }],
       haremEntry: {
-        findFirst: async () => ({
+        findUnique: async () => ({
           id: 'harem_1',
           userId: 'user1',
           characterId: 'char_makima',

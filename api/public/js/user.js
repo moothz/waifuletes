@@ -4024,7 +4024,8 @@ async function openDivorceModal(charId, charName) {
   const drPenaltyDesc = document.getElementById('divorce-modal-dr-penalty-desc');
 
   if (textEl) {
-    textEl.innerHTML = `Tem certeza que deseja divorciar de <strong>${escapeHtml(charName)}</strong>?`;
+    const seriesLabel = entry?.character?.series ? ` (${escapeHtml(entry.character.series)})` : '';
+    textEl.innerHTML = `Tem certeza que deseja divorciar de <strong>${escapeHtml(charName)}</strong>${seriesLabel}?`;
   }
   if (amountEl) {
     amountEl.textContent = 'Calculando...';
@@ -4052,6 +4053,11 @@ async function openDivorceModal(charId, charName) {
           ? '<span style="color: #ec4899; font-size: 11px; margin-left: 4px;">(💖 Dourado)</span>'
           : '';
         amountEl.innerHTML = `+${formatted} Zinthos ${bonusTag} ${soulmateTag}`;
+      }
+
+    // Atualiza o texto do modal com a série exata retornada pelo servidor
+      if (textEl && data.character?.series) {
+        textEl.innerHTML = `Tem certeza que deseja divorciar de <strong>${escapeHtml(data.character.name || charName)}</strong> (${escapeHtml(data.character.series)})?`;
       }
 
       // Painel informativo de Diminishing Returns (DR)
@@ -4134,12 +4140,13 @@ async function executeDivorce() {
       : '';
     Api.showToast(`Divórcio de ${name} realizado com sucesso!${refundedMsg}`, '💔');
 
-    // Remove do DOM
-    const card = document.getElementById(`harem-card-${id}`);
+    // Remove do DOM (usando o characterId efetivamente divorciado pelo servidor)
+    const divorcedId = res.data?.character?.id || id;
+    const card = document.getElementById(`harem-card-${divorcedId}`);
     if (card) card.remove();
 
     // Atualiza contadores
-    userSessionData.harem = (userSessionData.harem || []).filter(h => h.character.id !== id);
+    userSessionData.harem = (userSessionData.harem || []).filter(h => h.character.id !== divorcedId);
     if (userSessionData.totalHarem !== undefined && userSessionData.totalHarem > 0) {
       userSessionData.totalHarem--;
     }

@@ -132,7 +132,7 @@ describe('💔 Soft Limite Diário de Divórcio por Raridade', () => {
     it('deve projetar corretamente o tier e o aviso do próximo divórcio no preview', async () => {
       const mockPrisma: any = {
         haremEntry: {
-          findFirst: async () => ({
+          findUnique: async () => ({
             id: 'harem1',
             userId: 'user1',
             characterId: 'char_makima',

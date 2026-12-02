@@ -311,16 +311,25 @@ export class CollectionService {
       include: { character: true },
     });
 
+    if (!haremEntry && charId.toLowerCase() !== charId) {
+      haremEntry = await this.prisma.haremEntry.findUnique({
+        where: {
+          userId_characterId: {
+            userId,
+            characterId: charId.toLowerCase(),
+          },
+        },
+        include: { character: true },
+      });
+    }
+
     if (!haremEntry) {
-      // Tenta fallback buscando pelo slug/nome do personagem no harém
+      // Fallback buscando pelo nome exato do personagem no harém
       haremEntry = await this.prisma.haremEntry.findFirst({
         where: {
           userId,
           character: {
-            OR: [
-              { id: { equals: charId, mode: 'insensitive' } },
-              { name: { equals: charId, mode: 'insensitive' } },
-            ],
+            name: { equals: charId, mode: 'insensitive' },
           },
         },
         include: { character: true },
@@ -367,15 +376,24 @@ export class CollectionService {
       include: { character: true, collection: true },
     });
 
+    if (!haremEntry && charId.toLowerCase() !== charId) {
+      haremEntry = await this.prisma.haremEntry.findUnique({
+        where: {
+          userId_characterId: {
+            userId,
+            characterId: charId.toLowerCase(),
+          },
+        },
+        include: { character: true, collection: true },
+      });
+    }
+
     if (!haremEntry) {
       haremEntry = await this.prisma.haremEntry.findFirst({
         where: {
           userId,
           character: {
-            OR: [
-              { id: { equals: charId, mode: 'insensitive' } },
-              { name: { equals: charId, mode: 'insensitive' } },
-            ],
+            name: { equals: charId, mode: 'insensitive' },
           },
         },
         include: { character: true, collection: true },

@@ -246,23 +246,121 @@ export class DivorceService {
   }
 
   /**
-   * Consulta a estimativa de reembolso de divórcio antes da confirmação
+   * Resolve a entrada do harém priorizando estritamente match exato de ID antes de buscar por nome.
+   * Evita que um ID curto (ex.: "asta") colida com o nome de outro personagem no harém (ex.: "asta-black-clover" com name="Asta").
    */
-  async previewDivorce(userId: string, characterId: string) {
-    const haremEntry = await this.prisma.haremEntry.findFirst({
+  private async resolveHaremEntry(userId: string, characterId: string) {
+    const trimmed = (characterId || '').trim();
+    if (!trimmed) {
+      return {
+        entry: null,
+        ambiguous: false as const,
+        matches: [] as Array<{ id: string; name: string; series: string }>,
+      };
+    }
+
+    // 1. Match exato pela chave composta (userId, characterId)
+    let haremEntry = await this.prisma.haremEntry.findUnique({
       where: {
-        userId,
-        OR: [
-          { characterId },
-          { character: { id: characterId.toLowerCase().trim() } },
-          { character: { name: { equals: characterId.trim(), mode: 'insensitive' } } },
-        ],
+        userId_characterId: {
+          userId,
+          characterId: trimmed,
+        },
       },
       include: {
         character: true,
         collection: true,
       },
     });
+
+    if (haremEntry) {
+      return {
+        entry: haremEntry,
+        ambiguous: false as const,
+        matches: [] as Array<{ id: string; name: string; series: string }>,
+      };
+    }
+
+    // 2. Match pelo ID normalizado em lowercase (ex.: usuário digitou ID com maiúsculas)
+    const lower = trimmed.toLowerCase();
+    if (lower !== trimmed) {
+      haremEntry = await this.prisma.haremEntry.findUnique({
+        where: {
+          userId_characterId: {
+            userId,
+            characterId: lower,
+          },
+        },
+        include: {
+          character: true,
+          collection: true,
+        },
+      });
+
+      if (haremEntry) {
+        return {
+          entry: haremEntry,
+          ambiguous: false as const,
+          matches: [] as Array<{ id: string; name: string; series: string }>,
+        };
+      }
+    }
+
+    // 3. Fallback por nome exato (case-insensitive) apenas se nenhum ID exato existir no harém
+    const nameMatches = await this.prisma.haremEntry.findMany({
+      where: {
+        userId,
+        character: {
+          name: { equals: trimmed, mode: 'insensitive' },
+        },
+      },
+      include: {
+        character: true,
+        collection: true,
+      },
+      take: 5,
+    });
+
+    if (nameMatches.length === 1) {
+      return {
+        entry: nameMatches[0],
+        ambiguous: false as const,
+        matches: [] as Array<{ id: string; name: string; series: string }>,
+      };
+    }
+
+    if (nameMatches.length > 1) {
+      return {
+        entry: null,
+        ambiguous: true as const,
+        matches: nameMatches.map((m) => ({
+          id: m.character.id,
+          name: m.character.name,
+          series: m.character.series,
+        })),
+      };
+    }
+
+    return {
+      entry: null,
+      ambiguous: false as const,
+      matches: [] as Array<{ id: string; name: string; series: string }>,
+    };
+  }
+
+  /**
+   * Consulta a estimativa de reembolso de divórcio antes da confirmação
+   */
+  async previewDivorce(userId: string, characterId: string) {
+    const resolved = await this.resolveHaremEntry(userId, characterId);
+    if (resolved.ambiguous) {
+      const options = resolved.matches.map((m) => `${m.id} (${m.series})`).join(', ');
+      throw new DomainError(
+        'AMBIGUOUS_CHARACTER_NAME',
+        `Você possui mais de um personagem com esse nome. Informe o ID exato: ${options}.`
+      );
+    }
+    const haremEntry = resolved.entry;
 
     if (!haremEntry) {
       throw new DomainError('CHARACTER_NOT_IN_HAREM', 'Você não possui este personagem no seu harém.');
@@ -335,6 +433,7 @@ export class DivorceService {
       character: {
         id: character.id,
         name: character.name,
+        series: character.series,
         rarity: character.baseRarity,
       },
     };
@@ -345,21 +444,19 @@ export class DivorceService {
   }
 
   private async divorceImpl(userId: string, characterId: string) {
-    // 1. Localizar o personagem (flexível)
-    let haremEntry = await this.prisma.haremEntry.findFirst({
-      where: {
-        userId,
-        OR: [
-          { characterId },
-          { character: { id: characterId.toLowerCase().trim() } },
-          { character: { name: { equals: characterId.trim(), mode: 'insensitive' } } },
-        ],
-      },
-      include: {
-        character: true,
-        collection: true,
-      },
-    });
+    // 1. Localizar o personagem priorizando estritamente ID exato antes de nome
+    const resolved = await this.resolveHaremEntry(userId, characterId);
+    if (resolved.ambiguous) {
+      const options = resolved.matches.map((m) => `${m.id} (${m.series})`).join(', ');
+      return {
+        success: false,
+        error: {
+          code: 'AMBIGUOUS_CHARACTER_NAME',
+          message: `Você possui mais de um personagem com esse nome. Informe o ID exato: ${options}.`,
+        },
+      };
+    }
+    const haremEntry = resolved.entry;
 
     if (!haremEntry) {
       return {
@@ -537,6 +634,7 @@ export class DivorceService {
         character: {
           id: character.id,
           name: character.name,
+          series: character.series,
           rarity: character.baseRarity,
         },
       },
@@ -776,16 +874,18 @@ export class DivorceService {
   }
 
   async forceDivorce(userId: string, characterId: string) {
-    const haremEntry = await this.prisma.haremEntry.findFirst({
-      where: {
-        userId,
-        OR: [
-          { characterId },
-          { character: { id: characterId.toLowerCase().trim() } },
-          { character: { name: { equals: characterId.trim(), mode: 'insensitive' } } },
-        ],
-      },
-    });
+    const resolved = await this.resolveHaremEntry(userId, characterId);
+    if (resolved.ambiguous) {
+      const options = resolved.matches.map((m) => `${m.id} (${m.series})`).join(', ');
+      return {
+        success: false,
+        error: {
+          code: 'AMBIGUOUS_CHARACTER_NAME',
+          message: `Mais de um personagem corresponde a "${characterId}" no harém de ${userId}. Use o ID exato: ${options}.`,
+        },
+      };
+    }
+    const haremEntry = resolved.entry;
 
     if (!haremEntry) {
       return {

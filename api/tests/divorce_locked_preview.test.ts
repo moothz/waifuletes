@@ -16,7 +16,7 @@ describe('DivorceService - Preview de Divórcio Bloqueado e Integridade Mutativa
   it('previewDivorce deve retornar valor de reembolso e isLocked=true para personagem com isLocked=true sem lançar DomainError', async () => {
     const mockPrisma: any = {
       haremEntry: {
-        findFirst: async () => ({
+        findUnique: async () => ({
           id: 'entry_locked_1',
           userId: 'user_1',
           characterId: 'char_asuka',
@@ -54,7 +54,7 @@ describe('DivorceService - Preview de Divórcio Bloqueado e Integridade Mutativa
   it('previewDivorce deve retornar isLocked=true quando a coleção do personagem estiver travada', async () => {
     const mockPrisma: any = {
       haremEntry: {
-        findFirst: async () => ({
+        findUnique: async () => ({
           id: 'entry_locked_col',
           userId: 'user_1',
           characterId: 'char_rei',
@@ -95,7 +95,7 @@ describe('DivorceService - Preview de Divórcio Bloqueado e Integridade Mutativa
   it('previewDivorce deve retornar isLocked=false para personagem desbloqueado', async () => {
     const mockPrisma: any = {
       haremEntry: {
-        findFirst: async () => ({
+        findUnique: async () => ({
           id: 'entry_unlocked',
           userId: 'user_1',
           characterId: 'char_shinji',
@@ -132,7 +132,7 @@ describe('DivorceService - Preview de Divórcio Bloqueado e Integridade Mutativa
   it('divorce mutativo deve continuar bloqueando estritamente personagem travado', async () => {
     const mockPrisma: any = {
       haremEntry: {
-        findFirst: async () => ({
+        findUnique: async () => ({
           id: 'entry_locked_1',
           userId: 'user_1',
           characterId: 'char_asuka',
@@ -160,7 +160,7 @@ describe('DivorceService - Preview de Divórcio Bloqueado e Integridade Mutativa
   it('divorce mutativo deve continuar bloqueando estritamente coleção travada', async () => {
     const mockPrisma: any = {
       haremEntry: {
-        findFirst: async () => ({
+        findUnique: async () => ({
           id: 'entry_locked_col',
           userId: 'user_1',
           characterId: 'char_rei',
