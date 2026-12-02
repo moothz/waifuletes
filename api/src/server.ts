@@ -222,6 +222,14 @@ async function buildServer() {
     return sendHtmlNoCache(reply, 'calculadora-chances.html');
   });
 
+  fastify.get('/reset', async (req, reply) => {
+    return sendHtmlNoCache(reply, 'reset.html');
+  });
+
+  fastify.get('/season-end', async (req, reply) => {
+    return sendHtmlNoCache(reply, 'reset.html');
+  });
+
   // Esvazia a fila de spans no encerramento (teto de 3 s; no-op sem telemetria).
   fastify.addHook('onClose', async () => {
     await (globalThis as any).__OTEL_SHUTDOWN?.();
