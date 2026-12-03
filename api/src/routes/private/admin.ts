@@ -5,6 +5,7 @@ import { CooldownService } from '../../services/CooldownService.js';
 import { DivorceService } from '../../services/DivorceService.js';
 import { MarryService } from '../../services/MarryService.js';
 import { HostingFeeService } from '../../services/HostingFeeService.js';
+import { MudaeRankSyncService } from '../../services/MudaeRankSyncService.js';
 import { NotificationService } from '../../services/NotificationService.js';
 import { parseManifestString } from '../../utils/manifestLoader.js';
 import { calculateDivorceRefund } from '../../utils/rarityCalculator.js';
@@ -20,6 +21,12 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
   const marryService = new MarryService(fastify.prisma, cooldownService, characterService);
   const notificationService = new NotificationService(fastify.prisma);
   const hostingFeeService = new HostingFeeService(fastify.prisma, fastify.redis, notificationService, divorceService);
+  const mudaeRankSyncService =
+    fastify.mudaeRankSyncService ??
+    new MudaeRankSyncService(fastify.prisma, characterService, fastify.redis, {
+      onCatalogUpdated: () => fastify.rollService?.invalidatePool(),
+      logger: fastify.log,
+    });
 
   fastify.addHook('preHandler', verifyApiKey);
 
@@ -885,6 +892,109 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
           error: { code: 'HOSTING_FEE_ERROR', message: err.message },
         });
       }
+    },
+  });
+
+  // Sincronizar ranks do Mudae (backfill ou completo) e ajustar raridades nas faixas oficiais
+  fastify.post('/admin/mudae-sync', {
+    schema: {
+      description:
+        'Dispara sincronização/backfill de ranks do Mudae, promoção automática de raridade nas faixas oficiais e recálculo de waifuRank',
+      tags: ['Administração (Privado)'],
+      body: {
+        type: 'object',
+        properties: {
+          mode: { type: 'string', enum: ['full', 'backfill', 'targeted'], default: 'backfill' },
+          dryRun: { type: 'boolean', default: false },
+          onlyMissing: { type: 'boolean' },
+          updateRarity: { type: 'boolean', default: true },
+          allowDowngrade: { type: 'boolean', default: false },
+          maxPages: { type: 'integer', minimum: 0, maximum: 10000 },
+          startPage: { type: 'integer', minimum: 0, maximum: 10000 },
+          includeTargetedLookup: { type: 'boolean' },
+          maxTargetedLookups: { type: 'integer', minimum: 0, maximum: 5000 },
+          force: { type: 'boolean', default: false },
+          async: { type: 'boolean', default: true },
+        },
+        additionalProperties: false,
+      },
+    },
+    handler: async (request, reply) => {
+      const body = (request.body as any) || {};
+      const runAsync = body.async !== false;
+      const options = {
+        mode: body.mode ?? 'backfill',
+        dryRun: body.dryRun ?? false,
+        onlyMissing: body.onlyMissing,
+        updateRarity: body.updateRarity ?? true,
+        allowDowngrade: body.allowDowngrade ?? false,
+        maxPages: body.maxPages,
+        startPage: body.startPage,
+        includeTargetedLookup: body.includeTargetedLookup,
+        maxTargetedLookups: body.maxTargetedLookups,
+        force: body.force ?? false,
+      };
+
+      if (runAsync) {
+        const current = await mudaeRankSyncService.getStatus();
+        if (current.running) {
+          return reply.status(409).send({
+            success: false,
+            error: {
+              code: 'MUDAE_SYNC_ALREADY_RUNNING',
+              message: 'Já existe uma sincronização de ranks do Mudae em andamento.',
+            },
+          });
+        }
+
+        mudaeRankSyncService.runSync(options).catch((err: any) => {
+          fastify.log.error({ err: err?.message || err }, 'Falha na sincronização assíncrona de ranks do Mudae');
+        });
+
+        return reply.status(202).send({
+          success: true,
+          data: {
+            started: true,
+            mode: options.mode,
+            dryRun: options.dryRun,
+            message: 'Sincronização de ranks do Mudae iniciada em segundo plano. Acompanhe via GET /admin/mudae-sync/status.',
+          },
+        });
+      }
+
+      const summary = await mudaeRankSyncService.runSync(options);
+      return reply.send({ success: true, data: summary });
+    },
+  });
+
+  // Consultar status e progresso da sincronização de ranks do Mudae
+  fastify.get('/admin/mudae-sync/status', {
+    schema: {
+      description: 'Retorna o progresso atual e o resumo da última sincronização de ranks do Mudae',
+      tags: ['Administração (Privado)'],
+    },
+    handler: async (_request, reply) => {
+      const status = await mudaeRankSyncService.getStatus();
+      return reply.send({ success: true, data: status });
+    },
+  });
+
+  // Recalcular rank interno (popularityScore, waifuRank e rarity_rank) sob demanda
+  fastify.post('/admin/waifu-ranks/recalculate', {
+    schema: {
+      description: 'Recalcula em lote popularityScore, waifuRank e rarity_rank de todos os personagens ativos',
+      tags: ['Administração (Privado)'],
+    },
+    handler: async (_request, reply) => {
+      const updatedCount = await characterService.recalculateAllWaifuRanks();
+      fastify.rollService?.invalidatePool();
+      return reply.send({
+        success: true,
+        data: {
+          updatedCount,
+          message: `Rank interno recalculado para ${updatedCount} personagens ativos.`,
+        },
+      });
     },
   });
 };

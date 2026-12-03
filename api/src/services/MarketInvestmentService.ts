@@ -864,6 +864,8 @@ export class MarketInvestmentService {
       'waifu.market.became_soulmate': Boolean((result as any).becameSoulmate),
     });
 
+    this.characterService.updateCharacterScore(character.id).catch(() => {});
+
     if (params.notifyRavena !== false && result.acquired && character.baseRarity === 'LEGENDARY') {
       fetch(`${config.RAVENA_API_URL}/api/market/notify-legendary-marriage`, {
         method: 'POST',

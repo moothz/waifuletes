@@ -6,6 +6,19 @@ import { ManifestCharacter } from '../utils/manifestLoader.js';
 import { RARITY_BASE_WEIGHTS } from '../utils/rarityCalculator.js';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
+import { withBusinessSpan, setAttrs } from '../telemetry.js';
+
+export const POPULARITY_SCORE_WEIGHTS = {
+  LIKE: 10,
+  WISHLIST: 5,
+  CLAIMED: 5,
+  FAVORITE: 5,
+  KEY: 2,
+  CLAIM_HISTORY: 2,
+  MARKET_TRADE: 15,
+  COVET: 4,
+  INVESTMENT_SHARE: 3,
+} as const;
 
 export interface CharacterFilter {
   series?: string;
@@ -19,6 +32,7 @@ export interface CharacterFilter {
   sort?: string;
   status?: 'all' | 'active' | 'inactive';
   isActive?: boolean;
+  excludeMythics?: boolean;
 }
 
 export function slugify(text: string): string {
@@ -246,6 +260,8 @@ export class CharacterService {
         where.baseRarity = filter.rarity as Rarity;
         where.isMythic = false;
       }
+    } else if (filter.excludeMythics) {
+      where.isMythic = false;
     }
     if (filter.gender) {
       where.gender = filter.gender;
@@ -641,7 +657,8 @@ export class CharacterService {
 
   /**
    * Calcula o score de popularidade unificado da waifu:
-   * Score = (likes * 10) + (wishlists * 5) + (casado * 5) + (favorita * 5) + (chaves * 2) + bonusMudae
+   * Score = (likes * 10) + (wishlists * 5) + (casado * 5) + (favorita * 5) + (chaves * 2)
+   *       + (claimCount * 2) + (negociacoesLoja * 15) + (cobicas * 4) + (cotasInvestidas * 3) + bonusMudae
    */
   calculatePopularityScore(char: {
     likeCount?: number;
@@ -649,32 +666,67 @@ export class CharacterService {
     isClaimed?: boolean;
     isFavorite?: boolean;
     keys?: number;
+    claimCount?: number;
+    marketTradesCount?: number;
+    covetsCount?: number;
+    investmentShares?: number;
     rank?: number | null;
   }): number {
-    const likesScore = (char.likeCount || 0) * 10;
-    const wishScore = (char.wishlistCount || 0) * 5;
-    const claimScore = char.isClaimed ? 5 : 0;
-    const favoriteScore = char.isFavorite ? 5 : 0;
-    const keysScore = (char.keys || 0) * 2;
-    const mudaeBonus = char.rank ? Math.max(0, Math.floor((10000 - char.rank) / 100)) : 0;
-    return likesScore + wishScore + claimScore + favoriteScore + keysScore + mudaeBonus;
+    const likesScore = (char.likeCount || 0) * POPULARITY_SCORE_WEIGHTS.LIKE;
+    const wishScore = (char.wishlistCount || 0) * POPULARITY_SCORE_WEIGHTS.WISHLIST;
+    const claimScore = char.isClaimed ? POPULARITY_SCORE_WEIGHTS.CLAIMED : 0;
+    const favoriteScore = char.isFavorite ? POPULARITY_SCORE_WEIGHTS.FAVORITE : 0;
+    const keysScore = (char.keys || 0) * POPULARITY_SCORE_WEIGHTS.KEY;
+    const claimHistoryScore = (char.claimCount || 0) * POPULARITY_SCORE_WEIGHTS.CLAIM_HISTORY;
+    const marketTradesScore = (char.marketTradesCount || 0) * POPULARITY_SCORE_WEIGHTS.MARKET_TRADE;
+    const covetsScore = (char.covetsCount || 0) * POPULARITY_SCORE_WEIGHTS.COVET;
+    const investmentsScore = (char.investmentShares || 0) * POPULARITY_SCORE_WEIGHTS.INVESTMENT_SHARE;
+    const mudaeBonus = char.rank && char.rank > 0 ? Math.max(0, Math.floor((10000 - char.rank) / 100)) : 0;
+    return (
+      likesScore +
+      wishScore +
+      claimScore +
+      favoriteScore +
+      keysScore +
+      claimHistoryScore +
+      marketTradesScore +
+      covetsScore +
+      investmentsScore +
+      mudaeBonus
+    );
   }
 
   /**
    * Recalcula pontualmente o popularityScore de um personagem
    */
   async updateCharacterScore(characterId: string): Promise<number> {
-    const char = await this.prisma.character.findUnique({
-      where: { id: characterId },
-      include: {
-        haremEntries: {
-          select: { id: true, keys: true, isFavorite: true },
+    const [char, completedListingsCount, offerTradeRows, investmentAgg] = await Promise.all([
+      this.prisma.character.findUnique({
+        where: { id: characterId },
+        include: {
+          haremEntries: {
+            select: { id: true, keys: true, isFavorite: true },
+          },
+          _count: {
+            select: { wishlists: true, covets: true },
+          },
         },
-        _count: {
-          select: { wishlists: true },
-        },
-      },
-    });
+      }),
+      this.prisma.marketListing.count({
+        where: { characterId, status: 'COMPLETED' },
+      }),
+      this.prisma.$queryRaw<{ cnt: bigint }[]>`
+        SELECT COUNT(*)::bigint AS cnt
+        FROM market_offers
+        WHERE status = 'ACCEPTED'
+          AND jsonb_typeof("offeredItems"->'waifuIds') = 'array'
+          AND ("offeredItems"->'waifuIds') ? ${characterId}
+      `,
+      this.prisma.characterInvestment.aggregate({
+        where: { characterId },
+        _sum: { shares: true },
+      }),
+    ]);
 
     if (!char) return 0;
 
@@ -682,6 +734,10 @@ export class CharacterService {
     const isFavorite = char.haremEntries.some((h) => h.isFavorite);
     const keys = char.haremEntries.reduce((acc, h) => acc + (h.keys || 0), 0);
     const wishlistCount = char._count?.wishlists || 0;
+    const covetsCount = char._count?.covets || 0;
+    const offeredTradesCount = Number(offerTradeRows?.[0]?.cnt ?? 0);
+    const marketTradesCount = completedListingsCount + offeredTradesCount;
+    const investmentShares = investmentAgg._sum.shares || 0;
 
     const score = this.calculatePopularityScore({
       likeCount: char.likeCount,
@@ -689,6 +745,10 @@ export class CharacterService {
       isClaimed,
       isFavorite,
       keys,
+      claimCount: char.claimCount,
+      marketTradesCount,
+      covetsCount,
+      investmentShares,
       rank: char.rank,
     });
 
@@ -701,67 +761,114 @@ export class CharacterService {
   }
 
   /**
-   * Recalcula em lote as pontuações e o ranking global de todas as waifus ativas (waifuRank #1, #2, ...)
+   * Recalcula em lote as pontuações, o ranking global (waifuRank #1, #2, ...) e o ranking por raridade (rarity_rank)
+   * de todas as waifus ativas.
    */
   async recalculateAllWaifuRanks(): Promise<number> {
-    const result = await this.prisma.$executeRaw`
-      WITH char_metrics AS (
-        SELECT
-          c.id,
-          c."likeCount",
-          c.rank,
-          COALESCE(w.wish_cnt, 0) AS wish_cnt,
-          CASE WHEN h.char_id IS NOT NULL THEN 1 ELSE 0 END AS is_claimed,
-          COALESCE(h.is_fav, 0) AS is_fav,
-          COALESCE(h.total_keys, 0) AS total_keys
-        FROM characters c
-        LEFT JOIN (
-          SELECT "characterId", COUNT(*) as wish_cnt FROM wishlist_entries GROUP BY "characterId"
-        ) w ON w."characterId" = c.id
-        LEFT JOIN (
-          SELECT
-            "characterId" as char_id,
-            MAX(CASE WHEN "isFavorite" = true THEN 1 ELSE 0 END) as is_fav,
-            SUM(COALESCE("keys", 0)) as total_keys
-          FROM harem_entries
+    return withBusinessSpan('rank recalculate', {}, async () => {
+      const result = await this.prisma.$executeRaw`
+        WITH listing_trades AS (
+          SELECT "characterId" AS char_id, COUNT(*)::integer AS cnt
+          FROM market_listings
+          WHERE status = 'COMPLETED'
           GROUP BY "characterId"
-        ) h ON h.char_id = c.id
-        WHERE c."isActive" = true
-      ),
-      calculated_scores AS (
-        SELECT
-          id,
-          (
-            ("likeCount" * 10) +
-            (wish_cnt * 5) +
-            (is_claimed * 5) +
-            (is_fav * 5) +
-            (total_keys * 2) +
-            CASE
-              WHEN rank IS NOT NULL AND rank < 10000 THEN FLOOR((10000 - rank) / 100)
-              ELSE 0
-            END
-          )::integer AS score
-        FROM char_metrics
-      ),
-      ranked AS (
-        SELECT
-          cs.id,
-          cs.score,
-          ROW_NUMBER() OVER (
-            ORDER BY cs.score DESC, c.rank ASC NULLS LAST, c."claimCount" DESC, c."likeCount" DESC, c.name ASC
-          ) as r
-        FROM calculated_scores cs
-        JOIN characters c ON c.id = cs.id
-      )
-      UPDATE characters
-      SET
-        "popularityScore" = ranked.score,
-        "waifuRank" = ranked.r
-      FROM ranked
-      WHERE characters.id = ranked.id;
-    `;
-    return Number(result);
+        ),
+        offer_trades AS (
+          SELECT offered_id AS char_id, COUNT(*)::integer AS cnt
+          FROM market_offers,
+               LATERAL jsonb_array_elements_text("offeredItems"->'waifuIds') AS offered_id
+          WHERE status = 'ACCEPTED'
+            AND jsonb_typeof("offeredItems"->'waifuIds') = 'array'
+          GROUP BY offered_id
+        ),
+        covet_counts AS (
+          SELECT "character_id" AS char_id, COUNT(*)::integer AS cnt
+          FROM character_covets
+          GROUP BY "character_id"
+        ),
+        investment_totals AS (
+          SELECT "characterId" AS char_id, COALESCE(SUM(shares), 0)::integer AS total_shares
+          FROM character_investments
+          GROUP BY "characterId"
+        ),
+        char_metrics AS (
+          SELECT
+            c.id,
+            c."baseRarity",
+            c."likeCount",
+            c."claimCount",
+            c.rank,
+            COALESCE(w.wish_cnt, 0) AS wish_cnt,
+            CASE WHEN h.char_id IS NOT NULL THEN 1 ELSE 0 END AS is_claimed,
+            COALESCE(h.is_fav, 0) AS is_fav,
+            COALESCE(h.total_keys, 0) AS total_keys,
+            COALESCE(lt.cnt, 0) + COALESCE(ot.cnt, 0) AS market_trades_cnt,
+            COALESCE(cv.cnt, 0) AS covet_cnt,
+            COALESCE(inv.total_shares, 0) AS invest_shares
+          FROM characters c
+          LEFT JOIN (
+            SELECT "characterId", COUNT(*) AS wish_cnt FROM wishlist_entries GROUP BY "characterId"
+          ) w ON w."characterId" = c.id
+          LEFT JOIN (
+            SELECT
+              "characterId" AS char_id,
+              MAX(CASE WHEN "isFavorite" = true THEN 1 ELSE 0 END) AS is_fav,
+              SUM(COALESCE("keys", 0)) AS total_keys
+            FROM harem_entries
+            GROUP BY "characterId"
+          ) h ON h.char_id = c.id
+          LEFT JOIN listing_trades lt ON lt.char_id = c.id
+          LEFT JOIN offer_trades ot ON ot.char_id = c.id
+          LEFT JOIN covet_counts cv ON cv.char_id = c.id
+          LEFT JOIN investment_totals inv ON inv.char_id = c.id
+          WHERE c."isActive" = true
+        ),
+        calculated_scores AS (
+          SELECT
+            id,
+            (
+              ("likeCount" * 10) +
+              (wish_cnt * 5) +
+              (is_claimed * 5) +
+              (is_fav * 5) +
+              (total_keys * 2) +
+              ("claimCount" * 2) +
+              (market_trades_cnt * 15) +
+              (covet_cnt * 4) +
+              (invest_shares * 3) +
+              CASE
+                WHEN rank IS NOT NULL AND rank > 0 AND rank < 10000 THEN FLOOR((10000 - rank) / 100)
+                ELSE 0
+              END
+            )::integer AS score
+          FROM char_metrics
+        ),
+        ranked AS (
+          SELECT
+            cs.id,
+            cs.score,
+            ROW_NUMBER() OVER (
+              ORDER BY cs.score DESC, c.rank ASC NULLS LAST, c."claimCount" DESC, c."likeCount" DESC, c.name ASC
+            ) AS r,
+            ROW_NUMBER() OVER (
+              PARTITION BY c."baseRarity"
+              ORDER BY c.rank ASC NULLS LAST, cs.score DESC, c."claimCount" DESC, c.id ASC
+            ) AS rr
+          FROM calculated_scores cs
+          JOIN characters c ON c.id = cs.id
+        )
+        UPDATE characters
+        SET
+          "popularityScore" = ranked.score,
+          "waifuRank" = ranked.r,
+          "rarity_rank" = ranked.rr
+        FROM ranked
+        WHERE characters.id = ranked.id;
+      `;
+      const updated = Number(result);
+      setAttrs({ 'waifu.rank.updated_count': updated });
+      return updated;
+    });
   }
 
   /**

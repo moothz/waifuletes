@@ -1569,6 +1569,13 @@ export class MarketService {
 
     addEvent('tx.commit');
 
+    if (this.characterService) {
+      const tradedCharIds = new Set<string>([listing.characterId, ...buyerEntries.map((e) => e.characterId)]);
+      for (const charId of tradedCharIds) {
+        this.characterService.updateCharacterScore(charId).catch(() => {});
+      }
+    }
+
     // 6. Atualiza cotas diárias de casamento e troca nos classificados
     if (this.cooldownService) {
       if (buyerCharRarity === 'LEGENDARY') {

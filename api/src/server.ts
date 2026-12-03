@@ -18,11 +18,14 @@ import { activeSpan, recordError, tagRequestIds } from './telemetry.js';
 import { CooldownService } from './services/CooldownService.js';
 import { CharacterService } from './services/CharacterService.js';
 import { RollService } from './services/RollService.js';
+import { MudaeRankSyncService } from './services/MudaeRankSyncService.js';
 import { startHostingFeeScheduler, SchedulerHandle } from './jobs/hostingFeeScheduler.js';
+import { startRankSyncScheduler } from './jobs/rankSyncScheduler.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
     rollService?: RollService;
+    mudaeRankSyncService?: MudaeRankSyncService;
   }
 }
 
@@ -247,15 +250,31 @@ async function buildServer() {
   await fastify.register(redisPlugin);
 
   // Instância compartilhada de RollService (evita duplicar ~200k itens em RAM entre rotas privadas e web)
+  const sharedCharacterService = new CharacterService(fastify.prisma, fastify.redis);
   const sharedRollService = new RollService(
     fastify.prisma,
     new CooldownService(fastify.redis),
-    new CharacterService(fastify.prisma, fastify.redis)
+    sharedCharacterService
   );
   if (!fastify.hasDecorator('rollService')) {
     fastify.decorate('rollService', sharedRollService);
   } else {
     fastify.rollService = sharedRollService;
+  }
+
+  const sharedMudaeRankSyncService = new MudaeRankSyncService(
+    fastify.prisma,
+    sharedCharacterService,
+    fastify.redis,
+    {
+      onCatalogUpdated: () => sharedRollService.invalidatePool(),
+      logger: fastify.log,
+    }
+  );
+  if (!fastify.hasDecorator('mudaeRankSyncService')) {
+    fastify.decorate('mudaeRankSyncService', sharedMudaeRankSyncService);
+  } else {
+    fastify.mudaeRankSyncService = sharedMudaeRankSyncService;
   }
 
   // Tratamento global de erros
@@ -404,6 +423,7 @@ async function start() {
     }
 
     let hostingFeeScheduler: SchedulerHandle | null = null;
+    let rankSyncScheduler: SchedulerHandle | null = null;
 
     // Encerramento gracioso
     const closeSignals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
@@ -411,6 +431,7 @@ async function start() {
       process.on(signal, async () => {
         server.log.info(`Recebido sinal ${signal}. Encerrando servidor graciosamente...`);
         hostingFeeScheduler?.stop();
+        rankSyncScheduler?.stop();
         try {
           await server.close();
           process.exit(0);
@@ -431,6 +452,14 @@ async function start() {
       redis: server.redis,
       logger: server.log,
     });
+    if (server.mudaeRankSyncService) {
+      rankSyncScheduler = startRankSyncScheduler({
+        prisma: server.prisma,
+        redis: server.redis,
+        mudaeRankSyncService: server.mudaeRankSyncService,
+        logger: server.log,
+      });
+    }
     console.log(`🚀 Servidor Waifuletes rodando em http://${config.HOST}:${config.PORT}`);
     if (config.ENABLE_SWAGGER) {
       console.log(`📚 Documentação OpenAPI / Swagger disponível em http://${config.HOST}:${config.PORT}/docs`);

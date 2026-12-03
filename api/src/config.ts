@@ -107,6 +107,19 @@ const envSchema = z.object({
   UPSTREAM_API_KEY: z.string().optional(),
   REMOTE_MEDIA_BASE_URL: z.string().optional(),
 
+  // Sincronização periódica de ranks do Mudae (scheduler interno da API)
+  MUDAE_SYNC_ENABLED: z.preprocess(
+    (val) => val !== 'false' && val !== false,
+    z.boolean()
+  ).default(true),
+  MUDAE_SYNC_INTERVAL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+  MUDAE_SYNC_MAX_PAGES: z.coerce.number().int().min(0).max(10000).default(5000),
+  MUDAE_SYNC_MAX_TARGETED: z.coerce.number().int().min(0).max(5000).default(500),
+  MUDAE_SYNC_UPDATE_RARITY: z.preprocess(
+    (val) => val !== 'false' && val !== false,
+    z.boolean()
+  ).default(true),
+
   // Taxa de Hospedagem e Inatividade
   HOSTING_CONFISCO_PERMILLE: z.coerce.number().default(3000),
   HOSTING_TAXAS_INATIVAS: z.string().default('20,120,400,700,2000'),

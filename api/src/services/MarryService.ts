@@ -263,6 +263,8 @@ export class MarryService {
       await this.cooldownService.incrementWeeklyLegendary(userId, 1);
     }
 
+    this.characterService.updateCharacterScore(claimedCharacter.id).catch(() => {});
+
     const nextClaimAt = new Date(Date.now() + cooldownSecs * 1000);
 
     const [user, dailyMarryState] = await Promise.all([
@@ -460,6 +462,7 @@ export class MarryService {
     if (claimedCharacter.baseRarity === Rarity.LEGENDARY) {
       await this.cooldownService.incrementWeeklyLegendary(userId, 1);
     }
+    this.characterService.updateCharacterScore(claimedCharacter.id).catch(() => {});
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
