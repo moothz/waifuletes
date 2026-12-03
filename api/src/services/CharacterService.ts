@@ -9,17 +9,7 @@ import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { withBusinessSpan, setAttrs, userIdAttr } from '../telemetry.js';
 
-export const MAX_DAILY_LIKES_PER_IP = 10;
-
-const CONSUME_IP_LIKE_LUA = `
-  local key = KEYS[1]
-  local ttl = tonumber(ARGV[1])
-  local current = redis.call('INCR', key)
-  if current == 1 then
-    redis.call('EXPIRE', key, ttl)
-  end
-  return current
-`;
+export const MAX_LIKES_PER_IP = 10;
 
 export const POPULARITY_SCORE_WEIGHTS = {
   LIKE: 10,
@@ -885,8 +875,8 @@ export class CharacterService {
   }
 
   /**
-   * Registra like no personagem respeitando limite diário (1 por personagem até as 04:00)
-   * e limite silencioso por IP (máximo de MAX_DAILY_LIKES_PER_IP likes reais por dia por IP).
+   * Registra like no personagem respeitando limite diário por personagem (até as 04:00)
+   * e limite silencioso global por IP (máximo de MAX_LIKES_PER_IP likes reais no total por IP).
    */
   async likeCharacter(userId: string, characterId: string, clientIp?: string) {
     return withBusinessSpan(
@@ -918,12 +908,12 @@ export class CharacterService {
         if (normalizedIp && this.redis) {
           const ipHash = createHash('sha256').update(normalizedIp).digest('hex').slice(0, 24);
           const ipKey = `ratelimit:like:ip:${ipHash}`;
-          const ttl = this.getSecondsUntilDailyReset();
-          const ipCount = Number(await this.redis.eval(CONSUME_IP_LIKE_LUA, 1, ipKey, String(ttl)));
+          const ipCount = await this.redis.incr(ipKey);
 
-          if (ipCount > MAX_DAILY_LIKES_PER_IP) {
-            // Limite por IP atingido: ignora silenciosamente no banco, mas marca cooldown e
+          if (ipCount > MAX_LIKES_PER_IP) {
+            // Limite global por IP atingido: ignora silenciosamente no banco, mas marca cooldown e
             // devolve resposta normal para a interface parecer que o like foi computado.
+            const ttl = this.getSecondsUntilDailyReset();
             await this.redis.set(cooldownKey, '1', 'EX', ttl);
             setAttrs({ 'waifu.like.shadow_ignored': true });
             return {

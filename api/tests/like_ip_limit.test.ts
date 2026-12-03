@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
-const { CharacterService, MAX_DAILY_LIKES_PER_IP } = await import('../src/services/CharacterService.js');
+const { CharacterService, MAX_LIKES_PER_IP } = await import('../src/services/CharacterService.js');
 
 function createFakeRedis() {
   const store = new Map<string, { value: string; ttl: number }>();
@@ -15,18 +15,18 @@ function createFakeRedis() {
       store.set(key, { value, ttl: ttl ?? 3600 });
       return 'OK';
     }),
-    eval: vi.fn().mockImplementation(async (_script: string, _numKeys: number, key: string, ttlStr: string) => {
+    incr: vi.fn().mockImplementation(async (key: string) => {
       const existing = store.get(key);
       const next = (existing ? Number(existing.value) : 0) + 1;
-      store.set(key, { value: String(next), ttl: existing ? existing.ttl : Number(ttlStr) });
+      store.set(key, { value: String(next), ttl: -1 }); // sem expiração (limite global)
       return next;
     }),
   };
 }
 
-describe('❤️ Limite silencioso de likes por IP (MAX_DAILY_LIKES_PER_IP = 10)', () => {
-  it('contabiliza os 10 primeiros likes de um IP e ignora silenciosamente do 11º em diante', async () => {
-    expect(MAX_DAILY_LIKES_PER_IP).toBe(10);
+describe('❤️ Limite global silencioso de likes por IP (MAX_LIKES_PER_IP = 10)', () => {
+  it('contabiliza os 10 primeiros likes de um IP (sem expiração) e ignora silenciosamente do 11º em diante', async () => {
+    expect(MAX_LIKES_PER_IP).toBe(10);
 
     const redis = createFakeRedis();
     const chars = new Map<string, { id: string; name: string; likeCount: number; claimCount: number; rank: number | null }>();
