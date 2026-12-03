@@ -1,4 +1,6 @@
 import { FastifyPluginAsync } from 'fastify';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { KakeraService } from '../../services/KakeraService.js';
 import { CharacterService } from '../../services/CharacterService.js';
 import { CooldownService } from '../../services/CooldownService.js';
@@ -805,6 +807,8 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
       let deletedUsers = 0;
       let deletedSuggestions = 0;
       let deletedGroups = 0;
+      let deletedCharacters = 0;
+      let deletedCharacterIds: string[] = [];
 
       await fastify.prisma.$transaction(async (tx) => {
         if (characterIds.length > 0) {
@@ -853,7 +857,29 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
           },
         });
         deletedGroups = grpRes.count;
+
+        const testChars = await tx.character.findMany({
+          where: {
+            OR: [
+              { id: { startsWith: 'versao-lendaria-oficial' } },
+              { name: 'Versão Lendária Oficial' },
+            ],
+          },
+          select: { id: true },
+        });
+        if (testChars.length > 0) {
+          deletedCharacterIds = testChars.map((c) => c.id);
+          const charRes = await tx.character.deleteMany({
+            where: { id: { in: deletedCharacterIds } },
+          });
+          deletedCharacters = charRes.count;
+        }
       });
+
+      for (const charId of deletedCharacterIds) {
+        const uploadDir = path.resolve(config.MEDIA_DIR, 'uploads', 'characters', charId);
+        await fs.rm(uploadDir, { recursive: true, force: true }).catch(() => {});
+      }
 
       return reply.send({
         success: true,
@@ -862,7 +888,8 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
           freedMarriages,
           deletedSuggestions,
           deletedGroups,
-          message: `Limpeza concluída: ${deletedUsers} usuários removidos, ${freedMarriages} casamentos desfeitos, ${deletedSuggestions} sugestões e ${deletedGroups} grupos de teste apagados.`,
+          deletedCharacters,
+          message: `Limpeza concluída: ${deletedUsers} usuários removidos, ${freedMarriages} casamentos desfeitos, ${deletedSuggestions} sugestões, ${deletedGroups} grupos e ${deletedCharacters} personagens de teste apagados.`,
         },
       });
     },

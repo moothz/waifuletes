@@ -47,6 +47,25 @@ export async function deleteSuggestion(baseUrl: string, adminToken: string, sugg
   }
 }
 
+export async function purgeCharacter(baseUrl: string, apiKey: string, characterId: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${baseUrl}/admin/characters/purge-character`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        characterId,
+        reason: 'Limpeza de teste automatizado',
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function cleanupTestDatabase(baseUrl: string, apiKey: string): Promise<any> {
   try {
     const res = await fetch(`${baseUrl}/admin/cleanup-test-data`, {

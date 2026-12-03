@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import dotenv from 'dotenv';
+import fs from 'node:fs/promises';
 import path from 'path';
-import { cleanupUser, forceDivorce, cleanupTestDatabase } from './helpers/testCleanup.js';
+import { cleanupUser, forceDivorce, purgeCharacter, cleanupTestDatabase } from './helpers/testCleanup.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
 dotenv.config();
@@ -19,6 +20,7 @@ describe('💍 Regras de Sugestão de Raridade para Personagens Casados', () => 
   let singleCharId = 'test_single_char_rule';
   let createdNewLegendarySuggestionId = '';
   let createdMarriedEpicSuggestionId = '';
+  let createdLegendaryCharacterId = '';
 
   beforeAll(async () => {
     // 1. Login do admin
@@ -100,6 +102,19 @@ describe('💍 Regras de Sugestão de Raridade para Personagens Casados', () => 
         method: 'DELETE',
         headers: { Authorization: `Bearer ${adminToken}` },
       }).catch(() => {});
+    }
+
+    // Remove o personagem lendário criado pelo teste (e sua pasta de mídia)
+    if (createdLegendaryCharacterId) {
+      await purgeCharacter(BASE_URL, API_KEY, createdLegendaryCharacterId);
+      const repoMediaDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../media');
+      const mediaDirs = Array.from(new Set([repoMediaDir, process.env.MEDIA_DIR].filter(Boolean) as string[]));
+      for (const dir of mediaDirs) {
+        await fs.rm(path.join(dir, 'uploads', 'characters', createdLegendaryCharacterId), {
+          recursive: true,
+          force: true,
+        }).catch(() => {});
+      }
     }
 
     // Desfaz o casamento do teste para não deixar o personagem preso
@@ -266,6 +281,9 @@ describe('💍 Regras de Sugestão de Raridade para Personagens Casados', () => 
     const json = await res.json();
     expect(json.success).toBe(true);
     expect(json.data.suggestion.status).toBe('APPROVED');
+    createdLegendaryCharacterId = json.data?.suggestion?.characterId || '';
+    expect(createdLegendaryCharacterId).toBeTruthy();
+    expect(createdLegendaryCharacterId).not.toBe(marriedCharId);
 
     // Confere se o personagem original permaneceu casado e intacto
     const origRes = await fetch(`${BASE_URL}/characters/${encodeURIComponent(marriedCharId)}`);
