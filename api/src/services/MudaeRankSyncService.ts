@@ -1,8 +1,12 @@
 import { PrismaClient, Rarity } from '@prisma/client';
 import { Redis } from 'ioredis';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { CharacterService } from './CharacterService.js';
 import { DomainError } from '../errors/DomainError.js';
 import { withBusinessSpan, withSpan, setAttrs, addEvent } from '../telemetry.js';
+
+const execFileAsync = promisify(execFile);
 
 export const MUDAE_RARITY_BANDS = {
   LEGENDARY_MAX: 4466,
@@ -195,31 +199,28 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function defaultMudaeFetcher(url: string): Promise<MudaeSearchResponse> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  try {
-    const res = await fetch(url, {
-      method: 'GET',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'application/json, text/plain, */*',
-        Referer: 'https://mudae.net/search?type=character',
-      },
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ao consultar Mudae`);
-    }
-    const text = (await res.text()).trim();
-    if (!text.startsWith('{') && !text.startsWith('[')) {
-      throw new Error(`Resposta não-JSON do Mudae: ${text.slice(0, 80)}`);
-    }
-    const parsed = JSON.parse(text);
-    const results = Array.isArray(parsed?.results) ? parsed.results : Array.isArray(parsed) ? parsed : [];
-    return { results };
-  } finally {
-    clearTimeout(timeout);
+  const args = [
+    '-sS',
+    '--fail-with-body',
+    '--max-time',
+    '15',
+    url,
+    '-H',
+    `User-Agent: ${USER_AGENT}`,
+    '-H',
+    'Accept: application/json, text/plain, */*',
+    '-H',
+    'Referer: https://mudae.net/search?type=character',
+  ];
+
+  const { stdout } = await execFileAsync('curl', args, { maxBuffer: 5 * 1024 * 1024, timeout: 18000 });
+  const text = stdout.trim();
+  if (!text.startsWith('{') && !text.startsWith('[')) {
+    throw new Error(`Resposta não-JSON do Mudae: ${text.slice(0, 80)}`);
   }
+  const parsed = JSON.parse(text);
+  const results = Array.isArray(parsed?.results) ? parsed.results : Array.isArray(parsed) ? parsed : [];
+  return { results };
 }
 
 export class MudaeRankSyncService {

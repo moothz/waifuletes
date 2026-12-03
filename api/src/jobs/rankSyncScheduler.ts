@@ -115,9 +115,11 @@ export function startRankSyncScheduler(deps: {
             includeTargetedLookup: true,
             maxTargetedLookups: config.MUDAE_SYNC_MAX_TARGETED,
           });
-          await deps.redis
-            .set(MUDAE_LAST_SCHEDULED_KEY, String(Date.now()), 'EX', 60 * 60 * 24 * 90)
-            .catch(() => {});
+          if (summary.pagesProcessed > 0 || summary.targetedFound > 0) {
+            await deps.redis
+              .set(MUDAE_LAST_SCHEDULED_KEY, String(Date.now()), 'EX', 60 * 60 * 24 * 90)
+              .catch(() => {});
+          }
           deps.logger?.info({ summary }, 'Sincronização periódica de ranks do Mudae concluída');
         }
       } catch (err: any) {
