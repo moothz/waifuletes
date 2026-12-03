@@ -1176,7 +1176,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const updated = await characterService.likeCharacter(session.userId, characterId);
+      const cfIpHeader = request.headers['cf-connecting-ip'];
+      const clientIp =
+        (typeof cfIpHeader === 'string' && cfIpHeader.trim()) ||
+        (Array.isArray(cfIpHeader) && cfIpHeader[0]?.trim()) ||
+        request.ip;
+
+      const updated = await characterService.likeCharacter(session.userId, characterId, clientIp);
       return reply.send({
         success: true,
         data: {

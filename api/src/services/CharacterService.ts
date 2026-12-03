@@ -2,11 +2,24 @@ import { PrismaClient, Rarity, Gender } from '@prisma/client';
 import { Redis } from 'ioredis';
 import path from 'path';
 import fs from 'fs';
+import { createHash } from 'node:crypto';
 import { ManifestCharacter } from '../utils/manifestLoader.js';
 import { RARITY_BASE_WEIGHTS } from '../utils/rarityCalculator.js';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
-import { withBusinessSpan, setAttrs } from '../telemetry.js';
+import { withBusinessSpan, setAttrs, userIdAttr } from '../telemetry.js';
+
+export const MAX_DAILY_LIKES_PER_IP = 10;
+
+const CONSUME_IP_LIKE_LUA = `
+  local key = KEYS[1]
+  local ttl = tonumber(ARGV[1])
+  local current = redis.call('INCR', key)
+  if current == 1 then
+    redis.call('EXPIRE', key, ttl)
+  end
+  return current
+`;
 
 export const POPULARITY_SCORE_WEIGHTS = {
   LIKE: 10,
@@ -873,45 +886,73 @@ export class CharacterService {
 
   /**
    * Registra like no personagem respeitando limite diário (1 por personagem até as 04:00)
+   * e limite silencioso por IP (máximo de MAX_DAILY_LIKES_PER_IP likes reais por dia por IP).
    */
-  async likeCharacter(userId: string, characterId: string) {
-    const character = await this.findCharacter(characterId);
+  async likeCharacter(userId: string, characterId: string, clientIp?: string) {
+    return withBusinessSpan(
+      'character like',
+      { 'waifu.user.id': userIdAttr(userId) },
+      async () => {
+        const character = await this.findCharacter(characterId);
 
-    if (!character) {
-      throw new DomainError('CHARACTER_NOT_FOUND', 'Personagem não encontrado.', 404);
-    }
+        if (!character) {
+          throw new DomainError('CHARACTER_NOT_FOUND', 'Personagem não encontrado.', 404);
+        }
 
-    const cooldownKey = `cooldown:like:${userId}:${character.id}`;
-    if (this.redis) {
-      const ttl = await this.redis.ttl(cooldownKey);
-      if (ttl > 0) {
-        const hours = Math.floor(ttl / 3600);
-        const minutes = Math.floor((ttl % 3600) / 60);
-        const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-        throw new DomainError(
-          'LIKE_ALREADY_GIVEN_TODAY',
-          `Você já curtiu ${character.name} hoje! Novo like disponível em ${timeStr} (às 04:00).`,
-          429
-        );
+        const cooldownKey = `cooldown:like:${userId}:${character.id}`;
+        if (this.redis) {
+          const ttl = await this.redis.ttl(cooldownKey);
+          if (ttl > 0) {
+            const hours = Math.floor(ttl / 3600);
+            const minutes = Math.floor((ttl % 3600) / 60);
+            const timeStr = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+            throw new DomainError(
+              'LIKE_ALREADY_GIVEN_TODAY',
+              `Você já curtiu ${character.name} hoje! Novo like disponível em ${timeStr} (às 04:00).`,
+              429
+            );
+          }
+        }
+
+        const normalizedIp = clientIp ? clientIp.trim().replace(/^::ffff:/i, '').toLowerCase() : '';
+        if (normalizedIp && this.redis) {
+          const ipHash = createHash('sha256').update(normalizedIp).digest('hex').slice(0, 24);
+          const ipKey = `ratelimit:like:ip:${ipHash}`;
+          const ttl = this.getSecondsUntilDailyReset();
+          const ipCount = Number(await this.redis.eval(CONSUME_IP_LIKE_LUA, 1, ipKey, String(ttl)));
+
+          if (ipCount > MAX_DAILY_LIKES_PER_IP) {
+            // Limite por IP atingido: ignora silenciosamente no banco, mas marca cooldown e
+            // devolve resposta normal para a interface parecer que o like foi computado.
+            await this.redis.set(cooldownKey, '1', 'EX', ttl);
+            setAttrs({ 'waifu.like.shadow_ignored': true });
+            return {
+              ...character,
+              likeCount: character.likeCount + 1,
+            };
+          }
+        }
+
+        setAttrs({ 'waifu.like.shadow_ignored': false });
+
+        const updated = await this.prisma.character.update({
+          where: { id: character.id },
+          data: {
+            likeCount: { increment: 1 },
+          },
+        });
+
+        if (this.redis) {
+          const ttl = this.getSecondsUntilDailyReset();
+          await this.redis.set(cooldownKey, '1', 'EX', ttl);
+        }
+
+        // Atualiza o score de popularidade imediatamente
+        await this.updateCharacterScore(character.id);
+
+        return updated;
       }
-    }
-
-    const updated = await this.prisma.character.update({
-      where: { id: character.id },
-      data: {
-        likeCount: { increment: 1 },
-      },
-    });
-
-    if (this.redis) {
-      const ttl = this.getSecondsUntilDailyReset();
-      await this.redis.set(cooldownKey, '1', 'EX', ttl);
-    }
-
-    // Atualiza o score de popularidade imediatamente
-    await this.updateCharacterScore(character.id);
-
-    return updated;
+    );
   }
 
   async toggleActive(characterId: string, isActive: boolean) {
