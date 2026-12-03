@@ -80,9 +80,25 @@ export class MarryService {
     }
 
     // 3. Verificar lock no Redis para o grupo (qualquer um do grupo pode casar durante a janela ativa)
-    let lock = await this.cooldownService.getClaimLock(effectiveLockGroupId, targetCharId);
+    let matchedLockGroupId = effectiveLockGroupId;
+    let lock = await this.cooldownService.getClaimLock(matchedLockGroupId, targetCharId);
     if (!lock.locked && characterId !== targetCharId) {
-      lock = await this.cooldownService.getClaimLock(effectiveLockGroupId, characterId);
+      lock = await this.cooldownService.getClaimLock(matchedLockGroupId, characterId);
+    }
+
+    // Fallback defensivo para PV do WhatsApp onde /roll pode ter gravado o ID sem sufixo (@s.whatsapp.net, @c.us, @lid)
+    if (!lock.locked && effectiveLockGroupId.includes('@')) {
+      const normalizedGroupId = effectiveLockGroupId.split('@')[0];
+      if (normalizedGroupId && normalizedGroupId !== effectiveLockGroupId) {
+        let fallbackLock = await this.cooldownService.getClaimLock(normalizedGroupId, targetCharId);
+        if (!fallbackLock.locked && characterId !== targetCharId) {
+          fallbackLock = await this.cooldownService.getClaimLock(normalizedGroupId, characterId);
+        }
+        if (fallbackLock.locked) {
+          lock = fallbackLock;
+          matchedLockGroupId = normalizedGroupId;
+        }
+      }
     }
 
     if (!lock.locked) {
@@ -252,9 +268,9 @@ export class MarryService {
     addEvent('tx.commit');
 
     // 6. Liberar lock do grupo
-    await this.cooldownService.releaseClaimLock(effectiveLockGroupId, targetCharId);
+    await this.cooldownService.releaseClaimLock(matchedLockGroupId, targetCharId);
     if (characterId !== targetCharId) {
-      await this.cooldownService.releaseClaimLock(effectiveLockGroupId, characterId);
+      await this.cooldownService.releaseClaimLock(matchedLockGroupId, characterId);
     }
 
     // 7. Incrementa o contador de casamento diário para esta raridade
