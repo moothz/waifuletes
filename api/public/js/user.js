@@ -2650,8 +2650,8 @@ function renderPrivateHarem(harem) {
   const matches = (e) => matchesHaremCard(e, searchText, rarityFilter);
   const navItems = [];
 
-  // 2. Favoritas em Destaque
-  const allFavorites = marriedHarem.filter(e => e.isFavorite);
+  // 2. Favoritas em Destaque (inclui míticos; a aba Míticos continua mostrando todos)
+  const allFavorites = harem.filter(e => e.isFavorite);
   const shownFavorites = (hasFilter ? allFavorites.filter(matches) : allFavorites).slice(0, HAREM_PAGE_SIZE);
   renderHaremHighlightGrid(favSection, favGrid, shownFavorites, entry => createPrivateHaremCard(entry, { hideCollectionBadge: true }));
   if (shownFavorites.length > 0) {
@@ -3070,16 +3070,17 @@ function renderPublicHarem(harem) {
   const isMythic = (e) => Boolean(e.character?.isMythic);
   const nonMythic = harem.filter(e => !isMythic(e));
 
-  // 1. Favoritos (primeiro bloco da página)
-  const allFavorites = nonMythic.filter(e => e.isFavorite);
+  // 1. Favoritos (primeiro bloco da página, inclui míticos)
+  const allFavorites = harem.filter(e => e.isFavorite);
+  const favoriteIds = new Set(allFavorites.map(e => e.id));
   const shownFavorites = (hasFilter ? allFavorites.filter(matches) : allFavorites).slice(0, HAREM_PAGE_SIZE);
   renderHaremHighlightGrid(favoritesSection, favoritesGrid, shownFavorites, entry => createPublicHaremCard(entry));
   if (shownFavorites.length > 0) {
     navItems.push({ target: 'public-favorites-section', icon: '<i class="fas fa-star" style="color: #facc15;"></i>', label: 'Favoritos', count: shownFavorites.length, badgeStyle: 'background: #f59e0b; color: #000;' });
   }
 
-  // 2. Míticos Forjados (logo após os favoritos)
-  const mythicEntries = harem.filter(isMythic);
+  // 2. Míticos Forjados (logo após os favoritos; míticos favoritados já aparecem no bloco de Favoritos)
+  const mythicEntries = harem.filter(e => isMythic(e) && !favoriteIds.has(e.id));
   const shownMythics = hasFilter ? mythicEntries.filter(matches) : mythicEntries;
   renderHaremHighlightGrid(mythicsSection, mythicsGrid, shownMythics, entry => createPublicHaremCard(entry));
   if (shownMythics.length > 0) {
@@ -3101,7 +3102,6 @@ function renderPublicHarem(harem) {
   collectionsSection?.classList.toggle('hidden', collectionSections.length === 0);
 
   // 4. Harém Geral (demais personagens sem coleção, não favoritos e não míticos)
-  const favoriteIds = new Set(allFavorites.map(e => e.id));
   const generalEntries = nonMythic.filter(e => !e.collectionId && !favoriteIds.has(e.id));
   const matchingGeneral = hasFilter ? generalEntries.filter(matches) : generalEntries;
   const showGeneralTitle = matchingGeneral.length > 0 || hasFilter;
