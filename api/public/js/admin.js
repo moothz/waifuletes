@@ -5,7 +5,8 @@ const RARITY_CONFIG = {
   UNCOMMON:  { emoji: '🟢', label: 'Incomum',  color: '#22c55e' },
   RARE:      { emoji: '🔵', label: 'Raro',     color: '#3b82f6' },
   EPIC:      { emoji: '🟣', label: 'Épico',    color: '#a855f7' },
-  LEGENDARY: { emoji: '⭐', label: 'Lendário', color: '#eab308' }
+  LEGENDARY: { emoji: '⭐', label: 'Lendário', color: '#eab308' },
+  MYTHIC:    { emoji: '🔮', label: 'Mítico',   color: '#c084fc' }
 };
 
 const RARITY_COLORS = {
@@ -13,7 +14,8 @@ const RARITY_COLORS = {
   UNCOMMON: '#22c55e',
   RARE: '#3b82f6',
   EPIC: '#a855f7',
-  LEGENDARY: '#eab308'
+  LEGENDARY: '#eab308',
+  MYTHIC: '#c084fc'
 };
 
 let adminToken = localStorage.getItem('waifu_admin_token') || '';
@@ -188,6 +190,14 @@ function setupAdminEvents() {
         renderChatReports();
       }, 200);
     });
+  }
+
+  // Pré-preenche busca do catálogo admin se vier ?q= na URL
+  const initialSearchQuery = new URLSearchParams(window.location.search).get('q');
+  if (initialSearchQuery && initialSearchQuery.trim()) {
+    catalogState.search = initialSearchQuery.trim();
+    const adminSearchInput = document.getElementById('admin-search-input');
+    if (adminSearchInput) adminSearchInput.value = catalogState.search;
   }
 
   // Filtros do catálogo admin
@@ -635,24 +645,27 @@ async function loadAdminCatalog() {
     }
 
     characters.forEach(char => {
-      const rarityKey = char.baseRarity || 'COMMON';
+      const isMythic = Boolean(char.isMythic || char.baseRarity === 'MYTHIC');
+      const rarityKey = isMythic ? 'MYTHIC' : (char.baseRarity || 'COMMON');
       const rarity = RARITY_CONFIG[rarityKey] || RARITY_CONFIG.COMMON;
       const isInactive = char.isActive === false;
       const card = document.createElement('div');
       card.className = `waifu-card rarity-${rarityKey.toLowerCase()}`;
       card.id = `admin-card-${char.id}`;
-      card.style.borderColor = isInactive ? '#94a3b8' : (rarityKey === 'COMMON' ? '#000000' : rarity.color);
+      card.style.borderColor = isInactive ? '#94a3b8' : (isMythic ? '#a855f7' : (rarityKey === 'COMMON' ? '#000000' : rarity.color));
       if (isInactive) {
         card.style.opacity = '0.85';
         card.style.filter = 'grayscale(25%)';
       }
 
+      const rarityBadgeHtml = isMythic
+        ? `<div class="badge-rarity" style="background: linear-gradient(135deg, #581c87, #3b0764); border-color: #c084fc; color: #facc15; font-weight: 900;">🔮 Mítico</div>`
+        : `<div class="badge-rarity" style="border-color: ${rarity.color}; color: ${rarity.color};">${rarity.emoji} ${rarity.label}</div>`;
+
       card.innerHTML = `
         <div class="card-img-wrapper" style="position: relative;">
           <img src="${char.imageUrl || '/media/characters/default.jpg'}" alt="${escapeHtml(char.name)}">
-          <div class="badge-rarity" style="border-color: ${rarity.color}; color: ${rarity.color};">
-            ${rarity.emoji} ${rarity.label}
-          </div>
+          ${rarityBadgeHtml}
           ${isInactive ? `
             <div style="position: absolute; top: 6px; left: 6px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 4px; border: 1.5px solid #000; z-index: 2; box-shadow: 1px 1px 0 #000;">
               🚫 Desabilitada
@@ -1344,7 +1357,7 @@ function createSuggestionItem(s) {
   const charRarity = char.baseRarity || s.suggestedRarity || null;
   const charRarityEmoji = charRarity && RARITY_CONFIG[charRarity] ? RARITY_CONFIG[charRarity].emoji : '';
   const charRarityLabel = charRarity && RARITY_CONFIG[charRarity] ? RARITY_CONFIG[charRarity].label : '';
-  const catalogSearchUrl = `/catalogo.html?q=${encodeURIComponent(charTitle)}`;
+  const catalogSearchUrl = `/admin?q=${encodeURIComponent(charTitle)}`;
   const duplicatesHtml = s.type === 'DELETE_CHARACTER'
     ? `<div id="dup-container-${s.id}" style="margin: 10px 0; background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 6px; padding: 10px;">
          <div style="font-size: 12px; font-weight: 800; color: #475569;">
@@ -1356,7 +1369,7 @@ function createSuggestionItem(s) {
   card.innerHTML = `
     <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 8px; flex-wrap: wrap; gap: 8px;">
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-        <a href="${catalogSearchUrl}" target="_blank" rel="noopener noreferrer" style="color: #1d4ed8; text-decoration: none; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; gap: 4px;" title="Buscar '${escapeHtml(charTitle)}' no catálogo em nova aba">
+        <a href="${catalogSearchUrl}" target="_blank" rel="noopener noreferrer" style="color: #1d4ed8; text-decoration: none; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; gap: 4px;" title="Buscar '${escapeHtml(charTitle)}' no catálogo do admin em nova aba">
           <span>${escapeHtml(charTitle)}</span>
           <i class="fas fa-external-link-alt" style="font-size: 11px; opacity: 0.7;"></i>
         </a>
