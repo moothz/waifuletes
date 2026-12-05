@@ -127,6 +127,9 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
             inactiveDailySurchargePercent: config.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT,
             inactiveMaxMultiplier: config.HOSTING_INACTIVE_MAX_MULTIPLIER,
             soulmateMultiplier: config.HOSTING_SOULMATE_MULTIPLIER,
+            // Taxa de Sobrelotação (haréns acima do limite pagam % por personagem excedente)
+            overloadThreshold: config.HOSTING_OVERLOAD_THRESHOLD,
+            overloadPercentPerWaifu: config.HOSTING_OVERLOAD_PERCENT_PER_WAIFU,
           },
           baseDailyZinthos: BASE_DAILY_ZINTHOS,
           rarityDays: RARITY_DAYS,

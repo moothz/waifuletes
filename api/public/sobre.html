@@ -319,6 +319,10 @@
           * <strong>Progressão de inatividade:</strong> a cada 24 horas adicionais de inatividade após as <span class="js-hosting-grace">72</span>h iniciais de tolerância, a taxa de inatividade recebe um acréscimo de <span id="hosting-surcharge-pct">+10%</span> da taxa base (ex.: <span id="hosting-surcharge-example">4º dia offline = taxa base, 5º dia = +10%, 6º dia = +20%</span>, até o teto de <span id="hosting-max-mult">5x</span>), acelerando a liquidação de contas inativas. Soulmates pagam a taxa do Lendário <span id="hosting-soulmate-pct">+30%</span>, qualquer que seja a raridade.
         </p>
 
+        <p style="margin-top: 10px; font-size: 0.95rem; color: var(--text-muted);">
+          * <strong>Taxa de Sobrelotação:</strong> haréns acima de <span id="hosting-overload-threshold">500</span> personagens pagam <span id="hosting-overload-pct">+0,8%</span> do valor total da taxa <strong>por personagem excedente</strong>, independente de raridade. Exemplo: um harém com 781 personagens tem 281 excedentes, o que soma <span id="hosting-overload-example">+224,8%</span> sobre a taxa calculada. Míticos não pagam taxa nem contam para o excedente.
+        </p>
+
         <div style="background: var(--bg-card-subtle); border-left: 4px solid #e11d48; padding: 12px; margin-top: 12px;">
           <strong>Saldo insuficiente para quitar a hospedagem:</strong>
           <p style="margin-top: 6px; font-size: 0.95rem;">
@@ -605,6 +609,15 @@
           set('hosting-surcharge-example', `${firstDay}º dia offline = taxa base, ${firstDay + 1}º dia = +${pct}%, ${firstDay + 2}º dia = +${pct * 2}%`);
           set('hosting-max-mult', `${h.inactiveMaxMultiplier}x`);
           set('hosting-soulmate-pct', `+${Math.round((h.soulmateMultiplier - 1) * 100)}%`);
+          // Taxa de Sobrelotação: limite e % por personagem excedente (valores do .env)
+          if (h.overloadThreshold !== undefined && h.overloadPercentPerWaifu !== undefined) {
+            const pctStr = String(h.overloadPercentPerWaifu).replace('.', ',');
+            set('hosting-overload-threshold', String(h.overloadThreshold));
+            set('hosting-overload-pct', `+${pctStr}%`);
+            const excess = 781 - h.overloadThreshold;
+            const pctExample = (excess * h.overloadPercentPerWaifu).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+            set('hosting-overload-example', excess > 0 ? `+${pctExample}%` : '');
+          }
         }
 
 

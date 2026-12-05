@@ -116,7 +116,7 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `suggestion approve` / `suggestion approve.batch` | `waifu.suggestion.type` / `waifu.suggestion.batch_size` | — |
 | `ai_advisor` | `gen_ai.operation.name=chat`, `gen_ai.provider.name=vllm`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens/output_tokens`, `waifu.ai.llm_calls`, `waifu.ai.tool_calls`, `waifu.ai.retry`, `waifu.ai.finish_reason` | — |
 | `ai_advisor lookup` | `waifu.ai.cache` (hit/miss), `waifu.ai.refresh` | — |
-| `hosting_fee run` | `waifu.hosting.dry_run`, `force`, `retroactive`, `users_evaluated`, `users_charged`, `already_charged`, `failed_users`, `waifus_confiscated` (disparado às 04:00 BRT ou via `/admin/daily-hosting-fee`) | — |
+| `hosting_fee run` | `waifu.hosting.dry_run`, `force`, `retroactive`, `users_evaluated`, `users_charged`, `users_with_overload` (jogadores com harém acima do limite da Taxa de Sobrelotação), `already_charged`, `failed_users`, `waifus_confiscated` (disparado às 04:00 BRT ou via `/admin/daily-hosting-fee`) | — |
 | `inactivity projection` | `waifu.inactivity.users_evaluated`, `waifu.inactivity.users_projected`, `waifu.inactivity.searched` (busca por nome/id ativa) | — |
 | `rank recalculate` | `waifu.rank.updated_count` (recálculo em lote de `popularityScore`, `waifuRank` e `rarity_rank` via scheduler diário ou `/admin/waifu-ranks/recalculate`) | — |
 | `mudae rank_sync` (filho: `mudae rank_sync.flush_batch`) | `waifu.mudae_sync.mode`, `dry_run`, `only_missing`, `update_rarity`, `pages_processed`, `matched_count`, `ranks_updated`, `rarities_changed`, `targeted_checked`, `targeted_found`, `errors_count` | `mudae.scan.end_of_results`, `mudae.scan.aborted_errors`, `mudae.targeted.aborted_errors` |

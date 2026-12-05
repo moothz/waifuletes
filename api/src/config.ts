@@ -129,6 +129,9 @@ const envSchema = z.object({
   HOSTING_INACTIVE_MAX_MULTIPLIER: z.coerce.number().default(5),
   // Soulmate paga a taxa do Lendário x este fator, qualquer que seja a raridade
   HOSTING_SOULMATE_MULTIPLIER: z.coerce.number().min(0).default(1.3),
+  // Taxa de Sobrelotação: haréns acima deste limite pagam percentual extra POR personagem excedente sobre o total da taxa
+  HOSTING_OVERLOAD_THRESHOLD: z.coerce.number().int().min(1).default(500),
+  HOSTING_OVERLOAD_PERCENT_PER_WAIFU: z.coerce.number().min(0).default(0.8),
 
   // Cotas de Mercado e Soulmate
   COTA_BASE_DAILY_ZINTHOS: z.coerce.number().default(21000),

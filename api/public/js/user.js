@@ -9179,6 +9179,23 @@ function renderHostingCostBadge(hostingCost, isPublic = false) {
       <span>Total (${totalWaifus} waifus):</span>
       <span style="color: #9333ea;">${totalCost} zinthos/dia</span>
     </div>
+  `;
+
+  // Taxa de Sobrelotação: linha logo abaixo do Total, só quando o harém passa do limite (excedente > 0)
+  const overload = hostingCost.overload || {};
+  const overloadExcess = Number(overload.excess || 0);
+  if (overloadExcess > 0) {
+    const pct = Number(overload.increasePercent || 0)
+      .toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+    rowsHtml += `
+      <div class="hosting-row" style="color: #e11d48;">
+        <span>🏋️ <strong>Sobrelotação:</strong> ${overloadExcess}</span>
+        <span style="font-weight: 700;">(${pct}% de aumento)</span>
+      </div>
+    `;
+  }
+
+  rowsHtml += `
     <div style="font-size: 11px; color: var(--text-muted); margin-top: 6px; font-style: italic;">
       ${hostingCost.isInactive ? `⚠️ Taxa de inatividade aplicada (> 72h offline${hostingCost.extraDays > 0 ? `, +${hostingCost.extraDays}d extras: +${hostingCost.extraDays * 10}%` : ''}).` : '✨ Cobrado no reset diário (04:00 BRT).'}
     </div>

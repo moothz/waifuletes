@@ -71,6 +71,7 @@ const IGNORED_CONFIG_KEYS: Record<string, string> = {
   REDIS_URL: 'URL com credencial',
   CURRENCY_NAME: 'rótulo de exibição, não muda a economia',
   CURRENCY_EMOJI: 'rótulo de exibição, não muda a economia',
+  MYTHIC_MAX_PHOTOS: 'limite de fotos por mítico, não mexe em Zinthos',
   INTERNAL_BASE_URL: 'URL',
   PUBLIC_BASE_URL: 'URL',
   RAVENA_API_URL: 'URL',
@@ -253,6 +254,8 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       'hosting.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT': config.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT,
       'hosting.HOSTING_INACTIVE_MAX_MULTIPLIER': config.HOSTING_INACTIVE_MAX_MULTIPLIER,
       'hosting.HOSTING_SOULMATE_MULTIPLIER': config.HOSTING_SOULMATE_MULTIPLIER,
+      'hosting.HOSTING_OVERLOAD_THRESHOLD': config.HOSTING_OVERLOAD_THRESHOLD,
+      'hosting.HOSTING_OVERLOAD_PERCENT_PER_WAIFU': config.HOSTING_OVERLOAD_PERCENT_PER_WAIFU,
       ...flat('hosting.HOSTING_TAXAS_ATIVAS', activeHostingRates),
       ...flat('hosting.HOSTING_TAXAS_INATIVAS', inactiveHostingRates),
     };
