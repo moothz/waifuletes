@@ -266,6 +266,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           multiplier,
           extraDays,
           totalCost: computed.totalCost,
+          baseCost: computed.baseCost,
+          overload: computed.overload,
           rates: computed.rates,
           counts: computed.counts,
           costs: computed.costs,
@@ -2092,6 +2094,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             multiplier,
             extraDays,
             totalCost: totalDailyCost,
+            baseCost: hostingComputed.baseCost,
+            overload: hostingComputed.overload,
             rates: hostingComputed.rates,
             counts: rarityCounts,
             costs: rarityCosts,
@@ -4238,7 +4242,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   // ROTAS DE PERSONAGENS MÍTICOS (CRIAÇÃO, EDIÇÃO, SLOTS)
   // ========================================================
 
-  const MYTHIC_MAX_PHOTOS = 15;
+  const MYTHIC_MAX_PHOTOS = config.MYTHIC_MAX_PHOTOS;
 
   async function processMythicPhotos(charId: string, photos: string[]): Promise<string[]> {
     const result: string[] = [];

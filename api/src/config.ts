@@ -129,6 +129,9 @@ const envSchema = z.object({
   HOSTING_INACTIVE_MAX_MULTIPLIER: z.coerce.number().default(5),
   // Soulmate paga a taxa do Lendário x este fator, qualquer que seja a raridade
   HOSTING_SOULMATE_MULTIPLIER: z.coerce.number().min(0).default(1.3),
+  // Taxa de Sobrelotação: haréns acima deste limite pagam percentual extra POR personagem excedente sobre o total da taxa
+  HOSTING_OVERLOAD_THRESHOLD: z.coerce.number().int().min(1).default(500),
+  HOSTING_OVERLOAD_PERCENT_PER_WAIFU: z.coerce.number().min(0).default(0.8),
 
   // Cotas de Mercado e Soulmate
   COTA_BASE_DAILY_ZINTHOS: z.coerce.number().default(21000),
@@ -148,6 +151,8 @@ const envSchema = z.object({
   COTA_ROLL_MULT_EPIC: z.string().default('8,20,42'),
   COTA_ROLL_MULT_LEGENDARY: z.string().default('10,30,60'),
   COTA_HAREM_EXTRA_KEY_SURCHARGE_PERCENT: z.coerce.number().min(0).default(0.5),
+  // Limite máximo de fotos por personagem mítico
+  MYTHIC_MAX_PHOTOS: z.coerce.number().int().min(1).max(100).default(30),
   RANK_MULTIPLIER_MAX: z.coerce.number().min(1).default(5.0),
   DIVORCE_PAYOUT_MULTIPLIER: z.coerce.number().min(0.1).default(1.0),
   // Compensação ao dono quando uma denúncia de remoção é aprovada (múltiplo do valor cheio do divórcio)

@@ -7,7 +7,7 @@
  */
 import { Rarity } from '@prisma/client';
 import { config, inactiveHostingRates } from '../config.js';
-import { calculateInactiveMultiplier, withSoulmateHostingRate, hostingCategoryOf } from './HostingFeeService.js';
+import { calculateInactiveMultiplier, withSoulmateHostingRate, hostingCategoryOf, computeOverload } from './HostingFeeService.js';
 import { calculateDivorceRefund } from '../utils/rarityCalculator.js';
 
 export interface ProjectedHaremEntry {
@@ -115,7 +115,9 @@ export function simulateInactiveLoss(input: InactiveProjectionInput): InactivePr
     };
     // Soulmate paga a taxa própria (Lendário x HOSTING_SOULMATE_MULTIPLIER), como na cobrança real
     const fullRates = withSoulmateHostingRate(rates);
-    const totalFee = remaining.reduce((sum, entry) => sum + fullRates[hostingCategoryOf(entry.rarity, entry.isSoulmate)], 0);
+    const baseFee = remaining.reduce((sum, entry) => sum + fullRates[hostingCategoryOf(entry.rarity, entry.isSoulmate)], 0);
+    // Taxa de Sobrelotação entra na projeção igual à cobrança real
+    const totalFee = baseFee + computeOverload(remaining.length, baseFee).fee;
     if (day === 1) {
       todayFee = totalFee;
     }

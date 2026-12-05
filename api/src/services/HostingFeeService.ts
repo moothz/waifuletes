@@ -20,6 +20,8 @@ export interface DailyFeeSummary {
   totalWaifusConfiscated: number;
   alreadyChargedToday: number;
   failedUsers: number;
+  /** Jogadores cujas haréns pagaram a Taxa de Sobrelotação (> limiar). */
+  usersWithOverload: number;
   dryRun: boolean;
 }
 
@@ -37,7 +39,38 @@ export function hostingCategoryOf(rarity: Rarity, isSoulmate: boolean): HostingC
   return isSoulmate ? 'SOULMATE' : rarity;
 }
 
-/** Conta e custeia o harém por categoria (Soulmate fora da raridade). */
+/** Taxa de Sobrelotação: acréscimo percentual sobre o total da taxa por personagem além do limite. */
+export interface OverloadInfo {
+  /** Quantos personagens cobrados passam do limite (0 quando não há sobrecarga). */
+  excess: number;
+  /** Percentual total de aumento sobre a taxa base (excesso x percentual por waifu). */
+  increasePercent: number;
+  /** Zinthos extras cobrados (base x increasePercent), 0 quando não há sobrecarga. */
+  fee: number;
+}
+
+/**
+ * Calcula a Taxa de Sobrelotação sobre um total de taxa base.
+ * Acima do limite (HOSTING_OVERLOAD_THRESHOLD), cada personagem cobrado excedente
+ * soma HOSTING_OVERLOAD_PERCENT_PER_WAIFU% ao total já calculado, independente de raridade.
+ */
+export function computeOverload(
+  chargeableCount: number,
+  baseTotal: number,
+  threshold: number = config.HOSTING_OVERLOAD_THRESHOLD,
+  percentPerWaifu: number = config.HOSTING_OVERLOAD_PERCENT_PER_WAIFU
+): OverloadInfo {
+  const excess = Math.max(0, chargeableCount - threshold);
+  if (excess <= 0) return { excess: 0, increasePercent: 0, fee: 0 };
+  const increasePercent = (excess * percentPerWaifu);
+  return { excess, increasePercent, fee: Math.round((baseTotal * increasePercent) / 100) };
+}
+
+/**
+ * Conta e custeia o harém por categoria (Soulmate fora da raridade).
+ * `totalCost` inclui a Taxa de Sobrelotação quando o harém passa do limite; `baseCost` é só o
+ * somatório por raridade e `overload` detalha o acréscimo (excesso, % de aumento e valor em Zinthos).
+ */
 export function computeHostingCosts(
   entries: Array<{ rarity: Rarity; isSoulmate: boolean }>,
   rates: Record<Rarity, number>
@@ -48,8 +81,10 @@ export function computeHostingCosts(
   const costs = Object.fromEntries(
     (Object.keys(counts) as HostingCategory[]).map((k) => [k, counts[k] * fullRates[k]])
   ) as Record<HostingCategory, number>;
-  const totalCost = Object.values(costs).reduce((a, b) => a + b, 0);
-  return { counts, costs, rates: fullRates, totalCost };
+  const baseCost = Object.values(costs).reduce((a, b) => a + b, 0);
+  const chargeableCount = entries.length;
+  const overload = computeOverload(chargeableCount, baseCost);
+  return { counts, costs, rates: fullRates, baseCost, overload, totalCost: baseCost + overload.fee };
 }
 
 interface UserFeeResult {
@@ -65,6 +100,8 @@ interface UserFeeResult {
   confiscated: Array<{ id: string; name: string; rarity: string; recoveredValue: number }>;
   multiplier?: number;
   extraDays?: number;
+  baseCost?: number;
+  overload?: OverloadInfo;
 }
 
 const RARITY_PRIORITY: Record<Rarity, number> = {
@@ -141,6 +178,7 @@ export class HostingFeeService {
         setAttrs({
           'waifu.hosting.users_evaluated': summary.totalUsersEvaluated,
           'waifu.hosting.users_charged': summary.activeUsersCharged + summary.inactiveUsersCharged,
+          'waifu.hosting.users_with_overload': summary.usersWithOverload,
           'waifu.hosting.already_charged': summary.alreadyChargedToday,
           'waifu.hosting.failed_users': summary.failedUsers,
           'waifu.hosting.waifus_confiscated': summary.totalWaifusConfiscated,
@@ -185,6 +223,7 @@ export class HostingFeeService {
       totalWaifusConfiscated: 0,
       alreadyChargedToday: 0,
       failedUsers: 0,
+      usersWithOverload: 0,
       dryRun,
     };
 
@@ -223,6 +262,7 @@ export class HostingFeeService {
 
           if (result.isInactive) summary.inactiveUsersCharged++;
           else summary.activeUsersCharged++;
+          if (result.overload && result.overload.fee > 0) summary.usersWithOverload++;
           summary.totalZinthosCollected += result.debited;
           summary.totalWaifusConfiscated += result.confiscated.length;
 
@@ -365,7 +405,7 @@ export class HostingFeeService {
         costSoulmate: computed.costs.SOULMATE,
       };
       const totalFee = computed.totalCost;
-      if (totalFee <= 0) return { ...empty, counts, costs, waifusCount: harem.length };
+      if (totalFee <= 0) return { ...empty, counts, costs, waifusCount: harem.length, baseCost: computed.baseCost, overload: computed.overload };
 
       const balance = Math.max(0, Number(userRow.kakera) || 0);
       const base: UserFeeResult = {
@@ -378,6 +418,8 @@ export class HostingFeeService {
         waifusCount: harem.length,
         multiplier,
         extraDays,
+        baseCost: computed.baseCost,
+        overload: computed.overload,
       };
 
       if (ctx.dryRun) {
@@ -393,6 +435,8 @@ export class HostingFeeService {
         counts,
         costs,
         totalFee,
+        baseCost: computed.baseCost,
+        overload: computed.overload,
         waifusCount: harem.length,
       };
 
@@ -541,6 +585,9 @@ export class HostingFeeService {
       : `Hospedagem diária do seu harém (${r.waifusCount} waifus).`;
 
     let message = `${statusMsg} Taxa do dia: ${r.totalFee} Zinthos. Debitado do saldo: ${r.debited} Zinthos.\nDemonstrativo: ${breakdownLines}`;
+    if (r.overload && r.overload.fee > 0) {
+      message += `\n🏋️ Taxa de Sobrelotação: harém acima de ${config.HOSTING_OVERLOAD_THRESHOLD} waifus (+${r.overload.excess} excedentes: +${r.overload.increasePercent.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% de aumento = +${r.overload.fee} Zinthos).`;
+    }
     if (partial && r.confiscated.length > 0) {
       const lost = r.confiscated.map((c) => `${c.name} (${RARITY_LABEL[c.rarity as Rarity] ?? c.rarity}, +${c.recoveredValue}z)`).join(', ');
       message += `\nSaldo insuficiente: ${r.confiscated.length} waifu(s) confiscada(s) para quitar a diferença: ${lost}.`;
@@ -558,6 +605,8 @@ export class HostingFeeService {
       force: r.confiscated.length > 0,
       metadata: {
         totalFee: r.totalFee,
+        baseCost: r.baseCost,
+        overload: r.overload,
         debited: r.debited,
         isInactive: r.isInactive,
         breakdown: r.counts,

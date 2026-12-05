@@ -102,7 +102,7 @@ export class RollService {
     let source = 'db';
     try {
       let items = await this.prisma.character.findMany({
-        where: { isActive: true },
+        where: { isActive: true, isMythic: false },
         select: {
           id: true,
           baseRarity: true,
@@ -126,6 +126,10 @@ export class RollService {
               source = 'hub';
               console.log(`✅ [RollService] Pool remoto carregado com ${items.length} personagens em RAM!`);
             }
+          }
+          // Filtra míticos do pool remoto (não participate do sorteio)
+          if (source === 'hub') {
+            items = items.filter((c: any) => !c.isMythic);
           }
         } catch (poolErr: any) {
           console.error('[RollService] Falha ao carregar pool remoto:', poolErr.message);
