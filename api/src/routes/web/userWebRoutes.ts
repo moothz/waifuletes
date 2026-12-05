@@ -4238,7 +4238,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   // ROTAS DE PERSONAGENS MÍTICOS (CRIAÇÃO, EDIÇÃO, SLOTS)
   // ========================================================
 
-  const MYTHIC_MAX_PHOTOS = 15;
+  const MYTHIC_MAX_PHOTOS = config.MYTHIC_MAX_PHOTOS;
 
   async function processMythicPhotos(charId: string, photos: string[]): Promise<string[]> {
     const result: string[] = [];

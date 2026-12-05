@@ -148,6 +148,8 @@ const envSchema = z.object({
   COTA_ROLL_MULT_EPIC: z.string().default('8,20,42'),
   COTA_ROLL_MULT_LEGENDARY: z.string().default('10,30,60'),
   COTA_HAREM_EXTRA_KEY_SURCHARGE_PERCENT: z.coerce.number().min(0).default(0.5),
+  // Limite máximo de fotos por personagem mítico
+  MYTHIC_MAX_PHOTOS: z.coerce.number().int().min(1).max(100).default(30),
   RANK_MULTIPLIER_MAX: z.coerce.number().min(1).default(5.0),
   DIVORCE_PAYOUT_MULTIPLIER: z.coerce.number().min(0.1).default(1.0),
   // Compensação ao dono quando uma denúncia de remoção é aprovada (múltiplo do valor cheio do divórcio)
