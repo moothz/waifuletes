@@ -4238,11 +4238,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   // ROTAS DE PERSONAGENS MÍTICOS (CRIAÇÃO, EDIÇÃO, SLOTS)
   // ========================================================
 
+  const MYTHIC_MAX_PHOTOS = 15;
+
   async function processMythicPhotos(charId: string, photos: string[]): Promise<string[]> {
     const result: string[] = [];
     const uploadsDir = path.resolve(config.MEDIA_DIR, 'uploads', 'characters', charId);
 
-    for (let i = 0; i < Math.min(photos.length, 5); i++) {
+    for (let i = 0; i < Math.min(photos.length, MYTHIC_MAX_PHOTOS); i++) {
       const p = photos[i];
       if (!p || typeof p !== 'string') continue;
       const trimmed = p.trim();
@@ -4382,7 +4384,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           series: { type: 'string', maxLength: 80 },
           description: { type: 'string', maxLength: 1000 },
           gender: { type: 'string', enum: ['FEMALE', 'MALE', 'OTHER'], default: 'FEMALE' },
-          photos: { type: 'array', items: { type: 'string' }, maxItems: 5 },
+          photos: { type: 'array', items: { type: 'string' }, maxItems: MYTHIC_MAX_PHOTOS },
           customization: {
             type: 'object',
             properties: {
@@ -4528,7 +4530,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           series: { type: 'string', maxLength: 80 },
           description: { type: 'string', maxLength: 1000 },
           gender: { type: 'string', enum: ['FEMALE', 'MALE', 'OTHER'] },
-          photos: { type: 'array', items: { type: 'string' }, maxItems: 5 },
+          photos: { type: 'array', items: { type: 'string' }, maxItems: MYTHIC_MAX_PHOTOS },
           pinnedPhoto: { type: 'string' },
           customization: {
             type: 'object',

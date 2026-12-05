@@ -8436,6 +8436,7 @@ function startSummaryCountdowns(dailySeconds, weeklySeconds) {
 let userMythicsList = [];
 let userMythicSlotsData = { totalSlots: 0, usedSlots: 0, availableSlots: 0 };
 let mythicPhotosState = []; // Array de strings (URLs ou DataURLs base64)
+const MYTHIC_MAX_PHOTOS = 15;
 let mythicCropperInstance = null;
 
 async function loadUserMythics() {
@@ -8644,7 +8645,7 @@ function renderMythicPhotoThumbnails() {
 
   container.innerHTML = '';
   if (mythicPhotosState.length === 0) {
-    container.innerHTML = '<span style="grid-column: 1/-1; font-size: 11px; color: var(--text-muted); font-style: italic; align-self: center;">Nenhuma foto adicionada ainda (máximo 5).</span>';
+    container.innerHTML = `<span style="grid-column: 1/-1; font-size: 11px; color: var(--text-muted); font-style: italic; align-self: center;">Nenhuma foto adicionada ainda (máximo ${MYTHIC_MAX_PHOTOS}).</span>`;
     return;
   }
 
@@ -8664,8 +8665,8 @@ function handleMythicFileUpload(event) {
   const file = event.target.files?.[0];
   if (!file) return;
 
-  if (mythicPhotosState.length >= 5) {
-    Api.showToast('Limite de 5 fotos atingido por personagem.', '⚠️');
+  if (mythicPhotosState.length >= MYTHIC_MAX_PHOTOS) {
+    Api.showToast(`Limite de ${MYTHIC_MAX_PHOTOS} fotos atingido por personagem.`, '⚠️');
     event.target.value = '';
     return;
   }
@@ -8716,8 +8717,8 @@ function handleMythicFileUpload(event) {
 function applyMythicCrop() {
   if (!mythicCropperInstance) return;
 
-  if (mythicPhotosState.length >= 5) {
-    Api.showToast('Limite de 5 fotos atingido por personagem.', '⚠️');
+  if (mythicPhotosState.length >= MYTHIC_MAX_PHOTOS) {
+    Api.showToast(`Limite de ${MYTHIC_MAX_PHOTOS} fotos atingido por personagem.`, '⚠️');
     cancelMythicCrop();
     return;
   }
@@ -8755,8 +8756,8 @@ function addMythicPhotoUrl() {
   const url = input?.value?.trim();
   if (!url) return;
 
-  if (mythicPhotosState.length >= 5) {
-    Api.showToast('Limite de 5 fotos atingido por personagem.', '⚠️');
+  if (mythicPhotosState.length >= MYTHIC_MAX_PHOTOS) {
+    Api.showToast(`Limite de ${MYTHIC_MAX_PHOTOS} fotos atingido por personagem.`, '⚠️');
     return;
   }
 
