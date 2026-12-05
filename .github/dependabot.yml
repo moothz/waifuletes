@@ -16,4 +16,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "zod"
         update-types: ["version-update:semver-major"]
+      # SDK OpenTelemetry fixado na linha 0.223 / @fastify/otel 0.21.4 (imagem Docker usa Node 20; novas versões exigem Node >= 22.15)
+      - dependency-name: "@opentelemetry/*"
+      - dependency-name: "@fastify/otel"
 
