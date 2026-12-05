@@ -1166,6 +1166,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
               'ADMIN_GRANTS',
               'ROLL_CRYSTALS',
               'TRANSACTIONS',
+              'ASCENSIONS',
             ],
             default: 'ALL',
           },
@@ -1191,7 +1192,8 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           | 'DAILY_REWARDS'
           | 'ADMIN_GRANTS'
           | 'ROLL_CRYSTALS'
-          | 'TRANSACTIONS';
+          | 'TRANSACTIONS'
+          | 'ASCENSIONS';
         page?: number;
         limit?: number;
         includeRollCrystals?: boolean;
@@ -1245,6 +1247,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         offersSentCount,
         salesCount,
         offersReceivedCount,
+        ascensionsCount,
       ] = await Promise.all([
         fastify.prisma.haremEntry.count({
           where: { userId: user.id, claimedAt: { gte: startDate } },
@@ -1267,6 +1270,9 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         }),
         fastify.prisma.marketOffer.count({
           where: { sellerId: user.id, createdAt: { gte: startDate } },
+        }),
+        fastify.prisma.mythicAscension.count({
+          where: { userId: user.id, createdAt: { gte: startDate } },
         }),
       ]);
 
@@ -1723,6 +1729,48 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
+      if (type === 'ALL' || type === 'ASCENSIONS') {
+        const ascensionOptions: any = {
+          where: { userId: user.id, createdAt: { gte: startDate } },
+          include: {
+            character: {
+              select: { id: true, baseRarity: true, series: true },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        };
+        if (type === 'ASCENSIONS') {
+          ascensionOptions.skip = skip;
+          ascensionOptions.take = limit;
+        }
+        const ascensions = await fastify.prisma.mythicAscension.findMany(ascensionOptions);
+
+        const mapped = ascensions.map((a: any) => ({
+          id: `ascension_${a.id}`,
+          timestamp: a.createdAt.toISOString(),
+          category: 'ASCENSION',
+          badge: { label: 'Transcendência', color: '#f59e0b', icon: 'fas fa-crown' },
+          character: {
+            id: a.character?.id,
+            name: a.characterName || 'Desconhecido',
+            rarity: 'LEGENDARY',
+            series: a.character?.series,
+          },
+          currency: {
+            formatted: '👑 1 slot mítico',
+          },
+          details: `Abriu mão de 1 slot mítico (sem volta) para tornar ${a.characterName || 'um personagem'} lendário`,
+          status: 'COMPLETED',
+        }));
+
+        if (type === 'ASCENSIONS') {
+          allItems = mapped;
+          totalCount = ascensionsCount;
+        } else {
+          allItems.push(...mapped);
+        }
+      }
+
       // Ordenar e paginar quando type === 'ALL'
       let paginatedItems = allItems;
       if (type === 'ALL') {
@@ -1750,6 +1798,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
             offersSentCount,
             salesCount,
             offersReceivedCount,
+            ascensionsCount,
           },
           items: paginatedItems,
           pagination: {

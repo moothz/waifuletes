@@ -73,6 +73,7 @@ model User {
   notifications UserNotification[]
   collections   UserCollection[]
   mythicCharacters Character[]         @relation("MythicCreator")
+  mythicAscensions MythicAscension[]
   chatThreadsLow  ChatThread[]         @relation("ChatThreadLow")
   chatThreadsHigh ChatThread[]         @relation("ChatThreadHigh")
   chatMessages    ChatMessage[]
@@ -144,6 +145,7 @@ model Character {
   isMythic        Boolean      @default(false) @map("is_mythic")
   creatorUserId   String?      @map("creator_user_id")
   mythicCustomization Json?    @map("mythic_customization")
+  mythicAscensions  MythicAscension[]
   isActive        Boolean      @default(true)
   addedAt         DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -258,6 +260,22 @@ model KakeraTransaction {
   @@index([userId, createdAt(sort: Desc)])
   @@index([createdAt])
   @@map("kakera_transactions")
+}
+
+/// Registro de transcendência: o usuário abriu mão de 1 slot mítico (sem volta)
+/// para tornar um personagem do harém lendário. Fica na auditoria do usuário.
+model MythicAscension {
+  id            String   @id @default(cuid())
+  userId        String
+  characterId   String?
+  characterName String
+  createdAt     DateTime @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  character Character? @relation(fields: [characterId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("mythic_ascensions")
 }
 
 model GroupDisabledSeries {

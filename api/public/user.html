@@ -6,7 +6,7 @@
   <script src="/js/hub-bar.js?v=20261201-hub-ajustes" data-hub="https://ravena.moothz.com/hub"></script>
   <title>Harém do Usuário • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261130-rankings-nowrap">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261205-transcend">
   <link rel="stylesheet" href="/css/chat.css?v=20261201-chat-agrupado">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -600,7 +600,7 @@
                   <span>🔮</span> Lendas & Míticos
                 </h2>
                 <p style="margin: 8px 0 0 0; font-size: 13px; line-height: 1.5; color: #e9d5ff; max-width: 650px;">
-                  Lendas! Mitos! Histórias contadas pelo povo, pelo seus criadores. Personagens especiais e únicos, trazidos ao mundo por pessoas mais especiais ainda - as que ajudam o projeto da ravena a ficar vivo.
+                  Lendas! Mitos! Histórias contadas pelo povo, pelo seus criadores. Personagens especiais e únicos, trazidos ao mundo por pessoas mais especiais ainda - as que ajudam o projeto da ravena a ficar vivo. Você também pode abrir mão de um slot mítico para ajudar um personagem a transcender - tornando ele lendário, independente do ranking do mesmo.
                 </p>
               </div>
               <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
@@ -608,9 +608,14 @@
                   <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #d8b4fe; display: block; font-weight: 700;">Seus Slots</span>
                   <span style="font-size: 20px; font-weight: 900; color: #fff;"><span id="mythic-slots-used">0</span> / <span id="mythic-slots-total">0</span></span>
                 </div>
-                <button class="btn-retro btn-sm btn-gold" id="btn-open-create-mythic" onclick="openCreateMythicModal()" style="font-weight: 800; padding: 8px 16px;">
-                  <i class="fas fa-plus"></i> Forjar Novo Mítico
-                </button>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;">
+                  <button class="btn-retro btn-sm btn-gold" id="btn-open-create-mythic" onclick="openCreateMythicModal()" style="font-weight: 800; padding: 8px 16px;">
+                    <i class="fas fa-plus"></i> Forjar Novo Mítico
+                  </button>
+                  <button class="btn-retro btn-sm btn-transcend" id="btn-open-transcend" onclick="openTranscendModal()" style="font-weight: 800; padding: 8px 16px;" title="Abra mão de 1 slot mítico para tornar um personagem do seu harém lendário - sem volta">
+                    <i class="fas fa-crown"></i> Transcender para Lendário
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -2063,6 +2068,78 @@
     </div>
   </div>
 
+  <!-- Modal: Transcender para Lendário (escolha do personagem) -->
+  <div class="modal-overlay hidden" id="modal-transcend" style="z-index: 10010;">
+    <div class="modal-box" style="max-width: min(680px, 95vw); max-height: 88vh; display: flex; flex-direction: column;">
+      <div class="modal-header">
+        <span class="modal-title">👑 Transcender para Lendário</span>
+        <button class="modal-close" onclick="closeModal('modal-transcend')">&times;</button>
+      </div>
+      <div class="modal-body" style="padding: 14px; flex: 1; overflow-y: auto;">
+        <!-- Banner explicativo (laranja dourado) -->
+        <div class="transcend-banner" style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 50%, #b45309 100%); border: 2px solid #fbbf24; border-radius: 8px; padding: 14px 16px; color: #fff; margin-bottom: 14px; box-shadow: 0 4px 16px rgba(245, 158, 11, 0.35);">
+          <div style="font-weight: 900; font-size: 14px; display: flex; align-items: center; gap: 8px; color: #fffbeb;">
+            <span>👑</span> Transcendência
+          </div>
+          <p style="margin: 6px 0 0 0; font-size: 12.5px; line-height: 1.55; color: #fef3c7;">
+            Nesta aba você pode selecionar um de seus personagens para transformar em <b>Lendário</b> - o preço? Um slot mítico que será removido - <b>sem volta</b>.
+          </p>
+          <p style="margin: 6px 0 0 0; font-size: 12px; color: #fde68a;">
+            Slots disponíveis: <b id="transcend-slots-available">0</b>. Só é possível transcender quem tem slot mítico livre.
+          </p>
+        </div>
+
+        <div style="display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
+          <input type="text" id="transcend-search-input" class="retro-input" placeholder="Filtrar por nome ou anime..." style="flex: 1; min-width: 180px;" oninput="filterTranscendCharacters()">
+          <select id="transcend-rarity-select" class="retro-select" style="min-width: 120px;" onchange="filterTranscendCharacters()">
+            <option value="">Todas</option>
+            <option value="EPIC">🟣 Épico</option>
+            <option value="RARE">🔵 Raro</option>
+            <option value="UNCOMMON">🟢 Incomum</option>
+            <option value="COMMON">⚪ Comum</option>
+          </select>
+        </div>
+        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 10px;">
+          Selecione o personagem que vai transcender (<span id="transcend-selected-count">0</span> selecionado):
+        </div>
+        <div id="transcend-characters-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; max-height: 46vh; overflow-y: auto; padding: 4px;"></div>
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-transcend')">Cancelar</button>
+        <button type="button" class="btn-retro btn-sm btn-transcend" id="btn-confirm-transcend" onclick="confirmTranscendSelection()" disabled>
+          <i class="fas fa-crown"></i> Transcender (<span id="transcend-btn-count">0</span>)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmação de Transcendência (frase digitada) -->
+  <div class="modal-overlay hidden" id="modal-transcend-confirm" style="z-index: 10011;">
+    <div class="modal-box" style="max-width: min(520px, 95vw);">
+      <div class="modal-header">
+        <span class="modal-title">👑 Confirmar Transcendência</span>
+        <button class="modal-close" onclick="closeModal('modal-transcend-confirm')">&times;</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <p style="font-size: 13px; line-height: 1.55; color: var(--text-main); margin-bottom: 12px;">
+          Você está prestes a transformar <b id="transcend-confirm-name">?</b> em <b style="color: #f59e0b;">Lendário</b>, abrindo mão de <b>1 slot mítico</b>. Esta ação é <b>sem volta</b>.
+        </p>
+        <div style="background: rgba(245, 158, 11, 0.1); border: 1.5px dashed #f59e0b; border-radius: 6px; padding: 10px 12px; margin-bottom: 12px;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #f59e0b; font-weight: 800; margin-bottom: 4px;">Digite exatamente a frase abaixo:</div>
+          <div id="transcend-confirm-phrase" style="font-size: 13px; font-weight: 700; color: var(--text-main); word-break: break-word;">Cederei o slot mítico para que ? transcenda!</div>
+        </div>
+        <input type="text" id="transcend-confirm-input" class="retro-input" placeholder="Digite a frase de confirmação..." style="width: 100%;" oninput="updateTranscendConfirmState()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitTranscend();}">
+        <div id="transcend-confirm-error" style="display: none; font-size: 12px; color: #ef4444; margin-top: 8px; font-weight: 700;"></div>
+      </div>
+      <div class="modal-footer" style="justify-content: flex-end;">
+        <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-transcend-confirm')">Cancelar</button>
+        <button type="button" class="btn-retro btn-sm btn-transcend" id="btn-submit-transcend" onclick="submitTranscend()" disabled>
+          <i class="fas fa-crown"></i> Transcender
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Forjar / Editar Personagem Mítico -->
   <div class="modal-overlay hidden" id="modal-mythic-edit" style="z-index: 10010;">
     <div class="modal-box" style="max-width: min(840px, 95vw); max-height: 90vh; display: flex; flex-direction: column;">
@@ -2229,7 +2306,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261204-mythic-fav-fix"></script>
+  <script src="/js/user.js?v=20261205-transcend"></script>
   <script src="/js/chat.js?v=20261201-chat-agrupado"></script>
 </body>
 </html>
