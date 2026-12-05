@@ -139,7 +139,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         type: 'object',
         properties: {
           series: { type: 'string' },
-          rarity: { type: 'string', enum: ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'] },
+          rarity: { type: 'string', enum: ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY', 'MYTHIC'] },
           gender: { type: 'string', enum: ['FEMALE', 'MALE', 'OTHER'] },
           tag: { type: 'string' },
           search: { type: 'string' },
@@ -158,13 +158,14 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
       const result = await characterService.listCharacters(
         {
           series: query.series,
-          rarity: query.rarity as Rarity,
+          rarity: query.rarity as Rarity | 'MYTHIC',
           gender: query.gender as Gender,
           tag: query.tag,
           search: query.search,
           maritalStatus: query.maritalStatus,
           status: query.status || 'all',
           sort: query.sort || 'ranking',
+          excludeMythics: true,
           page: query.page ? Math.max(1, Number(query.page)) : 1,
           limit: query.limit ? Math.min(100, Math.max(1, Number(query.limit))) : 18,
         },
