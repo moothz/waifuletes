@@ -13,6 +13,7 @@ import { MarketInvestmentService } from '../../services/MarketInvestmentService.
 import { CovetService } from '../../services/CovetService.js';
 import { NotificationService, MUTABLE_NOTIFICATION_TYPES } from '../../services/NotificationService.js';
 import { CatalogService } from '../../services/CatalogService.js';
+import { transcendRequiredPhrase, transcendConfirmationMatches } from '../../utils/transcendPhrase.js';
 import { CollectionService } from '../../services/CollectionService.js';
 import { UserService } from '../../services/UserService.js';
 import { CooldownService } from '../../services/CooldownService.js';
@@ -34,7 +35,7 @@ import {
   buildWaifinderStepBonuses,
   resolveUserLatestGroupId,
 } from '../../utils/waifinderHelpers.js';
-import { withBusinessSpan, userIdAttr, setAttrs } from '../../telemetry.js';
+import { withBusinessSpan, userIdAttr, setAttrs, setOutcome, reasonFromCode } from '../../telemetry.js';
 import { Rarity, Gender, NotificationType } from '@prisma/client';
 
 interface RavenaBotHealth {
@@ -4717,6 +4718,188 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           availableSlots,
           message: '🔮 Personagem mítico excluído com sucesso! Seu slot foi liberado para uma nova lenda.',
         },
+      });
+    },
+  });
+
+  /**
+   * Transcendência: o usuário abre mão de 1 slot mítico (sem volta) para tornar
+   * um personagem do próprio harém lendário. Exige frase de confirmação.
+   */
+  fastify.post('/api/web/user/:publicId/transcend', {
+    schema: {
+      description:
+        'Consome 1 slot mítico (sem volta) e muda o rank de um personagem do harém para LENDARIO',
+      tags: ['Míticos (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+        additionalProperties: false,
+      },
+      body: {
+        type: 'object',
+        required: ['token', 'characterId', 'confirmation'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          characterId: { type: 'string' },
+          confirmation: { type: 'string', minLength: 5, maxLength: 300 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const body = request.body as {
+        token: string;
+        characterId: string;
+        confirmation: string;
+      };
+
+      return withBusinessSpan('mythic transcend', {}, async (span) => {
+        const reject = (status: number, code: string, message: string) => {
+          setOutcome('rejected', reasonFromCode(code), span);
+          return reply.status(status).send({
+            success: false,
+            error: { code, message },
+          });
+        };
+
+        const session =
+          publicId === 'token-session'
+            ? await webSessionService.validateTokenOnly(body.token)
+            : await webSessionService.validateUserSession(publicId, body.token);
+
+        if (!session.valid || !session.userId) {
+          return reject(401, 'UNAUTHORIZED', 'Sessão inválida ou expirada.');
+        }
+
+        setAttrs({ 'waifu.user.id': userIdAttr(session.userId) }, span);
+
+        const user = await fastify.prisma.user.findUnique({
+          where: { id: session.userId },
+          select: { id: true, name: true, mythicSlots: true },
+        });
+
+        if (!user) {
+          return reject(404, 'USER_NOT_FOUND', 'Usuário não encontrado.');
+        }
+
+        // Slots disponíveis: total menos os míticos já forjados (mesma regra do POST /mythics).
+        const usedMythics = await fastify.prisma.character.count({
+          where: { creatorUserId: user.id, isMythic: true },
+        });
+        const availableSlots = Math.max(0, user.mythicSlots - usedMythics);
+        if (availableSlots <= 0) {
+          return reject(
+            403,
+            'NO_MYTHIC_SLOTS',
+            `Você precisa de pelo menos 1 slot mítico disponível para transcender (${usedMythics} em uso de ${user.mythicSlots}). Doe para a Ravena (R$ 50 = 1 slot) para liberar um!`,
+          );
+        }
+
+        const entry = await fastify.prisma.haremEntry.findFirst({
+          where: { userId: user.id, characterId: body.characterId },
+          include: { character: true },
+        });
+
+        if (!entry) {
+          return reject(
+            404,
+            'HAREM_CHARACTER_NOT_FOUND',
+            'Só é possível transcender personagem que está no seu harém.',
+          );
+        }
+
+        const character = entry.character;
+        setAttrs({ 'waifu.character.rarity': character.baseRarity }, span);
+
+        if (character.isMythic) {
+          return reject(
+            409,
+            'MYTHIC_NOT_ALLOWED',
+            'Personagens míticos já são lendários próprios - não precisam transcender.',
+          );
+        }
+
+        if (character.baseRarity === 'LEGENDARY') {
+          return reject(409, 'ALREADY_LEGENDARY', `${character.name} já é Lendária.`);
+        }
+
+        // Frase de confirmação: case-insensitive e sem acentos (aceita "mítico" e "miticio").
+        if (!transcendConfirmationMatches(character.name, body.confirmation || '')) {
+          return reject(
+            400,
+            'INVALID_CONFIRMATION',
+            `A confirmação não corresponde à frase exigida: "${transcendRequiredPhrase(character.name)}"`,
+          );
+        }
+
+        // Débito do slot com guarda atômica (mythicSlots >= usedMythics + 1), mudança de rank
+        // com guarda contra dupla transcendência concorrente e registro de auditoria na mesma transação.
+        class TranscendAbort extends Error {
+          constructor(public readonly reason: 'NO_MYTHIC_SLOTS' | 'ALREADY_LEGENDARY') {
+            super(reason);
+          }
+        }
+
+        let usedMythicsFinal = usedMythics;
+        try {
+          await fastify.prisma.$transaction(async (tx) => {
+            usedMythicsFinal = await tx.character.count({
+              where: { creatorUserId: user.id, isMythic: true },
+            });
+            const updatedUser = await tx.user.updateMany({
+              where: { id: user.id, mythicSlots: { gte: usedMythicsFinal + 1 } },
+              data: { mythicSlots: { decrement: 1 } },
+            });
+            if (updatedUser.count === 0) {
+              throw new TranscendAbort('NO_MYTHIC_SLOTS');
+            }
+            const updatedChar = await tx.character.updateMany({
+              where: { id: character.id, isMythic: false, baseRarity: { not: 'LEGENDARY' } },
+              data: { baseRarity: 'LEGENDARY' },
+            });
+            if (updatedChar.count === 0) {
+              throw new TranscendAbort('ALREADY_LEGENDARY');
+            }
+            await tx.mythicAscension.create({
+              data: {
+                userId: user.id,
+                characterId: character.id,
+                characterName: character.name,
+              },
+            });
+          });
+        } catch (err) {
+          if (err instanceof TranscendAbort) {
+            if (err.reason === 'NO_MYTHIC_SLOTS') {
+              return reject(
+                403,
+                'NO_MYTHIC_SLOTS',
+                'Seus slots míticos acabaram de ser consumidos por outra ação. Tente novamente.',
+              );
+            }
+            return reject(409, 'ALREADY_LEGENDARY', `${character.name} já é Lendária.`);
+          }
+          throw err;
+        }
+
+        const remainingSlots = Math.max(0, user.mythicSlots - 1 - usedMythicsFinal);
+        setAttrs({ 'waifu.mythic.remaining_slots': remainingSlots }, span);
+        return reply.send({
+          success: true,
+          data: {
+            characterId: character.id,
+            name: character.name,
+            baseRarity: 'LEGENDARY',
+            slotsSpent: 1,
+            totalSlots: Math.max(0, user.mythicSlots - 1),
+            usedSlots: usedMythicsFinal,
+            availableSlots: remainingSlots,
+            message: `👑 ${character.name} transcendeu e agora é Lendária! O slot mítico foi consumido - sem volta.`,
+          },
+        });
       });
     },
   });

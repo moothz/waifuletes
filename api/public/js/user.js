@@ -8482,6 +8482,20 @@ async function loadUserMythics() {
       }
     }
 
+    // Botão de transcendência: só com slot mítico disponível
+    const btnTranscend = document.getElementById('btn-open-transcend');
+    if (btnTranscend) {
+      if (userMythicSlotsData.availableSlots > 0) {
+        btnTranscend.disabled = false;
+        btnTranscend.classList.remove('disabled');
+        btnTranscend.title = `Você tem ${userMythicSlotsData.availableSlots} slot(s) mítico(s) livre(s) para transcender um personagem.`;
+      } else {
+        btnTranscend.disabled = true;
+        btnTranscend.classList.add('disabled');
+        btnTranscend.title = 'Transcendência precisa de pelo menos 1 slot mítico livre. Exclua um mítico ou doe para a Ravena (R$ 50).';
+      }
+    }
+
     if (userMythicsList.length === 0) {
       if (grid) {
         grid.innerHTML = `
@@ -8885,6 +8899,212 @@ async function confirmDeleteMythic(charId, charName) {
     Api.showToast('Erro de comunicação ao excluir mítico.', '❌');
   } finally {
     Api.hideLoading();
+  }
+}
+
+// ========================================================
+// TRANSCENDÊNCIA: TROCAR 1 SLOT MÍTICO POR RANK LENDÁRIO
+// ========================================================
+
+let transcendSelectedCharId = null;
+let transcendCandidates = [];
+
+/** Personagens do harém que podem transcender: não míticos, não lendários. */
+function getTranscendCandidates() {
+  const harem = userSessionData?.harem || [];
+  const filtered = harem.filter(e => {
+    const char = e?.character;
+    if (!char || char.isMythic) return false;
+    if (String(char.baseRarity || '').toUpperCase() === 'LEGENDARY') return false;
+    return true;
+  });
+  return sortHaremCards([...filtered]);
+}
+
+function openTranscendModal() {
+  if (!userMythicSlotsData || userMythicSlotsData.availableSlots <= 0) {
+    Api.showToast('Você precisa de pelo menos 1 slot mítico livre para transcender. Doe para a Ravena (R$ 50) para liberar um.', '⚠️');
+    return;
+  }
+
+  transcendSelectedCharId = null;
+  transcendCandidates = getTranscendCandidates();
+
+  const slotsEl = document.getElementById('transcend-slots-available');
+  if (slotsEl) slotsEl.textContent = userMythicSlotsData.availableSlots;
+
+  const searchInput = document.getElementById('transcend-search-input');
+  if (searchInput) searchInput.value = '';
+  const raritySelect = document.getElementById('transcend-rarity-select');
+  if (raritySelect) raritySelect.value = '';
+
+  if (transcendCandidates.length === 0) {
+    Api.showToast('Seu harém não tem personagens elegíveis (apenas épicos pra baixo, sem míticos).', 'ℹ️');
+    return;
+  }
+
+  filterTranscendCharacters();
+  openModal('modal-transcend');
+}
+
+function getTranscendFilteredEntries() {
+  const searchInput = document.getElementById('transcend-search-input');
+  const raritySelect = document.getElementById('transcend-rarity-select');
+  const term = (searchInput?.value || '').toLowerCase().trim();
+  const selectedRarity = (raritySelect?.value || '').toUpperCase();
+
+  return transcendCandidates.filter(entry => {
+    const char = entry.character;
+    const charRarity = (char.baseRarity || 'COMMON').toUpperCase();
+    if (selectedRarity && charRarity !== selectedRarity) return false;
+    if (term) {
+      const name = (char.name || '').toLowerCase();
+      const series = (char.series || '').toLowerCase();
+      if (!name.includes(term) && !series.includes(term)) return false;
+    }
+    return true;
+  });
+}
+
+function filterTranscendCharacters() {
+  const entries = getTranscendFilteredEntries();
+  renderTranscendCharactersList(entries);
+  updateTranscendCounters();
+}
+
+function renderTranscendCharactersList(entries) {
+  const container = document.getElementById('transcend-characters-list');
+  if (!container) return;
+
+  if (entries.length === 0) {
+    container.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 24px; color: var(--text-muted); font-size: 13px;">Nenhum personagem encontrado.</div>';
+    return;
+  }
+
+  container.innerHTML = entries.map(entry => {
+    const char = entry.character;
+    const isSelected = transcendSelectedCharId === char.id;
+    const rarityClass = (char.baseRarity || 'COMMON').toLowerCase();
+    const rarityLabel = (RARITY_CONFIG[char.baseRarity]?.label) || RARITY_LABELS[char.baseRarity] || char.baseRarity;
+    const imgUrl = char.imageUrl || `/media/characters/${char.id}.jpg`;
+
+    return `
+      <div class="transcend-char-card ${isSelected ? 'selected' : ''}" data-char-id="${escapeHtml(char.id)}" onclick="selectTranscendCharacter('${escapeHtml(char.id)}')" style="display: flex; flex-direction: column; background: var(--bg-card); border: 2px solid ${isSelected ? '#f59e0b' : 'var(--border-retro)'}; border-radius: 6px; padding: 6px; cursor: pointer; user-select: none; transition: all 0.15s ease; ${isSelected ? 'box-shadow: 0 0 12px rgba(245, 158, 11, 0.5);' : ''}">
+        <div style="position: relative; width: 100%; aspect-ratio: 1; margin-bottom: 6px; overflow: hidden; border-radius: 4px; background: #000;">
+          <img decoding="async" src="${imgUrl}" style="width: 100%; height: 100%; object-fit: cover;" onerror="handleImgError(this)" loading="lazy">
+          ${isSelected ? '<div style="position: absolute; inset: 0; background: rgba(245, 158, 11, 0.25); display: flex; align-items: center; justify-content: center; font-size: 34px; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,0.6);">👑</div>' : ''}
+          <span class="badge-tag badge-${rarityClass}" style="position: absolute; bottom: 4px; left: 4px; font-size: 10px; padding: 1px 4px;">${rarityLabel}</span>
+        </div>
+        <div style="font-weight: 800; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(char.name)}">${escapeHtml(char.name)}</div>
+        <div style="font-size: 10px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHtml(char.series || '')}">${escapeHtml(char.series || '')}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function selectTranscendCharacter(charId) {
+  transcendSelectedCharId = transcendSelectedCharId === charId ? null : charId;
+  filterTranscendCharacters();
+}
+
+function updateTranscendCounters() {
+  const count = transcendSelectedCharId ? 1 : 0;
+  const countEl = document.getElementById('transcend-selected-count');
+  if (countEl) countEl.textContent = count;
+  const btnCountEl = document.getElementById('transcend-btn-count');
+  if (btnCountEl) btnCountEl.textContent = count;
+  const btn = document.getElementById('btn-confirm-transcend');
+  if (btn) btn.disabled = count === 0;
+}
+
+function getSelectedTranscendCharacter() {
+  if (!transcendSelectedCharId) return null;
+  const entry = transcendCandidates.find(e => e.character?.id === transcendSelectedCharId);
+  return entry?.character || null;
+}
+
+function confirmTranscendSelection() {
+  const char = getSelectedTranscendCharacter();
+  if (!char) return;
+
+  const nameEl = document.getElementById('transcend-confirm-name');
+  if (nameEl) nameEl.textContent = char.name;
+  const phraseEl = document.getElementById('transcend-confirm-phrase');
+  if (phraseEl) phraseEl.textContent = `Cederei o slot mítico para que ${char.name} transcenda!`;
+
+  const input = document.getElementById('transcend-confirm-input');
+  if (input) input.value = '';
+  const errEl = document.getElementById('transcend-confirm-error');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  updateTranscendConfirmState();
+
+  closeModal('modal-transcend');
+  openModal('modal-transcend-confirm');
+  setTimeout(() => input?.focus(), 60);
+}
+
+/** Validação no cliente (a mesma regra, case-insensitive e sem acentos, roda de novo no servidor). */
+function transcendPhraseMatches(charName, typed) {
+  const normalize = (s) => String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const canonical = normalize(`Cederei o slot mítico para que ${charName} transcenda!`);
+  const given = normalize(typed);
+  // Aceita a grafia correta ("mítico") e a variante "miticio" já circulada em comunicado.
+  return given === canonical || given === canonical.replace('mitico', 'miticio');
+}
+
+function updateTranscendConfirmState() {
+  const char = getSelectedTranscendCharacter();
+  const input = document.getElementById('transcend-confirm-input');
+  const btn = document.getElementById('btn-submit-transcend');
+  if (!btn) return;
+  btn.disabled = !char || !transcendPhraseMatches(char.name, input?.value || '');
+}
+
+async function submitTranscend() {
+  const char = getSelectedTranscendCharacter();
+  if (!char) return;
+
+  const input = document.getElementById('transcend-confirm-input');
+  const errEl = document.getElementById('transcend-confirm-error');
+  const btn = document.getElementById('btn-submit-transcend');
+
+  if (!transcendPhraseMatches(char.name, input?.value || '')) {
+    if (errEl) {
+      errEl.textContent = 'A frase digitada não corresponde à exigida. Digite exatamente como está escrita (maiúsculas/minúsculas não importam).';
+      errEl.style.display = 'block';
+    }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  Api.showLoading('Transcendendo...', `Abrindo mão de 1 slot mítico para tornar ${char.name} lendária...`);
+  try {
+    const res = await Api.post(`/api/web/user/${encodeURIComponent(userPublicId)}/transcend`, {
+      token: userSessionToken,
+      characterId: char.id,
+      confirmation: input.value
+    });
+
+    closeModal('modal-transcend-confirm');
+
+    if (!res.success) {
+      Api.showToast(res.error?.message || 'Falha ao transcender.', '❌');
+      return;
+    }
+
+    Api.showToast(res.data?.message || `👑 ${char.name} agora é Lendária!`, '✅');
+    loadUserMythics();
+    loadUserData();
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao transcender.', '❌');
+  } finally {
+    Api.hideLoading();
+    if (btn) btn.disabled = false;
   }
 }
 
