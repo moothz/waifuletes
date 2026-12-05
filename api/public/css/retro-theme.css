@@ -3206,7 +3206,8 @@ body.dark-mode .btn-has-offers {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 290px;
+  width: 100%;
+  min-width: 310px;
   background: var(--bg-card);
   color: var(--text-main);
   border: var(--border-retro);
@@ -3272,7 +3273,13 @@ body.dark-mode .btn-has-offers {
     max-width: 100%;
   }
 
-  .harem-hosting-tooltip,
+  .harem-hosting-tooltip {
+    right: 0;
+    min-width: 0;
+    width: 310px;
+    max-width: calc(100vw - 32px);
+  }
+
   .harem-collections-nav-tooltip {
     right: 0;
     width: 260px;
