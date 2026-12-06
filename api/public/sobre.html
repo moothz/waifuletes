@@ -147,7 +147,7 @@
 
         <ul class="cmd-list">
           <li><strong>Chaves no harém:</strong> valem pontos conforme a raridade do personagem. A 1ª chave vem com o casamento e não pontua; cada chave a mais vale <strong>1/9</strong> do valor cheio da raridade: <strong>~159 pts</strong> (Lendário), <strong>~94 pts</strong> (Épico), <strong>~58 pts</strong> (Raro), <strong>~37 pts</strong> (Incomum) e <strong>~14 pts</strong> (Comum) por chave. Não se aplica a míticos.</li>
-          <li><strong>Soulmates (10 chaves):</strong> as chaves do personagem contam cheias e ganham <strong>+15%</strong>: <strong>1.644 pts</strong> (Lendário), <strong>977 pts</strong> (Épico), <strong>598 pts</strong> (Raro), <strong>379 pts</strong> (Incomum) e <strong>149 pts</strong> (Comum).</li>
+          <li><strong>Soulmates (<span class="js-soul-keys">10</span> chaves):</strong> as chaves do personagem contam cheias e ganham <strong>+<span class="js-soul-ranking-pct">15</span>%</strong>: <strong><span class="js-soul-ranking-points" data-rarity="LEGENDARY">1.644 pts</span></strong> (Lendário), <strong><span class="js-soul-ranking-points" data-rarity="EPIC">977 pts</span></strong> (Épico), <strong><span class="js-soul-ranking-points" data-rarity="RARE">598 pts</span></strong> (Raro), <strong><span class="js-soul-ranking-points" data-rarity="UNCOMMON">379 pts</span></strong> (Incomum) e <strong><span class="js-soul-ranking-points" data-rarity="COMMON">149 pts</span></strong> (Comum).</li>
           <li><strong>Míticos:</strong> personagens personalizados ficam fora do cálculo do ranking para manter a disputa equilibrada.</li>
         </ul>
       </section>
@@ -578,6 +578,19 @@
         if (c.daily) {
           document.querySelectorAll('.js-daily-max').forEach((el) => { el.textContent = String(c.daily.streakMaxDays); });
           document.querySelectorAll('.js-daily-penalty').forEach((el) => { el.textContent = String(c.daily.streakMissPenalty); });
+        }
+
+        // Ranking: bônus de Soulmate sobre as chaves (valores do .env via rota pública)
+        if (c.soulmateKeysRequired !== undefined) {
+          document.querySelectorAll('.js-soul-keys').forEach((el) => { el.textContent = String(c.soulmateKeysRequired); });
+        }
+        if (c.keyRankingFullPoints && c.soulmateRankingBonusRate !== undefined) {
+          const bonus = Number(c.soulmateRankingBonusRate);
+          document.querySelectorAll('.js-soul-ranking-pct').forEach((el) => { el.textContent = String(Math.round(bonus * 100)); });
+          document.querySelectorAll('.js-soul-ranking-points').forEach((el) => {
+            const v = c.keyRankingFullPoints[el.dataset.rarity];
+            if (v !== undefined) el.textContent = `${fmt(Math.floor(v * (1 + bonus)))} pts`;
+          });
         }
 
         // Tabela de hospedagem (valores do .env via rota pública)
