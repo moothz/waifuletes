@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { createHash } from 'node:crypto';
 import { ManifestCharacter } from '../utils/manifestLoader.js';
-import { RARITY_BASE_WEIGHTS } from '../utils/rarityCalculator.js';
+import { RARITY_BASE_WEIGHTS, calculateRankMultiplier, calculateCharacterSharePricing } from '../utils/rarityCalculator.js';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { withBusinessSpan, setAttrs, userIdAttr } from '../telemetry.js';
@@ -303,6 +303,11 @@ export class CharacterService {
       where.haremEntries = { none: {} };
     }
 
+    // Ordenação por preço de mercado (cotação dinâmica): price-asc / price-desc
+    if (filter.sort === 'price-asc' || filter.sort === 'price-desc') {
+      return this.listCharactersByPrice(filter, page, limit, isTrusted);
+    }
+
     // Ordenação inicial aleatória alternando 1 de cada raridade em ordem decrescente (apenas quando não há busca ativa)
     const isRandomSort = (filter.sort === 'random' || !filter.sort) && !filter.search && filter.rarity !== 'MYTHIC';
     if (isRandomSort) {
@@ -515,6 +520,207 @@ export class CharacterService {
         };
       }),
     };
+  }
+
+  /**
+   * Serializa um personagem da listagem pública no formato padrão do catálogo
+   * (dono, criador, imagem e flag de casamento com respeito à proteção de PII).
+   */
+  private serializeListedCharacter(c: any, isTrusted: boolean) {
+    const rawOwner = c.haremEntries?.[0]?.user ?? null;
+    let owner: any = null;
+    if (rawOwner) {
+      owner = isTrusted ? rawOwner : { name: rawOwner.name, publicId: rawOwner.publicId };
+    }
+
+    const rawCreator = c.creatorUser ?? null;
+    const creator = rawCreator ? { name: rawCreator.name, publicId: rawCreator.publicId } : null;
+
+    const { haremEntries, ...charRest } = c;
+
+    return {
+      ...charRest,
+      imageUrl: this.getRandomImageUrl(c.id, c.imageUrls),
+      imageUrls: c.imageUrls.map((img: string) => this.formatImageUrl(c.id, img)),
+      isClaimed: !!rawOwner,
+      owner,
+      creator,
+      claimedInGroup: isTrusted ? (c.haremEntries?.[0]?.claimedInGroup ?? null) : null,
+      marriedAt: c.haremEntries?.[0]?.marriedAt ?? null,
+      wishlistCount: c._count?.wishlists ?? 0,
+    };
+  }
+
+  /**
+   * Lista personagens ordenados pelo preço de mercado (cotação dinâmica), crescente ou decrescente.
+   *
+   * O preço segue a mesma fórmula do GET /market/quote/:characterId: preço base da raridade
+   * × inflação × escassez × multiplicador de rank. Ajustes individuais (dono, chaves do harém)
+   * não entram: preço é um atributo do personagem, não do visitante.
+   *
+   * A posição dentro da raridade (base do multiplicador de rank) é calculada sobre TODOS os
+   * personagens ativos não míticos, com a mesma ordenação do rank de mercado (rank primeiro,
+   * depois popularidade, claimCount e id como desempate). Os filtros da listagem (série,
+   * gênero, busca etc.) são aplicados depois, sem alterar os preços.
+   */
+  private async listCharactersByPrice(
+    filter: CharacterFilter,
+    page: number,
+    limit: number,
+    isTrusted: boolean
+  ) {
+    return withBusinessSpan(
+      'character list by price',
+      { 'waifu.character.sort': filter.sort },
+      async () => {
+        const direction = filter.sort === 'price-asc' ? 'asc' : 'desc';
+
+        // Míticos não têm cotação de mercado e ficam fora do catálogo por preço
+        if (filter.rarity === 'MYTHIC') {
+          setAttrs({ 'waifu.character.result_count': 0 });
+          return { total: 0, page: 1, limit, totalPages: 0, data: [] };
+        }
+
+        // Estatísticas macro (inflação, escassez e preço base por raridade) com cache de 60s no Redis.
+        // Import dinâmico para evitar ciclo CharacterService <-> MarketInvestmentService.
+        const { MarketInvestmentService } = await import('./MarketInvestmentService.js');
+        const marketService = new MarketInvestmentService(this.prisma, this, this.redis);
+        const macro = await marketService.getMacroStats();
+
+        // Condições de filtro em SQL puro (mesmo vocabulário da ordenação aleatória),
+        // sempre qualificadas com o alias `c` da tabela characters.
+        const conditions: string[] = [];
+        const values: any[] = [];
+        let paramIdx = 1;
+
+        if (filter.status === 'inactive' || filter.isActive === false) {
+          conditions.push(`c."isActive" = false`);
+        } else if (filter.status !== 'all') {
+          conditions.push(`c."isActive" = true`);
+        }
+        if (filter.rarity) {
+          conditions.push(`c."baseRarity" = $${paramIdx}::"Rarity"`);
+          values.push(filter.rarity);
+          paramIdx++;
+        }
+        if (filter.gender) {
+          conditions.push(`c."gender" = $${paramIdx}::"Gender"`);
+          values.push(filter.gender);
+          paramIdx++;
+        }
+        if (filter.maritalStatus === 'single') {
+          conditions.push(`NOT EXISTS (SELECT 1 FROM harem_entries h WHERE h."characterId" = c.id)`);
+        } else if (filter.maritalStatus === 'married') {
+          conditions.push(`EXISTS (SELECT 1 FROM harem_entries h WHERE h."characterId" = c.id)`);
+        }
+        if (filter.series) {
+          conditions.push(`(c."series" ILIKE $${paramIdx} OR (cardinality(c."other_series") > 0 AND EXISTS (SELECT 1 FROM unnest(c."other_series") AS os WHERE os ILIKE $${paramIdx})))`);
+          values.push(`%${filter.series}%`);
+          paramIdx++;
+        }
+        if (filter.tag) {
+          conditions.push(`$${paramIdx} = ANY(c."tags")`);
+          values.push(filter.tag);
+          paramIdx++;
+        }
+        if (filter.search) {
+          const terms = filter.search.trim().split(/\s+/).filter(Boolean);
+          for (const term of terms) {
+            conditions.push(`(c."name" ILIKE $${paramIdx} OR c."series" ILIKE $${paramIdx} OR c."id" ILIKE $${paramIdx} OR (cardinality(c."other_series") > 0 AND EXISTS (SELECT 1 FROM unnest(c."other_series") AS os WHERE os ILIKE $${paramIdx})))`);
+            values.push(`%${term}%`);
+            paramIdx++;
+          }
+        }
+
+        const baseWhereSql = conditions.length > 0 ? conditions.join(' AND ') : '1=1';
+
+        // Rank global por raridade sobre todos os ativos não míticos (preço é atributo do personagem,
+        // então a posição não depende dos filtros da listagem) e filtro aplicado sobre o resultado.
+        const rows = await this.prisma.$queryRawUnsafe<
+          { id: string; baseRarity: Rarity; pos: bigint | number; total: bigint | number }[]
+        >(
+          `WITH ranked AS (
+             SELECT c.id, c."baseRarity",
+               ROW_NUMBER() OVER (
+                 PARTITION BY c."baseRarity"
+                 ORDER BY (c."rank" IS NULL), c."rank", c."popularityScore" DESC, c."claimCount" DESC, c.id
+               ) AS pos,
+               COUNT(*) OVER (PARTITION BY c."baseRarity") AS total
+             FROM characters c
+             WHERE c."isActive" = true AND c.is_mythic = false
+           )
+           SELECT r.id, r."baseRarity", r.pos, r.total
+           FROM ranked r
+           JOIN characters c ON c.id = r.id
+           WHERE ${baseWhereSql}`,
+          ...values
+        );
+
+        const priced = rows.map((r) => {
+          const rarityInfo = macro.rarityStats[r.baseRarity];
+          const rankMultiplier = calculateRankMultiplier(Number(r.pos), Number(r.total));
+          const marketPrice = rarityInfo
+            ? calculateCharacterSharePricing({
+                baseRarity: r.baseRarity,
+                baseDynamicPrice: rarityInfo.dynamicPrice,
+                scarcityMultiplier: rarityInfo.scarcityMultiplier,
+                inflationMultiplier: macro.inflationMultiplier,
+                rankMultiplier,
+                isOwner: false,
+                currentKeys: 0,
+                haremExtraKeys: 0,
+              }).dynamicPrice
+            : 0;
+          return { id: r.id, marketPrice };
+        });
+
+        priced.sort((a, b) => (direction === 'asc' ? a.marketPrice - b.marketPrice : b.marketPrice - a.marketPrice));
+
+        const total = priced.length;
+        const totalPages = Math.ceil(total / limit);
+        const skip = (page - 1) * limit;
+        const pageIds = priced.slice(skip, skip + limit).map((p) => p.id);
+
+        setAttrs({
+          'waifu.character.result_count': total,
+          'waifu.character.page_count': pageIds.length,
+        });
+
+        if (pageIds.length === 0) {
+          return { total, page, limit, totalPages, data: [] };
+        }
+
+        const priceById = new Map(priced.map((p) => [p.id, p.marketPrice]));
+
+        const characters = await this.prisma.character.findMany({
+          where: { id: { in: pageIds } },
+          include: {
+            _count: { select: { wishlists: true } },
+            creatorUser: { select: { id: true, publicId: true, name: true } },
+            haremEntries: {
+              take: 1,
+              include: {
+                user: { select: { id: true, publicId: true, name: true, platform: true } },
+              },
+            },
+          },
+        });
+
+        const charMap = new Map(characters.map((c) => [c.id, c]));
+        const ordered = pageIds.map((id) => charMap.get(id)).filter(Boolean);
+
+        return {
+          total,
+          page,
+          limit,
+          totalPages,
+          data: ordered.map((c: any) => ({
+            ...this.serializeListedCharacter(c, isTrusted),
+            marketPrice: priceById.get(c.id) ?? null,
+          })),
+        };
+      }
+    );
   }
 
   async getCharacterById(characterId: string, isTrusted = true) {

@@ -19,7 +19,11 @@ export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
           tag: { type: 'string' },
           search: { type: 'string' },
           maritalStatus: { type: 'string', enum: ['all', 'single', 'married'] },
-          sort: { type: 'string' },
+          sort: {
+            type: 'string',
+            description:
+              'Ordenação: name | rarity | wishlist | popularity | rank | ranking | random | price-asc (preço de mercado crescente) | price-desc (preço de mercado decrescente)',
+          },
           page: { type: 'integer', minimum: 1, maximum: 1000, default: 1 },
           limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
         },
