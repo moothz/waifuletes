@@ -1526,7 +1526,7 @@ body.dark-mode .waifinder-history-timer {
   color: #4ade80;
 }
 
-/* ── Filtro do histórico: ocultar categorias sem cooldown de casamento ── */
+/* ── Filtro do histórico: ocultar categorias em cooldown de casamento ── */
 .waifinder-history-filter {
   display: flex;
   align-items: center;

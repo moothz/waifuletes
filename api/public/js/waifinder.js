@@ -449,11 +449,11 @@ const Waifinder = {
 
   getHistoryFilterCookieName() {
     const safeId = String(this.publicId || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
-    return `waifinder_history_hide_free_cd_${safeId}`;
+    return `waifinder_history_hide_on_cd_${safeId}`;
   },
 
-  /** Filtro persistido em cookie do histórico: ocultar categorias (raridades) sem cooldown de casamento. */
-  getHistoryHideFreeCd() {
+  /** Filtro persistido em cookie do histórico: ocultar categorias (raridades) em cooldown de casamento. */
+  getHistoryHideOnCd() {
     try {
       return this.getCookie(this.getHistoryFilterCookieName()) === '1';
     } catch (_) {
@@ -461,7 +461,7 @@ const Waifinder = {
     }
   },
 
-  setHistoryHideFreeCd(on) {
+  setHistoryHideOnCd(on) {
     try {
       this.setCookie(this.getHistoryFilterCookieName(), on ? '1' : '0', 365 * 86400);
     } catch (_) {}
@@ -627,8 +627,8 @@ const Waifinder = {
       return;
     }
 
-    const hideFreeCd = this.getHistoryHideFreeCd();
-    const list = hideFreeCd ? all.filter((entry) => this.entryHasClaimCd(entry)) : all;
+    const hideOnCd = this.getHistoryHideOnCd();
+    const list = hideOnCd ? all.filter((entry) => !this.entryHasClaimCd(entry)) : all;
 
     const rows = list.map((entry) => {
       const ch = entry.character;
@@ -655,9 +655,9 @@ const Waifinder = {
     const listHtml = list.length > 0
       ? `<div class="waifinder-history-list">${rows}</div>`
       : `<div class="waifinder-history-empty">
-          <div class="waifinder-history-empty-icon">💍</div>
-          <p>Todas as categorias desta lista estão <b>sem cooldown</b> de casamento — dá para casar com elas agora.</p>
-          <small>Desmarque o filtro acima para vê-las.</small>
+          <div class="waifinder-history-empty-icon">⏳</div>
+          <p>Todas as categorias desta lista estão <b>em cooldown</b> de casamento no momento.</p>
+          <small>Desmarque o filtro acima para vê-las mesmo assim.</small>
         </div>`;
 
     deckEl.innerHTML = `
@@ -666,9 +666,9 @@ const Waifinder = {
           <span><i class="fas fa-history"></i> Rolls livres para casar</span>
           <small>Toque em um para abrir</small>
         </div>
-        <label class="waifinder-history-filter" title="Esconde os rolls das categorias (raridades) em que você está sem cooldown de casamento, para focar nas que têm cooldown ativo.">
-          <input type="checkbox" id="waifinder-history-hide-free-cd" ${hideFreeCd ? 'checked' : ''}>
-          <span>Ocultar categorias sem cooldown</span>
+        <label class="waifinder-history-filter" title="Esconde os rolls das categorias (raridades) em que você está em cooldown de casamento, mostrando apenas as que pode casar agora.">
+          <input type="checkbox" id="waifinder-history-hide-on-cd" ${hideOnCd ? 'checked' : ''}>
+          <span>Ocultar categorias em cooldown</span>
         </label>
         ${listHtml}
       </div>
@@ -677,10 +677,10 @@ const Waifinder = {
     deckEl.querySelectorAll('.waifinder-history-row').forEach((rowEl) => {
       rowEl.addEventListener('click', () => this.openHistoryEntry(rowEl.getAttribute('data-char-id')));
     });
-    const filterEl = document.getElementById('waifinder-history-hide-free-cd');
+    const filterEl = document.getElementById('waifinder-history-hide-on-cd');
     if (filterEl) {
       filterEl.addEventListener('change', () => {
-        this.setHistoryHideFreeCd(filterEl.checked);
+        this.setHistoryHideOnCd(filterEl.checked);
         WaifinderAudio.playPop();
         this.renderRollHistoryList({ animate: false });
       });
@@ -704,7 +704,7 @@ const Waifinder = {
     this.updateModeUI();
   },
 
-  /** Atualiza os timers da lista do histórico e tira quem expirou ou perdeu o cooldown com filtro ativo. */
+  /** Atualiza os timers da lista do histórico e re-renderiza se algum roll expirou ou saiu de cooldown. */
   tickRollHistoryList(historyChanged = false) {
     if (!this.isHistoryOpen) return;
     let needsRerender = Boolean(historyChanged);
@@ -713,12 +713,12 @@ const Waifinder = {
       if (expMs <= Date.now()) needsRerender = true;
       else el.textContent = `⏳ ${this.historyRemainingText({ _expiresAtMs: expMs })}`;
     });
-    if (!needsRerender && this.getHistoryHideFreeCd()) {
-      document.querySelectorAll('.waifinder-history-panel .waifinder-rarity-cd[data-rarity]').forEach((el) => {
-        if (!this.isRarityClaimCdActive(el.getAttribute('data-rarity'))) {
-          needsRerender = true;
-        }
-      });
+    if (!needsRerender && this.getHistoryHideOnCd()) {
+      const expectedCount = this.getMarriableHistory().filter((entry) => !this.entryHasClaimCd(entry)).length;
+      const renderedCount = document.querySelectorAll('.waifinder-history-panel .waifinder-history-row').length;
+      if (expectedCount !== renderedCount) {
+        needsRerender = true;
+      }
     }
     if (needsRerender) this.renderRollHistoryList({ animate: false });
   },
