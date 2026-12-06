@@ -29,6 +29,21 @@ export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
       const query = request.query as any;
       const isTrusted = isTrustedRequest(request);
 
+      // Míticos não fazem parte do catálogo público: só existem no harém de quem os criou.
+      // O filtro rarity=MYTHIC devolve uma listagem vazia em vez de exponer os míticos.
+      if (query.rarity === 'MYTHIC') {
+        return reply.send({
+          success: true,
+          data: {
+            total: 0,
+            page: 1,
+            limit: query.limit ? Math.min(100, Math.max(1, Number(query.limit))) : 20,
+            totalPages: 0,
+            data: [],
+          },
+        });
+      }
+
       let cacheKey: string | null = null;
       const isRandom = (!query.sort && !query.search) || query.sort === 'random';
       if (!isTrusted && !isRandom) {
@@ -53,6 +68,7 @@ export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
           tag: query.tag,
           search: query.search,
           maritalStatus: query.maritalStatus,
+          excludeMythics: true,
           sort: query.sort || (query.search ? 'popularity' : 'random'),
           page: query.page ? Math.min(1000, Math.max(1, Number(query.page))) : 1,
           limit: query.limit ? Math.min(100, Math.max(1, Number(query.limit))) : 20,

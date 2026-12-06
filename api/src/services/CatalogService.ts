@@ -57,8 +57,9 @@ export class CatalogService {
     this.isLoadingPool = true;
 
     try {
+      // Míticos ficam fora do deck do Waifinder: só aparecem no harém de quem os criou.
       const characters = await this.prisma.character.findMany({
-        where: { isActive: true },
+        where: { isActive: true, isMythic: false },
         select: { id: true, baseRarity: true, gender: true },
       });
 

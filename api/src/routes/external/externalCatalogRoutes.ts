@@ -33,8 +33,9 @@ export const externalCatalogRoutes: FastifyPluginAsync = async (fastify: Fastify
       tags: ['External Catalog'],
     },
     handler: async (request, reply) => {
+      // Míticos não participam do sorteio e ficam fora do pool dos satélites.
       const items = await fastify.prisma.character.findMany({
-        where: { isActive: true },
+        where: { isActive: true, isMythic: false },
         select: {
           id: true,
           baseRarity: true,
