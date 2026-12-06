@@ -61,6 +61,9 @@
         <button class="retro-tab" data-tab="tab-users">
           <i class="fas fa-users"></i> Usuários
         </button>
+        <button class="retro-tab" data-tab="tab-harems">
+          <i class="fas fa-heart"></i> Harems
+        </button>
         <button class="retro-tab" data-tab="tab-trades">
           <i class="fas fa-handshake"></i> Negociações
         </button>
@@ -228,6 +231,67 @@
             <button class="btn-retro btn-sm" id="admin-users-btn-prev" disabled><i class="fas fa-angle-left"></i> Anterior</button>
             <span class="page-indicator" id="admin-users-page-indicator">1 / 1</span>
             <button class="btn-retro btn-sm" id="admin-users-btn-next" disabled>Próxima <i class="fas fa-angle-right"></i></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Aba: Harems (visão geral das taxas de hospedagem) -->
+      <div class="tab-content hidden" id="tab-harems">
+        <div id="admin-harems-summary" style="margin-bottom: 16px; font-size: 13px; font-weight: 700;">
+          Carregando resumo...
+        </div>
+
+        <div class="search-panel" style="margin-bottom: 20px;">
+          <div class="search-input-group" style="margin-bottom: 10px;">
+            <i class="fas fa-search"></i>
+            <input type="text" id="admin-harems-search-input" class="retro-input" placeholder="Pesquisar por nome ou publicId...">
+          </div>
+          <div style="display: flex; gap: 14px; flex-wrap: wrap; align-items: center;">
+            <label style="font-size: 12px; font-weight: 700;">
+              Mín. harém:
+              <input type="number" id="admin-harems-min-input" class="retro-input" min="1" step="1" placeholder="ex.: 500" style="width: 120px; display: inline-block; margin-left: 6px;">
+            </label>
+            <label style="font-size: 12px; font-weight: 700;">
+              Ordenar por:
+              <select id="admin-harems-sort-select" class="retro-input" style="display: inline-block; margin-left: 6px;">
+                <option value="haremCount">Quantidade</option>
+                <option value="totalCost">Taxa total estimada</option>
+                <option value="feePaidToday">Pago hoje</option>
+                <option value="avgDailyGain">Ganho médio/dia</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div style="overflow-x: auto; margin-bottom: 20px;">
+          <table class="retro-table" id="admin-harems-table">
+            <thead>
+              <tr style="background: #fef08a;">
+                <th>Nome</th>
+                <th style="text-align: center;" title="Personagens cobráveis (exclui míticos, como na cobrança real)">Qtd</th>
+                <th style="text-align: center;" title="Taxa de hospedagem diária estimada (taxas de jogador ativo)">Taxa Base</th>
+                <th style="text-align: center;" title="Taxa de Sobrelotação: acréscimo por personagem acima do limite">Sobrecarga</th>
+                <th style="text-align: center;" title="Taxa base + sobrecarga">Taxa Total</th>
+                <th style="text-align: center;" title="Zinthos cobrados de hospedagem hoje (inclui confisco por saldo insuficiente)">Pago Hoje</th>
+                <th style="text-align: center;" title="Ganho médio diário de Zinthos nos últimos 7 dias">Ganho/dia (7d)</th>
+                <th style="text-align: center;" title="Taxa paga hoje como percentual do ganho médio diário">Taxa % Ganho</th>
+              </tr>
+            </thead>
+            <tbody id="admin-harems-tbody">
+              <tr>
+                <td colspan="8" style="text-align: center; padding: 24px;">Carregando haréns...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Paginação de Harems -->
+        <div class="pagination-bar">
+          <div class="page-info"><span id="admin-harems-total-count">0 haréns</span></div>
+          <div class="page-controls">
+            <button class="btn-retro btn-sm" id="admin-harems-btn-prev" disabled><i class="fas fa-angle-left"></i> Anterior</button>
+            <span class="page-indicator" id="admin-harems-page-indicator">1 / 1</span>
+            <button class="btn-retro btn-sm" id="admin-harems-btn-next" disabled>Próxima <i class="fas fa-angle-right"></i></button>
           </div>
         </div>
       </div>
@@ -781,6 +845,6 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
-  <script src="/js/admin.js?v=20261202-admin-mythic-and-link"></script>
+  <script src="/js/admin.js?v=20261206-admin-harems-tab"></script>
 </body>
 </html>

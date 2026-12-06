@@ -46,6 +46,16 @@ const usersState = {
   totalPages: 1
 };
 
+const haremsState = {
+  search: '',
+  minHarem: '',
+  sort: 'haremCount',
+  page: 1,
+  limit: 50,
+  total: 0,
+  totalPages: 1
+};
+
 const tradesState = {
   search: '',
   page: 1,
@@ -127,6 +137,9 @@ function setupAdminEvents() {
         loadAdminCatalog();
       } else if (targetId === 'tab-users') {
         loadAdminUsers();
+      } else if (targetId === 'tab-harems') {
+        loadAdminHarems();
+        loadAdminHaremsSummary();
       } else if (targetId === 'tab-trades') {
         loadAdminTrades();
       } else if (targetId === 'tab-inactivity') {
@@ -343,6 +356,62 @@ function setupAdminEvents() {
       if (usersState.page < usersState.totalPages) {
         usersState.page++;
         loadAdminUsers();
+      }
+    });
+  }
+
+  // Busca e filtros da aba Harems
+  let haremsSearchTimer = null;
+  const adminHaremsSearchInput = document.getElementById('admin-harems-search-input');
+  if (adminHaremsSearchInput) {
+    adminHaremsSearchInput.addEventListener('input', () => {
+      clearTimeout(haremsSearchTimer);
+      haremsSearchTimer = setTimeout(() => {
+        haremsState.search = adminHaremsSearchInput.value.trim();
+        haremsState.page = 1;
+        loadAdminHarems();
+      }, 300);
+    });
+  }
+
+  const adminHaremsMinInput = document.getElementById('admin-harems-min-input');
+  if (adminHaremsMinInput) {
+    adminHaremsMinInput.addEventListener('input', () => {
+      clearTimeout(haremsSearchTimer);
+      haremsSearchTimer = setTimeout(() => {
+        haremsState.minHarem = adminHaremsMinInput.value.trim();
+        haremsState.page = 1;
+        loadAdminHarems();
+      }, 300);
+    });
+  }
+
+  const adminHaremsSortSelect = document.getElementById('admin-harems-sort-select');
+  if (adminHaremsSortSelect) {
+    adminHaremsSortSelect.addEventListener('change', () => {
+      haremsState.sort = adminHaremsSortSelect.value;
+      haremsState.page = 1;
+      loadAdminHarems();
+    });
+  }
+
+  // Paginação de Harems
+  const haremsBtnPrev = document.getElementById('admin-harems-btn-prev');
+  if (haremsBtnPrev) {
+    haremsBtnPrev.addEventListener('click', () => {
+      if (haremsState.page > 1) {
+        haremsState.page--;
+        loadAdminHarems();
+      }
+    });
+  }
+
+  const haremsBtnNext = document.getElementById('admin-harems-btn-next');
+  if (haremsBtnNext) {
+    haremsBtnNext.addEventListener('click', () => {
+      if (haremsState.page < haremsState.totalPages) {
+        haremsState.page++;
+        loadAdminHarems();
       }
     });
   }
@@ -1944,6 +2013,106 @@ async function loadAdminUsers() {
   } catch (err) {
     console.error('Erro ao listar usuários:', err);
     tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 24px; color: red;">Erro de comunicação ao carregar lista de usuários.</td></tr>';
+  }
+}
+
+async function loadAdminHarems() {
+  const tbody = document.getElementById('admin-harems-tbody');
+  const totalCountEl = document.getElementById('admin-harems-total-count');
+  const pageIndicatorEl = document.getElementById('admin-harems-page-indicator');
+  const btnPrev = document.getElementById('admin-harems-btn-prev');
+  const btnNext = document.getElementById('admin-harems-btn-next');
+
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px;"><i class="fas fa-spinner fa-spin"></i> Carregando haréns...</td></tr>';
+
+  try {
+    const params = new URLSearchParams({
+      page: haremsState.page,
+      limit: haremsState.limit,
+      sort: haremsState.sort,
+    });
+    if (haremsState.search) params.append('search', haremsState.search);
+    if (haremsState.minHarem) params.append('minHarem', haremsState.minHarem);
+
+    const res = await Api.get(`/api/admin/harems?${params.toString()}`, {
+      Authorization: `Bearer ${adminToken}`,
+    });
+
+    if (!res.success) {
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 24px; color: red;">${escapeHtml(res.error?.message || 'Erro ao carregar haréns.')}</td></tr>`;
+      return;
+    }
+
+    const { harems, pagination, threshold } = res.data;
+    haremsState.total = pagination.total;
+    haremsState.totalPages = pagination.totalPages;
+
+    if (totalCountEl) totalCountEl.textContent = `${haremsState.total.toLocaleString('pt-BR')} haréns`;
+    if (pageIndicatorEl) pageIndicatorEl.textContent = `${pagination.page} / ${pagination.totalPages}`;
+    if (btnPrev) btnPrev.disabled = pagination.page <= 1;
+    if (btnNext) btnNext.disabled = pagination.page >= pagination.totalPages;
+
+    if (harems.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px;">Nenhum harém encontrado com os filtros atuais.</td></tr>';
+      return;
+    }
+
+    const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+    tbody.innerHTML = '';
+    harems.forEach((h) => {
+      const tr = document.createElement('tr');
+      const overload = h.overload || { excess: 0, increasePercent: 0, fee: 0 };
+      const overloadCell = overload.excess > 0
+        ? `<span style="color: #dc2626; font-weight: 800;" title="${overload.excess} personagens acima do limite de ${fmt(threshold)}">+${overload.increasePercent.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% (${fmt(overload.fee)})</span>`
+        : '<span style="color: #9ca3af;">—</span>';
+      const nameCell = h.publicId
+        ? `<a href="/user/${encodeURIComponent(h.publicId)}" target="_blank" rel="noopener" style="font-weight: 800;" title="Abrir harém público">${escapeHtml(h.name)}${h.haremPrivate ? ' 🔒' : ''}</a>`
+        : `<span style="font-weight: 800;">${escapeHtml(h.name)}</span>${h.haremPrivate ? ' 🔒' : ''}`;
+      const pctCell = h.feePercentOfGain !== null && h.feePercentOfGain !== undefined
+        ? `${h.feePercentOfGain.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`
+        : '—';
+
+      tr.innerHTML = `
+        <td>${nameCell}</td>
+        <td style="text-align: center; font-weight: 800;">${fmt(h.haremCount)}</td>
+        <td style="text-align: center;">🪙 ${fmt(h.baseCost)}</td>
+        <td style="text-align: center;">${overloadCell}</td>
+        <td style="text-align: center; font-weight: 800;">🪙 ${fmt(h.totalCost)}</td>
+        <td style="text-align: center; ${h.feePaidToday > 0 ? 'font-weight: 800;' : ''}">${h.feePaidToday > 0 ? `🪙 ${fmt(h.feePaidToday)}` : '<span style="color: #9ca3af;">—</span>'}</td>
+        <td style="text-align: center;">🪙 ${fmt(h.avgDailyGain7d)}</td>
+        <td style="text-align: center; font-weight: 800;">${pctCell}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    console.error('Erro ao listar haréns:', err);
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px; color: red;">Erro de comunicação ao carregar lista de haréns.</td></tr>';
+  }
+}
+
+async function loadAdminHaremsSummary() {
+  const el = document.getElementById('admin-harems-summary');
+  if (!el) return;
+  try {
+    const res = await Api.get('/api/admin/harems/summary', {
+      Authorization: `Bearer ${adminToken}`,
+    });
+    if (!res.success) {
+      el.textContent = 'Resumo indisponível.';
+      return;
+    }
+    const s = res.data;
+    const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+    const bands = (s.bands || []).map((b) => `${b.label}: ${fmt(b.count)}`).join(' · ');
+    el.innerHTML = `<span title="Haréns acima do limite pagam a Taxa de Sobrelotação">📊 ${fmt(s.totalHarems)} haréns</span>`
+      + ` · <span style="color: #dc2626;">${fmt(s.aboveThreshold)} acima do limite (${fmt(s.threshold)})</span>`
+      + ` · <span title="Soma da taxa total estimada de todos os haréns (taxas de jogador ativo)">taxa estimada/dia: 🪙 ${fmt(s.estimatedDailyCost)}</span>`
+      + ` · <span title="Zinthos cobrados de hospedagem hoje (inclui confisco)">coletado hoje: 🪙 ${fmt(s.feePaidToday)}</span> (${fmt(s.feePayersToday)} jogadores)`
+      + (bands ? `<br><small style="font-weight: 400; color: #6b7280;">Distribuição por tamanho: ${bands}</small>` : '');
+  } catch (err) {
+    console.error('Erro ao carregar resumo de haréns:', err);
+    el.textContent = 'Resumo indisponível.';
   }
 }
 

@@ -2,7 +2,7 @@ import { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { config } from '../../config.js';
+import { config, activeHostingRates } from '../../config.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/imageOptimizer.js';
 import { WebSessionService } from '../../services/WebSessionService.js';
 import { SuggestionService } from '../../services/SuggestionService.js';
@@ -15,6 +15,7 @@ import { ChatService, CHAT_BLOCK_DURATIONS } from '../../services/ChatService.js
 import { DivorceService } from '../../services/DivorceService.js';
 import { simulateInactiveLoss, haremValueWithDiscount, DEFAULT_MAX_SIMULATION_DAYS } from '../../services/InactiveProjectionService.js';
 import { withBusinessSpan, setAttrs } from '../../telemetry.js';
+import { computeHostingCosts, withSoulmateHostingRate } from '../../services/HostingFeeService.js';
 import { Prisma, Rarity, Gender, SuggestionStatus, SuggestionType } from '@prisma/client';
 
 export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
@@ -1127,6 +1128,238 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
             totalPages: Math.ceil(total / limit) || 1,
           },
         },
+      });
+    },
+  });
+
+  /**
+   * Base comum da aba Harems: contagem por raridade e soulmate (só personagens cobráveis —
+   * míticos fora, como na cobrança real), taxa de hospedagem paga hoje (HOSTING_FEE + o
+   * HOSTING_FEE_WAIFU do confisco por saldo insuficiente) e ganhos de Zinthos dos últimos 7 dias.
+   */
+  async function queryHaremFeeRows() {
+    const soulmateKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
+    return fastify.prisma.$queryRaw<
+      Array<{
+        id: string;
+        publicId: string;
+        name: string;
+        haremPrivate: boolean;
+        lastActiveAt: Date | null;
+        rarity: string;
+        isSoulmate: boolean;
+        n: number;
+        feePaidToday: bigint;
+        gain7d: bigint;
+      }>
+    >`
+      WITH billable AS (
+        SELECT
+          he."userId",
+          c."baseRarity" AS rarity,
+          (he.keys >= ${soulmateKeys} OR s.id IS NOT NULL) AS is_soulmate,
+          count(*)::int AS n
+        FROM harem_entries he
+        JOIN characters c ON c.id = he."characterId"
+        LEFT JOIN soulmates s ON s."userId" = he."userId" AND s."characterId" = he."characterId"
+        WHERE c."is_mythic" = false
+        GROUP BY he."userId", c."baseRarity", is_soulmate
+      ),
+      fees_today AS (
+        SELECT "userId", COALESCE(-SUM(amount), 0)::bigint AS fee_paid_today
+        FROM kakera_transactions
+        WHERE reason IN ('HOSTING_FEE', 'HOSTING_FEE_WAIFU')
+          AND "createdAt" >= date_trunc('day', now())
+        GROUP BY "userId"
+      ),
+      gains_7d AS (
+        SELECT "userId", COALESCE(SUM(amount), 0)::bigint AS gain_7d
+        FROM kakera_transactions
+        WHERE amount > 0 AND "createdAt" >= now() - interval '7 days'
+        GROUP BY "userId"
+      )
+      SELECT
+        u.id, u."publicId", u.name, u."harem_private" AS "haremPrivate", u."last_active_at" AS "lastActiveAt",
+        b.rarity, b.is_soulmate AS "isSoulmate", b.n,
+        COALESCE(ft.fee_paid_today, 0)::bigint AS "feePaidToday",
+        COALESCE(g.gain_7d, 0)::bigint AS "gain7d"
+      FROM billable b
+      JOIN users u ON u.id = b."userId"
+      LEFT JOIN fees_today ft ON ft."userId" = u.id
+      LEFT JOIN gains_7d g ON g."userId" = u.id
+      ORDER BY u.id, b.rarity
+    `;
+  }
+
+  /** Linha da aba Harems: agrupa as contagens por usuário e estima a taxa com a mesma conta da cobrança diária. */
+  function buildHaremFeeRow(
+    userId: string,
+    groups: Array<{ rarity: string; isSoulmate: boolean; n: number; feePaidToday: bigint; gain7d: bigint }>,
+    meta: { publicId: string; name: string; haremPrivate: boolean; lastActiveAt: Date | null }
+  ) {
+    // A taxa usa as taxas de jogador ativo; a coluna lastActiveAt deixa claro quem está inativo
+    // (aí a cobrança real usa as taxas inativas com multiplicador progressivo).
+    const entries: Array<{ rarity: Rarity; isSoulmate: boolean }> = [];
+    for (const g of groups) {
+      for (let i = 0; i < g.n; i++) entries.push({ rarity: g.rarity as Rarity, isSoulmate: g.isSoulmate });
+    }
+    const computed = computeHostingCosts(entries, activeHostingRates);
+    const first = groups[0];
+    const feePaidToday = Number(first?.feePaidToday ?? 0n);
+    const avgDailyGain7d = Math.round(Number(first?.gain7d ?? 0n) / 7);
+    return {
+      id: userId,
+      ...meta,
+      haremCount: entries.length,
+      counts: computed.counts,
+      baseCost: computed.baseCost,
+      overload: computed.overload,
+      totalCost: computed.totalCost,
+      feePaidToday,
+      avgDailyGain7d,
+      feePercentOfGain: avgDailyGain7d > 0 ? Math.round((feePaidToday / avgDailyGain7d) * 1000) / 10 : null,
+    };
+  }
+
+  /** Agrupa as linhas cruas (uma por raridade/soulmate) por usuário. */
+  function groupHaremRows(rows: Array<{ id: string; publicId: string; name: string; haremPrivate: boolean; lastActiveAt: Date | null; rarity: string; isSoulmate: boolean; n: number; feePaidToday: bigint; gain7d: bigint }>) {
+    const byUser = new Map<string, Array<{ rarity: string; isSoulmate: boolean; n: number; feePaidToday: bigint; gain7d: bigint }>>();
+    const meta = new Map<string, { publicId: string; name: string; haremPrivate: boolean; lastActiveAt: Date | null }>();
+    for (const r of rows) {
+      if (!byUser.has(r.id)) byUser.set(r.id, []);
+      byUser.get(r.id)!.push({ rarity: r.rarity, isSoulmate: r.isSoulmate, n: r.n, feePaidToday: r.feePaidToday, gain7d: r.gain7d });
+      meta.set(r.id, { publicId: r.publicId, name: r.name, haremPrivate: r.haremPrivate, lastActiveAt: r.lastActiveAt });
+    }
+    return [...byUser.entries()].map(([userId, groups]) => buildHaremFeeRow(userId, groups, meta.get(userId)!));
+  }
+
+  /**
+   * Aba Harems do admin: lista todos os haréns com estimativa de taxa de hospedagem,
+   * pago hoje, ganho médio diário (7 dias) e taxa como percentual do ganho.
+   */
+  fastify.get('/api/admin/harems', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Lista todos os haréns com visão de taxas (paginado, com busca por nome/publicId e filtro mínimo)',
+      tags: ['Admin (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          search: { type: 'string' },
+          page: { type: 'integer', minimum: 1, default: 1 },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+          minHarem: { type: 'integer', minimum: 1 },
+          sort: { type: 'string', enum: ['haremCount', 'totalCost', 'feePaidToday', 'avgDailyGain'], default: 'haremCount' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      return withBusinessSpan('admin harems list', {}, async () => {
+        const query = request.query as { search?: string; page?: number; limit?: number; minHarem?: number; sort?: string };
+        const search = query.search ? query.search.trim().toLowerCase() : '';
+        const limit = Math.min(100, Math.max(1, query.limit ? Number(query.limit) : 50));
+        const minHarem = query.minHarem ? Math.max(1, Number(query.minHarem)) : 0;
+        const sort = query.sort || 'haremCount';
+
+        const rows = await queryHaremFeeRows();
+        let list = groupHaremRows(rows);
+
+        if (search) {
+          list = list.filter((r) => r.name.toLowerCase().includes(search) || r.publicId.toLowerCase().includes(search));
+        }
+        if (minHarem > 0) {
+          list = list.filter((r) => r.haremCount >= minHarem);
+        }
+
+        const sortValue: Record<string, (r: typeof list[number]) => number> = {
+          haremCount: (r) => r.haremCount,
+          totalCost: (r) => r.totalCost,
+          feePaidToday: (r) => r.feePaidToday,
+          avgDailyGain: (r) => r.avgDailyGain7d,
+        };
+        const pick = sortValue[sort] || sortValue.haremCount;
+        list.sort((a, b) => (pick(b) - pick(a)) || b.haremCount - a.haremCount);
+
+        const total = list.length;
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const page = Math.min(Math.max(1, query.page ? Number(query.page) : 1), totalPages);
+        const slice = list.slice((page - 1) * limit, page * limit);
+
+        setAttrs({
+          'waifu.harems.total': total,
+          'waifu.harems.overload': list.filter((r) => r.overload.excess > 0).length,
+        });
+
+        return reply.send({
+          success: true,
+          data: {
+            threshold: config.HOSTING_OVERLOAD_THRESHOLD,
+            percentPerWaifu: config.HOSTING_OVERLOAD_PERCENT_PER_WAIFU,
+            rates: withSoulmateHostingRate(activeHostingRates),
+            harems: slice,
+            pagination: { page, limit, total, totalPages },
+          },
+        });
+      });
+    },
+  });
+
+  /**
+   * Resumo da aba Harems: totais para a visão geral ("as taxas estão adequadas?").
+   */
+  fastify.get('/api/admin/harems/summary', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Resumo dos haréns: totais, acima do limite de sobrecarga, taxa estimada/dia e coletado hoje',
+      tags: ['Admin (Web)'],
+    },
+    handler: async (_request, reply) => {
+      return withBusinessSpan('admin harems summary', {}, async () => {
+        const rows = await queryHaremFeeRows();
+        const list = groupHaremRows(rows);
+
+        const threshold = config.HOSTING_OVERLOAD_THRESHOLD;
+        const half = Math.floor(threshold / 2);
+        const bands = [
+          { label: `≤ ${half}`, max: half },
+          { label: `${half + 1} a ${threshold - 1}`, max: threshold - 1 },
+          { label: `${threshold} a ${threshold * 2 - 1}`, max: threshold * 2 - 1 },
+          { label: `≥ ${threshold * 2}`, max: Infinity },
+        ];
+        const bandCounts = bands.map(() => 0);
+        let totalBillable = 0;
+        let estimatedDailyCost = 0;
+        let feePaidToday = 0;
+        let feePayersToday = 0;
+        let aboveThreshold = 0;
+        for (const r of list) {
+          totalBillable += r.haremCount;
+          estimatedDailyCost += r.totalCost;
+          feePaidToday += r.feePaidToday;
+          if (r.feePaidToday > 0) feePayersToday++;
+          if (r.haremCount > threshold) aboveThreshold++;
+          for (let i = 0; i < bands.length; i++) {
+            if (r.haremCount <= bands[i].max) { bandCounts[i]++; break; }
+          }
+        }
+
+        setAttrs({ 'waifu.harems.total': list.length, 'waifu.harems.overload': aboveThreshold });
+
+        return reply.send({
+          success: true,
+          data: {
+            threshold,
+            percentPerWaifu: config.HOSTING_OVERLOAD_PERCENT_PER_WAIFU,
+            totalHarems: list.length,
+            totalBillable,
+            aboveThreshold,
+            estimatedDailyCost,
+            feePaidToday,
+            feePayersToday,
+            bands: bands.map((b, i) => ({ label: b.label, count: bandCounts[i] })),
+          },
+        });
       });
     },
   });
