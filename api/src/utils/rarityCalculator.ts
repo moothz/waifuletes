@@ -61,8 +61,8 @@ export const KEY_RANKING_FULL_POINTS: Record<Rarity, number> = {
   COMMON: 130,
 };
 
-// Ranking: bônus sobre os pontos das chaves quando o personagem vira Soulmate (+30%)
-export const SOULMATE_RANKING_BONUS_RATE = 0.3;
+// Ranking: bônus sobre os pontos das chaves quando o personagem vira Soulmate (configurável via .env, padrão +15%)
+export const SOULMATE_RANKING_BONUS_RATE = config.SOULMATE_RANKING_BONUS_RATE;
 
 /**
  * Pontos de ranking das chaves de um personagem (espelha o SQL do leaderboard).

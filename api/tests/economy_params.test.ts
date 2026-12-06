@@ -113,6 +113,7 @@ const IGNORED_CONFIG_KEYS: Record<string, string> = {
   COTA_DAYS_EPIC: 'já exposto como market.RARITY_DAYS.EPIC',
   COTA_DAYS_LEGENDARY: 'já exposto como market.RARITY_DAYS.LEGENDARY',
   COTA_MARRIED_PROGRESSION_WEIGHTS: 'já exposto como market.MARRIED_KEY_PROGRESSION_WEIGHTS',
+  SOULMATE_RANKING_BONUS_RATE: 'bônus de ranking do Soulmate sobre as chaves (não mexe em Zinthos)',
 };
 
 /** Achata como a rota: objetos viram NOME.CHAVE, arrays NOME.0, null vira "none". */

@@ -254,7 +254,7 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
               count(h.id) FILTER (WHERE c."baseRarity" = 'LEGENDARY' AND c.is_mythic IS NOT TRUE)::int as "legendaryCount",
               coalesce(sum(h.keys) FILTER (WHERE c.is_mythic IS NOT TRUE), 0)::int as "totalKeys",
               count(h.id) FILTER (WHERE c.is_mythic IS NOT TRUE AND ${soulmateCond})::int as "totalSoulmates",
-              -- Chaves por raridade: cada chave além da 1ª vale 1/9 do valor cheio; Soulmate ganha o bônus
+              -- Chaves por raridade: cada chave além da 1ª vale 1/9 do valor cheio; Soulmate ganha o bônus (+15%)
               coalesce(sum(
                 (CASE WHEN ${soulmateCond} THEN ${maxKeys - 1}::int ELSE GREATEST(LEAST(h.keys, ${maxKeys}::int) - 1, 0) END)::numeric
                 * (CASE c."baseRarity"::text
@@ -313,7 +313,7 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
               -- Lendário SEM Diminishing Returns (200 pts integrais sempre)
               "legendaryCount" * 200 +
 
-              -- Chaves por raridade (+30% no Soulmate)
+              -- Chaves por raridade (+15% no Soulmate)
               FLOOR("keyPoints")::int
             )::int as "collectionPoints"
           FROM user_harem_stats

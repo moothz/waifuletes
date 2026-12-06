@@ -14,7 +14,7 @@ if (process.env.REDIS_URL?.includes('redis:6379')) {
 
 /**
  * GET /leaderboard/harem: chaves pontuam por raridade a partir da 2ª (1/9 do valor cheio)
- * e o Soulmate conta cheio com +30%.
+ * e o Soulmate conta cheio com +15%.
  */
 describe('Ranking: pontos de chaves por raridade e bônus de Soulmate', () => {
   let server: any;
@@ -64,13 +64,13 @@ describe('Ranking: pontos de chaves por raridade e bônus de Soulmate', () => {
     }
   });
 
-  it('soma raridade + chaves por raridade (+30% no Soulmate)', async () => {
+  it('soma raridade + chaves por raridade (+15% no Soulmate)', async () => {
     const res = await server.inject({ method: 'GET', url: `/leaderboard/harem?limit=5&search=${userName}` });
     expect(res.statusCode).toBe(200);
     const row = res.json().data.topHarem.find((u: any) => u.name === userName);
     expect(row).toBeTruthy();
-    // Comum 2 + Raro 20 (faixa 1) + Soulmate Comum 169 + Raro 3 chaves extras (3*520/9 = 173,3)
-    const expected = 2 + 20 + Math.floor(169 + (3 * 520) / 9);
+    // Comum 2 + Raro 20 (faixa 1) + Soulmate Comum 149,5 + Raro 3 chaves extras (3*520/9 = 173,3)
+    const expected = 2 + 20 + Math.floor(149.5 + (3 * 520) / 9);
     expect(row.collectionPoints).toBe(expected);
     expect(row.totalSoulmates).toBe(1);
   });
