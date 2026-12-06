@@ -447,6 +447,38 @@ const Waifinder = {
     } catch (_) {}
   },
 
+  getHistoryFilterCookieName() {
+    const safeId = String(this.publicId || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `waifinder_history_hide_free_cd_${safeId}`;
+  },
+
+  /** Filtro persistido em cookie do histórico: ocultar categorias (raridades) sem cooldown de casamento. */
+  getHistoryHideFreeCd() {
+    try {
+      return this.getCookie(this.getHistoryFilterCookieName()) === '1';
+    } catch (_) {
+      return false;
+    }
+  },
+
+  setHistoryHideFreeCd(on) {
+    try {
+      this.setCookie(this.getHistoryFilterCookieName(), on ? '1' : '0', 365 * 86400);
+    } catch (_) {}
+  },
+
+  /** A raridade tem cooldown de casamento ativo agora? */
+  isRarityClaimCdActive(rarityKey) {
+    const endsAt = this.claimCooldownEndsAt[String(rarityKey || '').toUpperCase()];
+    return endsAt !== undefined && endsAt > Date.now();
+  },
+
+  /** O roll do histórico pertence a uma raridade com cooldown de casamento ativo? */
+  entryHasClaimCd(entry) {
+    const ch = (entry && entry.character) || {};
+    return this.isRarityClaimCdActive(ch.baseRarity || ch.rarity || 'COMMON');
+  },
+
   /** Rolls ainda livres para casar (dentro da janela), o que expira primeiro no topo. */
   getMarriableHistory() {
     const now = Date.now();
@@ -583,17 +615,20 @@ const Waifinder = {
     return `${Math.floor(remSecs / 60)}:${String(remSecs % 60).padStart(2, '0')}`;
   },
 
-  renderRollHistoryList() {
+  renderRollHistoryList({ animate = true } = {}) {
     const deckEl = document.getElementById('waifinder-deck');
     if (!deckEl) return;
-    const list = this.getMarriableHistory();
-    if (list.length === 0) {
+    const all = this.getMarriableHistory();
+    if (all.length === 0) {
       this.isHistoryOpen = false;
       if (this.activeRoll) this.renderRolledCard(this.activeRoll);
       else this.renderRollingReadyState();
       this.updateModeUI();
       return;
     }
+
+    const hideFreeCd = this.getHistoryHideFreeCd();
+    const list = hideFreeCd ? all.filter((entry) => this.entryHasClaimCd(entry)) : all;
 
     const rows = list.map((entry) => {
       const ch = entry.character;
@@ -617,19 +652,39 @@ const Waifinder = {
       `;
     }).join('');
 
+    const listHtml = list.length > 0
+      ? `<div class="waifinder-history-list">${rows}</div>`
+      : `<div class="waifinder-history-empty">
+          <div class="waifinder-history-empty-icon">💍</div>
+          <p>Todas as categorias desta lista estão <b>sem cooldown</b> de casamento — dá para casar com elas agora.</p>
+          <small>Desmarque o filtro acima para vê-las.</small>
+        </div>`;
+
     deckEl.innerHTML = `
-      <div class="waifinder-history-panel is-flipping-in">
+      <div class="waifinder-history-panel${animate ? ' is-flipping-in' : ''}">
         <div class="waifinder-history-header">
           <span><i class="fas fa-history"></i> Rolls livres para casar</span>
           <small>Toque em um para abrir</small>
         </div>
-        <div class="waifinder-history-list">${rows}</div>
+        <label class="waifinder-history-filter" title="Esconde os rolls das categorias (raridades) em que você está sem cooldown de casamento, para focar nas que têm cooldown ativo.">
+          <input type="checkbox" id="waifinder-history-hide-free-cd" ${hideFreeCd ? 'checked' : ''}>
+          <span>Ocultar categorias sem cooldown</span>
+        </label>
+        ${listHtml}
       </div>
     `;
 
     deckEl.querySelectorAll('.waifinder-history-row').forEach((rowEl) => {
       rowEl.addEventListener('click', () => this.openHistoryEntry(rowEl.getAttribute('data-char-id')));
     });
+    const filterEl = document.getElementById('waifinder-history-hide-free-cd');
+    if (filterEl) {
+      filterEl.addEventListener('change', () => {
+        this.setHistoryHideFreeCd(filterEl.checked);
+        WaifinderAudio.playPop();
+        this.renderRollHistoryList({ animate: false });
+      });
+    }
   },
 
   openHistoryEntry(charId) {
@@ -638,7 +693,7 @@ const Waifinder = {
     if (!entry || Number(entry._expiresAtMs) <= Date.now()) {
       WaifinderAudio.playError();
       this.showToast('O tempo para casar com este personagem acabou.', '⌛');
-      this.renderRollHistoryList();
+      this.renderRollHistoryList({ animate: false });
       return;
     }
     WaifinderAudio.playPop();
@@ -649,16 +704,23 @@ const Waifinder = {
     this.updateModeUI();
   },
 
-  /** Atualiza os timers da lista do histórico e tira quem expirou. */
-  tickRollHistoryList() {
+  /** Atualiza os timers da lista do histórico e tira quem expirou ou perdeu o cooldown com filtro ativo. */
+  tickRollHistoryList(historyChanged = false) {
     if (!this.isHistoryOpen) return;
-    let expired = false;
+    let needsRerender = Boolean(historyChanged);
     document.querySelectorAll('.waifinder-history-timer[data-expires-at]').forEach((el) => {
       const expMs = Number(el.getAttribute('data-expires-at')) || 0;
-      if (expMs <= Date.now()) expired = true;
+      if (expMs <= Date.now()) needsRerender = true;
       else el.textContent = `⏳ ${this.historyRemainingText({ _expiresAtMs: expMs })}`;
     });
-    if (expired) this.renderRollHistoryList();
+    if (!needsRerender && this.getHistoryHideFreeCd()) {
+      document.querySelectorAll('.waifinder-history-panel .waifinder-rarity-cd[data-rarity]').forEach((el) => {
+        if (!this.isRarityClaimCdActive(el.getAttribute('data-rarity'))) {
+          needsRerender = true;
+        }
+      });
+    }
+    if (needsRerender) this.renderRollHistoryList({ animate: false });
   },
 
   startRollCountdownTimer() {
@@ -695,7 +757,7 @@ const Waifinder = {
       if (changed) {
         this.saveRollHistory();
       }
-      this.tickRollHistoryList();
+      this.tickRollHistoryList(changed);
       this.updateHistoryButton();
     }, 1000);
   },
@@ -830,7 +892,9 @@ const Waifinder = {
       const hadCooldowns = Object.keys(this.claimCooldownEndsAt).length > 0;
       Object.entries(rolls.claimCooldowns).forEach(([rarity, secs]) => this.setClaimCooldown(rarity, secs));
       // A tela de "pronto" pode ter sido desenhada antes do deck responder
-      if (!hadCooldowns && this.mode === 'ROLLING' && !this.activeRoll && !this.isHistoryOpen
+      if (this.isHistoryOpen) {
+        this.renderRollHistoryList({ animate: false });
+      } else if (!hadCooldowns && this.mode === 'ROLLING' && !this.activeRoll
         && document.getElementById('waifinder-roll-ready-box')) {
         this.renderRollingReadyState();
       }
