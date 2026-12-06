@@ -34,6 +34,7 @@ describe('🔮 Sistema de Personagens Míticos — Waifuletes API', () => {
       haremEntry: {
         findFirst: vi.fn(),
         findUnique: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn().mockResolvedValue(0),
         create: vi.fn(),
         deleteMany: vi.fn(),
@@ -132,7 +133,7 @@ describe('🔮 Sistema de Personagens Míticos — Waifuletes API', () => {
 
   describe('3. Bloqueio de Divórcio e Classificados para Míticos', () => {
     it('deve impedir divórcio de personagem mítico', async () => {
-      mockPrisma.haremEntry.findFirst.mockResolvedValue({
+      const mythicHaremEntry = {
         id: 'entry_1',
         userId: 'user_creator',
         characterId: 'myt_arthur',
@@ -143,7 +144,10 @@ describe('🔮 Sistema de Personagens Míticos — Waifuletes API', () => {
           baseRarity: 'RARE',
           isMythic: true,
         },
-      });
+      };
+      // Resolve por ID exato (findUnique) antes do fallback por nome (findMany)
+      mockPrisma.haremEntry.findFirst.mockResolvedValue(mythicHaremEntry);
+      mockPrisma.haremEntry.findUnique.mockResolvedValue(mythicHaremEntry);
 
       const divorceService = new DivorceService(mockPrisma, null as any);
       await expect(divorceService.previewDivorce('user_creator', 'myt_arthur')).rejects.toThrow(DomainError);
