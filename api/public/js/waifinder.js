@@ -447,14 +447,15 @@ const Waifinder = {
     } catch (_) {}
   },
 
-  getHistoryFilterStorageKey() {
-    return `waifinder_history_hide_free_cd_${this.publicId || 'user'}`;
+  getHistoryFilterCookieName() {
+    const safeId = String(this.publicId || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `waifinder_history_hide_free_cd_${safeId}`;
   },
 
-  /** Filtro persistido do histórico: ocultar categorias (raridades) sem cooldown de casamento. */
+  /** Filtro persistido em cookie do histórico: ocultar categorias (raridades) sem cooldown de casamento. */
   getHistoryHideFreeCd() {
     try {
-      return localStorage.getItem(this.getHistoryFilterStorageKey()) === '1';
+      return this.getCookie(this.getHistoryFilterCookieName()) === '1';
     } catch (_) {
       return false;
     }
@@ -462,7 +463,7 @@ const Waifinder = {
 
   setHistoryHideFreeCd(on) {
     try {
-      localStorage.setItem(this.getHistoryFilterStorageKey(), on ? '1' : '0');
+      this.setCookie(this.getHistoryFilterCookieName(), on ? '1' : '0', 365 * 86400);
     } catch (_) {}
   },
 
@@ -692,7 +693,7 @@ const Waifinder = {
     if (!entry || Number(entry._expiresAtMs) <= Date.now()) {
       WaifinderAudio.playError();
       this.showToast('O tempo para casar com este personagem acabou.', '⌛');
-      this.renderRollHistoryList();
+      this.renderRollHistoryList({ animate: false });
       return;
     }
     WaifinderAudio.playPop();
@@ -703,16 +704,23 @@ const Waifinder = {
     this.updateModeUI();
   },
 
-  /** Atualiza os timers da lista do histórico e tira quem expirou. */
-  tickRollHistoryList() {
+  /** Atualiza os timers da lista do histórico e tira quem expirou ou perdeu o cooldown com filtro ativo. */
+  tickRollHistoryList(historyChanged = false) {
     if (!this.isHistoryOpen) return;
-    let expired = false;
+    let needsRerender = Boolean(historyChanged);
     document.querySelectorAll('.waifinder-history-timer[data-expires-at]').forEach((el) => {
       const expMs = Number(el.getAttribute('data-expires-at')) || 0;
-      if (expMs <= Date.now()) expired = true;
+      if (expMs <= Date.now()) needsRerender = true;
       else el.textContent = `⏳ ${this.historyRemainingText({ _expiresAtMs: expMs })}`;
     });
-    if (expired) this.renderRollHistoryList();
+    if (!needsRerender && this.getHistoryHideFreeCd()) {
+      document.querySelectorAll('.waifinder-history-panel .waifinder-rarity-cd[data-rarity]').forEach((el) => {
+        if (!this.isRarityClaimCdActive(el.getAttribute('data-rarity'))) {
+          needsRerender = true;
+        }
+      });
+    }
+    if (needsRerender) this.renderRollHistoryList({ animate: false });
   },
 
   startRollCountdownTimer() {
@@ -749,7 +757,7 @@ const Waifinder = {
       if (changed) {
         this.saveRollHistory();
       }
-      this.tickRollHistoryList();
+      this.tickRollHistoryList(changed);
       this.updateHistoryButton();
     }, 1000);
   },
@@ -884,7 +892,9 @@ const Waifinder = {
       const hadCooldowns = Object.keys(this.claimCooldownEndsAt).length > 0;
       Object.entries(rolls.claimCooldowns).forEach(([rarity, secs]) => this.setClaimCooldown(rarity, secs));
       // A tela de "pronto" pode ter sido desenhada antes do deck responder
-      if (!hadCooldowns && this.mode === 'ROLLING' && !this.activeRoll && !this.isHistoryOpen
+      if (this.isHistoryOpen) {
+        this.renderRollHistoryList({ animate: false });
+      } else if (!hadCooldowns && this.mode === 'ROLLING' && !this.activeRoll
         && document.getElementById('waifinder-roll-ready-box')) {
         this.renderRollingReadyState();
       }
