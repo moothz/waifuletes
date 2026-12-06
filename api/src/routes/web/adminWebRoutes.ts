@@ -2921,6 +2921,29 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         await fs.rm(uploadDir, { recursive: true, force: true }).catch(() => {});
       }
 
+      // Limpa os contadores definitivos de likes (likes:lifetime:*) dos usuários de teste
+      // para não deixar resíduo no Redis entre execuções (teto por conta+personagem).
+      if (fastify.redis && testUserIds.length > 0) {
+        try {
+          for (const userId of testUserIds) {
+            let cursor = '0';
+            do {
+              const [next, keys] = await fastify.redis.scan(
+                cursor,
+                'MATCH',
+                `likes:lifetime:${userId}:*`,
+                'COUNT',
+                200
+              );
+              cursor = next;
+              if (keys.length > 0) await fastify.redis.del(...keys);
+            } while (cursor !== '0');
+          }
+        } catch (_) {
+          // Falha de Redis na limpeza não pode derrubar o cleanup
+        }
+      }
+
       return reply.send({
         success: true,
         data: {

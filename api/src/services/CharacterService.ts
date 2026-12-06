@@ -11,6 +11,13 @@ import { withBusinessSpan, setAttrs, userIdAttr } from '../telemetry.js';
 
 export const MAX_LIKES_PER_IP = 10;
 
+/**
+ * Teto definitivo de likes por conta em um mesmo personagem (likes orgânicos).
+ * Configurável via LIKE_USER_CHARACTER_LIFETIME_LIMIT no .env (padrão 10; usar 1
+ * para que cada conta curta cada personagem uma única vez na vida).
+ */
+export const MAX_LIKES_PER_USER_PER_CHARACTER = config.LIKE_USER_CHARACTER_LIFETIME_LIMIT;
+
 export const POPULARITY_SCORE_WEIGHTS = {
   LIKE: 10,
   WISHLIST: 5,
@@ -875,8 +882,13 @@ export class CharacterService {
   }
 
   /**
-   * Registra like no personagem respeitando limite diário por personagem (até as 04:00)
-   * e limite silencioso global por IP (máximo de MAX_LIKES_PER_IP likes reais no total por IP).
+   * Registra like no personagem respeitando três camadas:
+   * 1. Cooldown diário por conta+personagem (1 like por dia até as 04:00);
+   * 2. Teto definitivo por conta+personagem (MAX_LIKES_PER_USER_PER_CHARACTER likes
+   *    reais no total, sem expiração) para manter os likes orgânicos;
+   * 3. Teto silencioso global por IP (máximo de MAX_LIKES_PER_IP likes reais no total por IP).
+   * As camadas 2 e 3 ignoram o like silenciosamente no banco, mas devolvem resposta
+   * normal para a interface parecer que o like foi computado.
    */
   async likeCharacter(userId: string, characterId: string, clientIp?: string) {
     return withBusinessSpan(
@@ -923,7 +935,23 @@ export class CharacterService {
           }
         }
 
-        setAttrs({ 'waifu.like.shadow_ignored': false });
+        // Teto definitivo por conta+personagem: além do 1 like/dia, cada conta só
+        // contribui com MAX_LIKES_PER_USER_PER_CHARACTER likes reais em cada personagem.
+        if (this.redis) {
+          const accountKey = `likes:lifetime:${userId}:${character.id}`;
+          const accountCount = await this.redis.incr(accountKey);
+          if (accountCount > MAX_LIKES_PER_USER_PER_CHARACTER) {
+            const ttl = this.getSecondsUntilDailyReset();
+            await this.redis.set(cooldownKey, '1', 'EX', ttl);
+            setAttrs({ 'waifu.like.shadow_ignored': true, 'waifu.like.account_capped': true });
+            return {
+              ...character,
+              likeCount: character.likeCount + 1,
+            };
+          }
+        }
+
+        setAttrs({ 'waifu.like.shadow_ignored': false, 'waifu.like.account_capped': false });
 
         const updated = await this.prisma.character.update({
           where: { id: character.id },

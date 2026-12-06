@@ -155,6 +155,11 @@ const envSchema = z.object({
   COTA_HAREM_EXTRA_KEY_SURCHARGE_PERCENT: z.coerce.number().min(0).default(0.5),
   // Limite máximo de fotos por personagem mítico
   MYTHIC_MAX_PHOTOS: z.coerce.number().int().min(1).max(100).default(30),
+  // Teto definitivo (sem expiração) de likes que UMA conta pode dar em UM personagem.
+  // Complementa o limite por IP (MAX_LIKES_PER_IP) para manter os likes orgânicos:
+  // cada conta contribui no máximo N likes por personagem, além do 1 like/dia até as 04:00.
+  // Valor 1 = cada conta curte cada personagem uma única vez na vida.
+  LIKE_USER_CHARACTER_LIFETIME_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
   RANK_MULTIPLIER_MAX: z.coerce.number().min(1).default(5.0),
   DIVORCE_PAYOUT_MULTIPLIER: z.coerce.number().min(0.1).default(1.0),
   // Compensação ao dono quando uma denúncia de remoção é aprovada (múltiplo do valor cheio do divórcio)
