@@ -13,7 +13,8 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/user/:userId/collections', {
     preHandler: verifyApiKey,
     schema: {
-      description: 'Lista todas as coleções de waifus pertencentes a um usuário',
+      description:
+        'Lista todas as coleções de waifus pertencentes a um usuário. Com filtros (q, rarity, gender, favorite), retorna em characters apenas os personagens que casam com o filtro; characterCount permanece o total da pasta e matchedCount traz a quantidade encontrada',
       tags: ['Coleções (Privado)'],
       params: {
         type: 'object',
@@ -22,10 +23,26 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
           userId: { type: 'string' },
         },
       },
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          q: { type: 'string', minLength: 1, maxLength: 100 },
+          rarity: { type: 'string', minLength: 1, maxLength: 20 },
+          gender: { type: 'string', minLength: 1, maxLength: 20 },
+          favorite: { type: 'boolean' },
+        },
+      },
     },
     handler: async (request, reply) => {
       const { userId } = request.params as { userId: string };
-      const data = await collectionService.listUserCollections(userId);
+      const query = request.query as {
+        q?: string;
+        rarity?: string;
+        gender?: string;
+        favorite?: boolean;
+      };
+      const data = await collectionService.listUserCollections(userId, false, query);
       return reply.send({ success: true, data });
     },
   });
