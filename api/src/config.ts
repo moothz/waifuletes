@@ -36,6 +36,8 @@ const envSchema = z.object({
   DAILY_RESET_HOUR_UTC: z.coerce.number().default(7), // 07:00 UTC = 04:00 BRT (Horário de Brasília)
   DAILY_RESET_MINUTE_UTC: z.coerce.number().default(0),
   CLAIM_LOCK_SECONDS: z.coerce.number().default(300), // 5 min
+  // Janela (em dias) para re-cobiçar um personagem cujo dono ignorou a cobiçada (sugestão pediu 3 a 4 dias)
+  COVET_IGNORED_RETRY_DAYS: z.coerce.number().min(1).default(4),
 
   ROLL_MAX_BASE: z.coerce.number().default(9),
   ROLL_REGEN_SECONDS: z.coerce.number().default(300), // 5 min

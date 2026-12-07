@@ -939,6 +939,13 @@ body.dark-mode .user-zinthos-pill {
   transform: scale(1.08);
 }
 
+/* Cobiçada já vista pelo dono: mesmo ícone, cor diferente (azul em vez de âmbar) */
+.badge-covets-seen {
+  background: #3b82f6;
+  border-color: #1e3a8a;
+  color: #ffffff;
+}
+
 .badge-photos {
   position: absolute;
   bottom: 8px;

@@ -3,6 +3,10 @@ import { DomainError } from '../errors/DomainError.js';
 import { CharacterService } from './CharacterService.js';
 import { WishlistService } from './WishlistService.js';
 import { NotificationService } from './NotificationService.js';
+import { config } from '../config.js';
+import { withBusinessSpan, userIdAttr, setAttrs } from '../telemetry.js';
+
+const COVET_IGNORED_RETRY_MS = () => config.COVET_IGNORED_RETRY_DAYS * 24 * 60 * 60 * 1000;
 
 export class CovetService {
   constructor(
@@ -16,6 +20,14 @@ export class CovetService {
    * Adiciona automaticamente à Wishlist do usuário e sinaliza para notificação no !mu-roll do dono
    */
   async covet(userId: string, characterIdOrSearch: string) {
+    return withBusinessSpan(
+      'covet covet',
+      { 'waifu.user.id': userIdAttr(userId) },
+      () => this.covetImpl(userId, characterIdOrSearch)
+    );
+  }
+
+  private async covetImpl(userId: string, characterIdOrSearch: string) {
     if (!characterIdOrSearch?.trim()) {
       throw new DomainError('INVALID_INPUT', 'Identificador do personagem é obrigatório.');
     }
@@ -46,6 +58,29 @@ export class CovetService {
 
     if (haremEntry.userId === userId) {
       throw new DomainError('OWN_CHARACTER', 'Você já é casado(a) com este personagem!');
+    }
+
+    // Regras de re-cobiça: vista pelo dono = bloqueada; ignorada = liberada após a janela
+    const existingCovet = await this.prisma.characterCovet.findUnique({
+      where: { characterId_userId: { characterId: character.id, userId } },
+      select: { status: true, updatedAt: true },
+    });
+    if (existingCovet?.status === CovetStatus.SEEN) {
+      setAttrs({ 'waifu.covet.rejected': 'already_seen' });
+      throw new DomainError(
+        'COVET_ALREADY_SEEN',
+        `O dono já viu sua cobiçada para *${character.name}*, e ela não pode ser reenviada.`
+      );
+    }
+    if (existingCovet?.status === CovetStatus.IGNORED) {
+      const retryAt = new Date(existingCovet.updatedAt.getTime() + COVET_IGNORED_RETRY_MS());
+      if (retryAt > new Date()) {
+        setAttrs({ 'waifu.covet.rejected': 'ignored_cooldown' });
+        throw new DomainError(
+          'COVET_IGNORED_COOLDOWN',
+          `O dono ignorou sua cobiçada para *${character.name}*. Você poderá cobiçá-la(o) novamente em ${retryAt.toLocaleDateString('pt-BR')}.`
+        );
+      }
     }
 
     // Adiciona à Wishlist automaticamente (se wishlistService estiver disponível)
@@ -141,11 +176,24 @@ export class CovetService {
   }
 
   /**
-   * Ignora o interesse de um usuário específico
+   * Ignora o interesse de um usuário específico e notifica quem cobiçou
    */
   async ignoreCovet(ownerId: string, covetId: string) {
+    return withBusinessSpan(
+      'covet ignore',
+      { 'waifu.user.id': userIdAttr(ownerId) },
+      async () => this.ignoreCovetImpl(ownerId, covetId)
+    );
+  }
+
+  private async ignoreCovetImpl(ownerId: string, covetId: string) {
     const covet = await this.prisma.characterCovet.findFirst({
       where: { id: covetId, ownerId },
+      include: {
+        user: { select: { id: true, name: true, publicId: true } },
+        character: { select: { id: true, name: true } },
+        owner: { select: { name: true, publicId: true } },
+      },
     });
 
     if (!covet) {
@@ -157,13 +205,54 @@ export class CovetService {
       data: { status: CovetStatus.IGNORED },
     });
 
+    // Avisa quem cobiçou; pode re-cobiçar após a janela de COVET_IGNORED_RETRY_DAYS dias
+    setAttrs({ 'waifu.covet.ignored': 1 });
+    new NotificationService(this.prisma).createNotification({
+      userId: covet.userId,
+      type: 'COVET_IGNORED',
+      title: '🚫 Cobiçada ignorada',
+      message: `A cobiçada para o personagem ${covet.character.name} foi ignorada por ${covet.owner.name}. Você poderá cobiçá-la(o) novamente em ${new Date(Date.now() + COVET_IGNORED_RETRY_MS()).toLocaleDateString('pt-BR')}.`,
+      metadata: {
+        characterId: covet.character.id,
+        characterName: covet.character.name,
+        covetId: covet.id,
+        actorPublicId: covet.owner.publicId || null,
+        actorName: covet.owner.name,
+      },
+    }).catch(() => {});
+
     return { success: true };
   }
 
   /**
-   * Marca todos os interessados pendentes de um personagem como visto
+   * Marca todos os interessados pendentes de um personagem como visto e notifica cada cobiçador
    */
   async markAllSeen(ownerId: string, characterId: string) {
+    return withBusinessSpan(
+      'covet seen',
+      { 'waifu.user.id': userIdAttr(ownerId) },
+      async () => this.markAllSeenImpl(ownerId, characterId)
+    );
+  }
+
+  private async markAllSeenImpl(ownerId: string, characterId: string) {
+    const pending = await this.prisma.characterCovet.findMany({
+      where: {
+        ownerId,
+        characterId,
+        status: CovetStatus.PENDING,
+      },
+      include: {
+        user: { select: { id: true, name: true, publicId: true } },
+        character: { select: { id: true, name: true } },
+        owner: { select: { name: true, publicId: true } },
+      },
+    });
+
+    if (pending.length === 0) {
+      return { success: true, notified: 0 };
+    }
+
     await this.prisma.characterCovet.updateMany({
       where: {
         ownerId,
@@ -173,7 +262,28 @@ export class CovetService {
       data: { status: CovetStatus.SEEN },
     });
 
-    return { success: true };
+    // Avisa cada cobiçador que o dono viu a cobiçada (seguidamente bloqueada)
+    setAttrs({ 'waifu.covet.seen_notified': pending.length });
+    const notificationService = new NotificationService(this.prisma);
+    await Promise.all(
+      pending.map((covet) =>
+        notificationService.createNotification({
+          userId: covet.userId,
+          type: 'COVET_SEEN',
+          title: '👀 Cobiçada vista',
+          message: `A cobiçada para o personagem ${covet.character.name} foi vista por ${covet.owner.name}.`,
+          metadata: {
+            characterId: covet.character.id,
+            characterName: covet.character.name,
+            covetId: covet.id,
+            actorPublicId: covet.owner.publicId || null,
+            actorName: covet.owner.name,
+          },
+        }).catch(() => {})
+      )
+    );
+
+    return { success: true, notified: pending.length };
   }
 
   /**
@@ -206,13 +316,18 @@ export class CovetService {
   }
 
   /**
-   * Retorna a lista de IDs de personagens que o usuário já cobiçou
+   * Retorna a lista de IDs de personagens que o usuário já cobiçou e não pode cobiçar de novo:
+   * PENDING/SEEN bloqueiam sempre; IGNORED só bloqueia dentro da janela de re-cobiça.
    */
   async getUserCovetedCharacterIds(userId: string): Promise<string[]> {
     const covets = await this.prisma.characterCovet.findMany({
       where: { userId },
-      select: { characterId: true },
+      select: { characterId: true, status: true, updatedAt: true },
     });
-    return covets.map((c) => c.characterId);
+    const now = Date.now();
+    const retryMs = COVET_IGNORED_RETRY_MS();
+    return covets
+      .filter((c) => c.status !== CovetStatus.IGNORED || now - c.updatedAt.getTime() < retryMs)
+      .map((c) => c.characterId);
   }
 }
