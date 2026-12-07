@@ -58,6 +58,7 @@ describe('👀 Resolução de cobiçadas — notificações e re-cobiça', () =>
   describe('1. Bloqueio de re-cobiça', () => {
     it('rejeita cobiçar personagem cuja cobiçada já foi vista pelo dono (SEEN)', async () => {
       mockPrisma.characterCovet.findUnique.mockResolvedValue({
+        ownerId: 'user_owner',
         status: CovetStatus.SEEN,
         updatedAt: new Date(),
       });
@@ -70,6 +71,7 @@ describe('👀 Resolução de cobiçadas — notificações e re-cobiça', () =>
 
     it('rejeita cobiçar dentro da janela após o dono ignorar (IGNORED recente)', async () => {
       mockPrisma.characterCovet.findUnique.mockResolvedValue({
+        ownerId: 'user_owner',
         status: CovetStatus.IGNORED,
         updatedAt: new Date(Date.now() - 1 * DAYS_MS),
       });
@@ -80,8 +82,26 @@ describe('👀 Resolução de cobiçadas — notificações e re-cobiça', () =>
       expect(mockPrisma.characterCovet.upsert).not.toHaveBeenCalled();
     });
 
+    it('permite re-cobiçar se o personagem mudou de dono (SEEN de outro dono não bloqueia)', async () => {
+      mockPrisma.characterCovet.findUnique.mockResolvedValue({
+        ownerId: 'previous_owner',
+        status: CovetStatus.SEEN,
+        updatedAt: new Date(),
+      });
+
+      const result = await covetService.covet('user_coveter', 'makima');
+
+      expect(result.success).toBe(true);
+      expect(mockPrisma.characterCovet.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({ ownerId: 'user_owner', status: CovetStatus.PENDING }),
+        })
+      );
+    });
+
     it('permite re-cobiçar depois que a janela de IGNORED expira', async () => {
       mockPrisma.characterCovet.findUnique.mockResolvedValue({
+        ownerId: 'user_owner',
         status: CovetStatus.IGNORED,
         updatedAt: new Date(Date.now() - 10 * DAYS_MS),
       });
@@ -130,6 +150,24 @@ describe('👀 Resolução de cobiçadas — notificações e re-cobiça', () =>
           }),
         })
       );
+    });
+
+    it('é idempotente quando a cobiçada já está IGNORED (não reenvia notificação nem reinicia cooldown)', async () => {
+      mockPrisma.characterCovet.findFirst.mockResolvedValue({
+        id: 'covet_1',
+        userId: 'user_coveter',
+        status: CovetStatus.IGNORED,
+        updatedAt: new Date(),
+        user: { id: 'user_coveter', name: 'Cobiçador', publicId: 'pub_coveter' },
+        character: { id: 'char_1', name: 'Makima' },
+        owner: { name: 'Dono', publicId: 'pub_owner' },
+      });
+
+      const result = await covetService.ignoreCovet('user_owner', 'covet_1');
+
+      expect(result.success).toBe(true);
+      expect(mockPrisma.characterCovet.update).not.toHaveBeenCalled();
+      expect(mockPrisma.userNotification.create).not.toHaveBeenCalled();
     });
   });
 

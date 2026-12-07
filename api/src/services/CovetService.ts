@@ -60,26 +60,28 @@ export class CovetService {
       throw new DomainError('OWN_CHARACTER', 'Você já é casado(a) com este personagem!');
     }
 
-    // Regras de re-cobiça: vista pelo dono = bloqueada; ignorada = liberada após a janela
+    // Regras de re-cobiça: vista pelo dono atual = bloqueada; ignorada = liberada após a janela
     const existingCovet = await this.prisma.characterCovet.findUnique({
       where: { characterId_userId: { characterId: character.id, userId } },
-      select: { status: true, updatedAt: true },
+      select: { ownerId: true, status: true, updatedAt: true },
     });
-    if (existingCovet?.status === CovetStatus.SEEN) {
-      setAttrs({ 'waifu.covet.rejected': 'already_seen' });
-      throw new DomainError(
-        'COVET_ALREADY_SEEN',
-        `O dono já viu sua cobiçada para *${character.name}*, e ela não pode ser reenviada.`
-      );
-    }
-    if (existingCovet?.status === CovetStatus.IGNORED) {
-      const retryAt = new Date(existingCovet.updatedAt.getTime() + COVET_IGNORED_RETRY_MS());
-      if (retryAt > new Date()) {
-        setAttrs({ 'waifu.covet.rejected': 'ignored_cooldown' });
+    if (existingCovet && existingCovet.ownerId === haremEntry.userId) {
+      if (existingCovet.status === CovetStatus.SEEN) {
+        setAttrs({ 'waifu.covet.rejected': 'already_seen' });
         throw new DomainError(
-          'COVET_IGNORED_COOLDOWN',
-          `O dono ignorou sua cobiçada para *${character.name}*. Você poderá cobiçá-la(o) novamente em ${retryAt.toLocaleDateString('pt-BR')}.`
+          'COVET_ALREADY_SEEN',
+          `O dono já viu sua cobiçada para *${character.name}*, e ela não pode ser reenviada.`
         );
+      }
+      if (existingCovet.status === CovetStatus.IGNORED) {
+        const retryAt = new Date(existingCovet.updatedAt.getTime() + COVET_IGNORED_RETRY_MS());
+        if (retryAt > new Date()) {
+          setAttrs({ 'waifu.covet.rejected': 'ignored_cooldown' });
+          throw new DomainError(
+            'COVET_IGNORED_COOLDOWN',
+            `O dono ignorou sua cobiçada para *${character.name}*. Você poderá cobiçá-la(o) novamente em ${retryAt.toLocaleDateString('pt-BR')}.`
+          );
+        }
       }
     }
 
@@ -200,6 +202,10 @@ export class CovetService {
       throw new DomainError('COVET_NOT_FOUND', 'Interesse não encontrado ou não pertence a você.');
     }
 
+    if (covet.status === CovetStatus.IGNORED) {
+      return { success: true };
+    }
+
     await this.prisma.characterCovet.update({
       where: { id: covetId },
       data: { status: CovetStatus.IGNORED },
@@ -207,7 +213,7 @@ export class CovetService {
 
     // Avisa quem cobiçou; pode re-cobiçar após a janela de COVET_IGNORED_RETRY_DAYS dias
     setAttrs({ 'waifu.covet.ignored': 1 });
-    new NotificationService(this.prisma).createNotification({
+    await new NotificationService(this.prisma).createNotification({
       userId: covet.userId,
       type: 'COVET_IGNORED',
       title: '🚫 Cobiçada ignorada',
@@ -253,14 +259,20 @@ export class CovetService {
       return { success: true, notified: 0 };
     }
 
-    await this.prisma.characterCovet.updateMany({
+    const pendingIds = pending.map((c) => c.id);
+    const updated = await this.prisma.characterCovet.updateMany({
       where: {
+        id: { in: pendingIds },
         ownerId,
         characterId,
         status: CovetStatus.PENDING,
       },
       data: { status: CovetStatus.SEEN },
     });
+
+    if (updated.count === 0) {
+      return { success: true, notified: 0 };
+    }
 
     // Avisa cada cobiçador que o dono viu a cobiçada (seguidamente bloqueada)
     setAttrs({ 'waifu.covet.seen_notified': pending.length });
