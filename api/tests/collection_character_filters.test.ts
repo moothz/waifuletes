@@ -48,6 +48,7 @@ describe('🔎 Filtro de personagens dentro de coleções (GET /user/:userId/col
           id: charAlphaId,
           name: `Alpha ${stamp}`,
           series: 'Filtro Serie Um',
+          otherSeries: ['Serie Alternativa Alpha'],
           baseRarity: 'RARE',
           gender: 'FEMALE',
           isActive: true,
@@ -205,10 +206,29 @@ describe('🔎 Filtro de personagens dentro de coleções (GET /user/:userId/col
     expect(col.characterCount).toBe(3);
   });
 
-  it('rejeita raridade inválida com 400', async () => {
+  it('rejeita raridade ou gênero inválidos com 400', async () => {
     const res = await fetchCollections(`?rarity=MYTHIC`);
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('INVALID_CHARACTER_FILTER');
+
+    const resGender = await fetchCollections(`?gender=INVALID`);
+    expect(resGender.statusCode).toBe(400);
+    expect(resGender.json().error.code).toBe('INVALID_CHARACTER_FILTER');
+  });
+
+  it('filtra por série alternativa (otherSeries) com q e por não favoritas com favorite=false', async () => {
+    const resOther = await fetchCollections(`?q=Alternativa+Alpha`);
+    expect(resOther.statusCode).toBe(200);
+    let col = findTestCollection(resOther.json().data);
+    expect(col.matchedCount).toBe(1);
+    expect(col.characters[0].id).toBe(charAlphaId);
+
+    const resNonFav = await fetchCollections(`?favorite=false`);
+    expect(resNonFav.statusCode).toBe(200);
+    col = findTestCollection(resNonFav.json().data);
+    expect(col.matchedCount).toBe(2);
+    expect(col.filtered).toBe(true);
+    expect(col.characters.map((c: any) => c.id)).not.toContain(charAlphaId);
   });
 
   it('ignora parâmetro de query desconhecido (Fastify removeAdditional)', async () => {

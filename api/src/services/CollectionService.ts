@@ -85,17 +85,27 @@ export class CollectionService {
   }
 
   /**
-   * Aplica os filtros de personagem (nome/série, raridade, gênero, favorito) sobre um personagem já mapeado
+   * Aplica os filtros de personagem (nome/série, raridade, gênero, favorito) sobre um personagem
    */
   private matchesCollectionCharacterFilters(
-    char: { name: string; series: string; baseRarity: string; gender: string; isFavorite: boolean },
+    char: {
+      name: string;
+      series: string;
+      otherSeries?: string[];
+      baseRarity: string;
+      gender: string;
+      isFavorite: boolean;
+    },
     filters: NormalizedCollectionCharacterFilters
   ): boolean {
     if (filters.q) {
       const q = filters.q.toLowerCase();
       const inName = (char.name || '').toLowerCase().includes(q);
       const inSeries = (char.series || '').toLowerCase().includes(q);
-      if (!inName && !inSeries) return false;
+      const inOtherSeries =
+        Array.isArray(char.otherSeries) &&
+        char.otherSeries.some((s) => (s || '').toLowerCase().includes(q));
+      if (!inName && !inSeries && !inOtherSeries) return false;
     }
     if (filters.rarity && char.baseRarity !== filters.rarity) return false;
     if (filters.gender && char.gender !== filters.gender) return false;
@@ -110,68 +120,80 @@ export class CollectionService {
    */
   async listUserCollections(userId: string, onlyPublic = false, filters?: CollectionCharacterFilters) {
     return withBusinessSpan('collection list', { 'waifu.user.id': userIdAttr(userId) }, async (span) => {
-    const activeFilters = this.normalizeCollectionCharacterFilters(filters);
-    if (activeFilters) {
-      setAttrs({ 'waifu.collection.filtered': true }, span);
-    }
+      const activeFilters = this.normalizeCollectionCharacterFilters(filters);
+      if (activeFilters) {
+        setAttrs({ 'waifu.collection.filtered': true }, span);
+      }
 
-    const where: any = { userId };
-    if (onlyPublic) {
-      where.isPrivate = false;
-    }
+      const where: any = { userId };
+      if (onlyPublic) {
+        where.isPrivate = false;
+      }
 
-    const collections = await this.prisma.userCollection.findMany({
-      where,
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      include: {
-        haremEntries: {
-          include: {
-            character: true,
+      const collections = await this.prisma.userCollection.findMany({
+        where,
+        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        include: {
+          haremEntries: {
+            include: {
+              character: true,
+            },
+            orderBy: [
+              { isFavorite: 'desc' },
+              { keys: 'desc' },
+              { character: { baseRarity: 'desc' } },
+              { character: { name: 'asc' } },
+            ],
           },
-          orderBy: [
-            { isFavorite: 'desc' },
-            { keys: 'desc' },
-            { character: { baseRarity: 'desc' } },
-            { character: { name: 'asc' } },
-          ],
         },
-      },
-    });
+      });
 
-    return collections.map((col) => {
-      const characters = col.haremEntries.map((e) => ({
-        id: e.character.id,
-        name: e.character.name,
-        series: e.character.series,
-        baseRarity: e.character.baseRarity,
-        gender: e.character.gender,
-        keys: e.keys,
-        isFavorite: e.isFavorite,
-        isLocked: e.isLocked,
-        pinnedPhoto: e.pinnedPhoto || null,
-        imageUrl: this.resolveCardImageUrl(e.character.id, e.character.imageUrls, e.pinnedPhoto),
-        imageUrls: e.character.imageUrls.map((img) => this.characterService.formatImageUrl(e.character.id, img)),
-      }));
+      return collections.map((col) => {
+        const matchingEntries = activeFilters
+          ? col.haremEntries.filter((e) =>
+              this.matchesCollectionCharacterFilters(
+                {
+                  name: e.character.name,
+                  series: e.character.series,
+                  otherSeries: e.character.otherSeries,
+                  baseRarity: e.character.baseRarity,
+                  gender: e.character.gender,
+                  isFavorite: e.isFavorite,
+                },
+                activeFilters
+              )
+            )
+          : col.haremEntries;
 
-      const filtered = activeFilters
-        ? characters.filter((char) => this.matchesCollectionCharacterFilters(char, activeFilters))
-        : characters;
+        const characters = matchingEntries.map((e) => ({
+          id: e.character.id,
+          name: e.character.name,
+          series: e.character.series,
+          baseRarity: e.character.baseRarity,
+          gender: e.character.gender,
+          keys: e.keys,
+          isFavorite: e.isFavorite,
+          isLocked: e.isLocked,
+          pinnedPhoto: e.pinnedPhoto || null,
+          imageUrl: this.resolveCardImageUrl(e.character.id, e.character.imageUrls, e.pinnedPhoto),
+          imageUrls: e.character.imageUrls.map((img) => this.characterService.formatImageUrl(e.character.id, img)),
+        }));
 
-      return {
-        id: col.id,
-        name: col.name,
-        description: col.description,
-        isPrivate: col.isPrivate,
-        isLocked: col.isLocked,
-        position: col.position,
-        createdAt: col.createdAt,
-        updatedAt: col.updatedAt,
-        characterCount: col.haremEntries.length,
-        matchedCount: filtered.length,
-        filtered: Boolean(activeFilters),
-        characters: filtered,
-      };
-    });
+        return {
+          id: col.id,
+          name: col.name,
+          description: col.description,
+          isPrivate: col.isPrivate,
+          isLocked: col.isLocked,
+          position: col.position,
+          createdAt: col.createdAt,
+          updatedAt: col.updatedAt,
+          characterCount: col.haremEntries.length,
+          matchedCount: characters.length,
+          filtered: Boolean(activeFilters),
+          characters,
+        };
+      });
     });
   }
 
