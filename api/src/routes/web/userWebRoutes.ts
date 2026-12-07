@@ -591,7 +591,9 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         { 'waifu.user.id': userIdAttr(session.userId) },
         async (span) => {
           const result = await haremService.getUserHarem(user.id, page ?? 1, limit ?? 50, sort ?? 'keys', false, characterId);
-          const covetCountsMap = await covetService.getHaremCovetCounts(user.id);
+          const covetCountsMap = result.data.length > 0
+            ? await covetService.getHaremCovetCounts(user.id)
+            : {};
           setAttrs({ 'waifu.harem.total': result.total, 'waifu.harem.page_size': result.data.length }, span);
           const data = result.data.map((item) => ({
             ...item,

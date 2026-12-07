@@ -1066,10 +1066,14 @@ let ownerHeavyRefreshPending = false;
 
 function scheduleOwnerHeavyRefresh() {
   if (!userSessionData?.isAdmin) return;
-  ownerHeavyRefreshPending = true;
-  if (ownerHeavyRefreshInFlight) return;
+  if (ownerHeavyRefreshInFlight) {
+    ownerHeavyRefreshPending = true;
+    return;
+  }
   clearTimeout(ownerHeavyRefreshTimer);
-  ownerHeavyRefreshTimer = setTimeout(() => { refreshOwnerHeavyData(); }, 1500);
+  // Primeira carga inicia imediatamente; refreshes subsequentes usam debounce de 1,5 s
+  const delayMs = ownerHeavyDataLoaded ? 1500 : 0;
+  ownerHeavyRefreshTimer = setTimeout(() => { refreshOwnerHeavyData(); }, delayMs);
 }
 
 async function refreshOwnerHeavyData() {
@@ -1077,6 +1081,7 @@ async function refreshOwnerHeavyData() {
   if (ownerHeavyRefreshInFlight) { ownerHeavyRefreshPending = true; return; }
   if (!userSessionData?.isAdmin || !userSessionToken) return;
   ownerHeavyRefreshInFlight = true;
+  ownerHeavyRefreshPending = false;
   try {
     const [hRes, wRes] = await Promise.all([
       Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/harem?token=${encodeURIComponent(userSessionToken)}&limit=0`),
@@ -1274,7 +1279,7 @@ async function loadUserData() {
       if (ownerHeavyDataLoaded) {
         renderPrivateHarem(userSessionData.harem || []);
 
-        if (Array.isArray(userSessionData.wishlist) && userSessionData.wishlist.length > 0) {
+        if (Array.isArray(userSessionData.wishlist)) {
           window.marketWishlistCharIds = new Set(
             userSessionData.wishlist
               .filter(w => w.isForSale || w.character?.isForSale)
@@ -1947,7 +1952,7 @@ function openCardOptionsModal(charId) {
     <!-- 4. Investir Cotas -->
     ${!isSoulmate ? `
       <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800; border-color: #d97706; color: #92400e; background: #fef3c7;" onclick="closeModal('modal-card-options'); openInvestModal('${char.id}')">
-        <i class="fas fa-coins"></i> 📈 Investir Cotas (80% OFF)
+        <i class="fas fa-coins"></i> 📈 Investir Cotas
       </button>
     ` : `
       <button class="btn-retro btn-sm" style="width: 100%; border-color: #ec4899; color: #ec4899; opacity: 0.7; cursor: default;" disabled>
