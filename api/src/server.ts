@@ -1,4 +1,5 @@
 import Fastify from 'fastify';
+import compress from '@fastify/compress';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -69,6 +70,14 @@ const fastify = Fastify({
 });
 
 async function buildServer() {
+  // Compressão gzip das respostas JSON (painel do usuário: harém + wishlist chegam a ~2 MB
+  // sem compressão; com gzip ficam na casa das centenas de KB e o primeiro paint para).
+  await fastify.register(compress, {
+    global: true,
+    threshold: 1024, // só comprime respostas acima de 1 KB
+    encodings: ['gzip'], // zlib embutido; sem dependência de brotli nativo
+  });
+
   // CORS configurável
   const allowedOrigins = config.CORS_ORIGINS === '*'
     ? '*'
