@@ -137,4 +137,36 @@ describe('Catálogo ordenado por preço de mercado (GET /characters)', () => {
       await server.prisma.character.deleteMany({ where: { id: mythicId } });
     }
   });
+
+  it('desempata de forma determinística personagens com mesmo preço entre páginas', async () => {
+    const tieSeries = `PriceSortTie_${Date.now()}`;
+    const tieIds = [
+      `test_pricesort_tie_a_${Date.now()}`,
+      `test_pricesort_tie_b_${Date.now()}`,
+      `test_pricesort_tie_c_${Date.now()}`,
+    ];
+    await server.prisma.character.createMany({
+      data: tieIds.map((id, idx) => ({
+        id,
+        name: `${tieSeries} ${idx}`,
+        series: tieSeries,
+        baseRarity: 'COMMON',
+        gender: 'FEMALE',
+        isActive: true,
+      })),
+    });
+
+    try {
+      const p1 = await fetchCharacters(
+        `search=${encodeURIComponent(tieSeries)}&sort=price-asc&limit=2&page=1`
+      );
+      const p2 = await fetchCharacters(
+        `search=${encodeURIComponent(tieSeries)}&sort=price-asc&limit=2&page=2`
+      );
+      const combined = [...p1.data.map((c: any) => c.id), ...p2.data.map((c: any) => c.id)];
+      expect(combined).toEqual(tieIds);
+    } finally {
+      await server.prisma.character.deleteMany({ where: { id: { in: tieIds } } });
+    }
+  });
 });

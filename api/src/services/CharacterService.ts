@@ -658,7 +658,8 @@ export class CharacterService {
 
         const priced = rows.map((r) => {
           const rarityInfo = macro.rarityStats[r.baseRarity];
-          const rankMultiplier = calculateRankMultiplier(Number(r.pos), Number(r.total));
+          const pos = Number(r.pos);
+          const rankMultiplier = calculateRankMultiplier(pos, Number(r.total));
           const marketPrice = rarityInfo
             ? calculateCharacterSharePricing({
                 baseRarity: r.baseRarity,
@@ -671,15 +672,21 @@ export class CharacterService {
                 haremExtraKeys: 0,
               }).dynamicPrice
             : 0;
-          return { id: r.id, marketPrice };
+          return { id: r.id, marketPrice, pos };
         });
 
-        priced.sort((a, b) => (direction === 'asc' ? a.marketPrice - b.marketPrice : b.marketPrice - a.marketPrice));
+        priced.sort((a, b) => {
+          const diff = direction === 'asc' ? a.marketPrice - b.marketPrice : b.marketPrice - a.marketPrice;
+          if (diff !== 0) return diff;
+          if (a.pos !== b.pos) return a.pos - b.pos;
+          return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        });
 
         const total = priced.length;
         const totalPages = Math.ceil(total / limit);
         const skip = (page - 1) * limit;
-        const pageIds = priced.slice(skip, skip + limit).map((p) => p.id);
+        const pageItems = priced.slice(skip, skip + limit);
+        const pageIds = pageItems.map((p) => p.id);
 
         setAttrs({
           'waifu.character.result_count': total,
@@ -690,7 +697,7 @@ export class CharacterService {
           return { total, page, limit, totalPages, data: [] };
         }
 
-        const priceById = new Map(priced.map((p) => [p.id, p.marketPrice]));
+        const priceById = new Map(pageItems.map((p) => [p.id, p.marketPrice]));
 
         const characters = await this.prisma.character.findMany({
           where: { id: { in: pageIds } },
