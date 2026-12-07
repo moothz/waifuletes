@@ -3128,6 +3128,25 @@ body.dark-mode .harem-hosting-badge.inactive-mode {
   margin-bottom: 12px;
 }
 
+/* Filtro local (busca + raridade) dentro de cada pasta de coleção */
+.collection-local-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.collection-local-filter .collection-local-search {
+  flex: 1 1 220px;
+  min-width: 200px;
+  margin-bottom: 0;
+}
+
+.collection-local-filter .collection-local-rarity {
+  flex-shrink: 0;
+}
+
 .harem-collection.has-search-match {
   border-color: #facc15;
   box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 0 14px rgba(250, 204, 21, 0.45), var(--shadow-retro-sm);

@@ -51,6 +51,14 @@ let publicHaremFilterState = {
   pages: new Map(),
 };
 
+// Filtro local (busca + raridade) por pasta de coleção, aplicado só dentro da sanfona
+const collectionLocalFilters = new Map();
+
+function getCollectionLocalFilter(colId) {
+  if (!collectionLocalFilters.has(colId)) collectionLocalFilters.set(colId, { search: '', rarity: '' });
+  return collectionLocalFilters.get(colId);
+}
+
 let wishlistFilterState = {
   search: '',
   onlyMarried: false,
@@ -2514,18 +2522,42 @@ function createHaremCollectionAccordion({ domId, col, total, entries, filter, ha
     }
     filter.open.add(col.id);
     if (buildActions) body.appendChild(buildActions(col));
+    // Filtro local da pasta (busca + raridade) logo abaixo dos botões de ação
+    const local = buildActions ? getCollectionLocalFilter(col.id) : null;
+    const grid = document.createElement('div');
+    grid.className = 'waifu-grid';
+    const pager = document.createElement('div');
+    pager.className = 'pagination-bar hidden';
+    const renderGrid = () => {
+      const searchText = (local?.search || '').trim();
+      const rarityFilter = (local?.rarity || '').trim();
+      const active = Boolean(searchText || rarityFilter);
+      const list = active ? entries.filter(e => matchesHaremCard(e, searchText, rarityFilter)) : entries;
+      renderHaremPagedGrid({
+        grid,
+        pager,
+        entries: list,
+        filter,
+        key: col.id,
+        createCard,
+        anchor: details,
+        emptyHtml: active ? haremEmptyHtml('Nenhum personagem desta pasta corresponde ao filtro local.') : emptyHtml,
+      });
+    };
+    if (local) {
+      body.appendChild(buildCollectionLocalFilterBar(local, {
+        onSearch: (value) => { local.search = value; filter.pages.delete(col.id); renderGrid(); },
+        onRarity: (value) => { local.rarity = value; filter.pages.delete(col.id); renderGrid(); },
+      }));
+    }
     if (col.description) {
       const desc = document.createElement('div');
       desc.className = 'harem-collection-desc';
       desc.textContent = col.description;
       body.appendChild(desc);
     }
-    const grid = document.createElement('div');
-    grid.className = 'waifu-grid';
-    const pager = document.createElement('div');
-    pager.className = 'pagination-bar hidden';
     body.append(grid, pager);
-    renderHaremPagedGrid({ grid, pager, entries, filter, key: col.id, createCard, anchor: details, emptyHtml });
+    renderGrid();
   };
   details.open = filter.open.has(col.id);
   sync();
@@ -2565,6 +2597,43 @@ function buildPrivateCollectionActions(col) {
 
 function haremEmptyHtml(text) {
   return `<div class="harem-empty-note">${text}</div>`;
+}
+
+const COLLECTION_LOCAL_RARITY_OPTIONS = [
+  { value: 'COVETED', label: '👀 Cobiçados' },
+  { value: 'LEGENDARY', label: '⭐ Lendário' },
+  { value: 'EPIC', label: '🟣 Épico' },
+  { value: 'RARE', label: '🔵 Raro' },
+  { value: 'UNCOMMON', label: '🟢 Incomum' },
+  { value: 'COMMON', label: '⚪ Comum' },
+];
+
+function buildCollectionLocalFilterBar(local, { onSearch, onRarity }) {
+  const bar = document.createElement('div');
+  bar.className = 'collection-local-filter';
+  bar.innerHTML = `
+    <div class="search-input-group collection-local-search">
+      <i class="fas fa-search"></i>
+      <input type="text" class="retro-input" data-role="collection-search" placeholder="Filtrar nesta pasta por nome ou série..." value="${escapeHtml(local.search || '')}">
+    </div>
+    <div class="filter-group collection-local-rarity">
+      <span><i class="fas fa-filter"></i> Raridade:</span>
+      <select class="retro-select" data-role="collection-rarity" title="Filtrar por raridade nesta pasta">
+        <option value="">Todas</option>
+        ${COLLECTION_LOCAL_RARITY_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
+      </select>
+    </div>
+  `;
+  const input = bar.querySelector('[data-role="collection-search"]');
+  let timer = null;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => onSearch(input.value.trim()), 300);
+  });
+  const select = bar.querySelector('[data-role="collection-rarity"]');
+  select.value = local.rarity || '';
+  select.addEventListener('change', () => onRarity(select.value));
+  return bar;
 }
 
 function buildHaremCollectionSections(collections, entriesByCollection, filterFn, hasFilter, includeEmpty) {
