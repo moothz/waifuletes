@@ -114,6 +114,7 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `covet covet` / `covet seen` / `covet ignore` (cobiçar personagem casado; dono marca todas as cobiçadas como vistas ou ignora uma, notificando quem cobiçou) | `waifu.user.id` (cobiçador em `covet covet`, dono em `covet seen`/`covet ignore`), `waifu.covet.rejected` (`already_seen`/`ignored_cooldown` em recusas de re-cobiça), `waifu.covet.seen_notified` (cobiçadores avisados), `waifu.covet.ignored` | — |
 | `market invest` | `waifu.user.id`, `waifu.group.id`, `waifu.market.is_owner`, `waifu.market.shares_bought`, `waifu.market.harem_extra_keys`, `waifu.market.key_earned`, `waifu.market.became_soulmate` | — |
 | `suggestion submit` | `waifu.suggestion.type`, `waifu.upload.bytes` | — |
+| `panel harem list` / `panel wishlist list` (`GET /api/web/user/:publicId/harem` e `/wishlist`: harém/wishlist paginado do dono, usado pelo painel web em vez de embutir os arrays no perfil) | `waifu.user.id`, `waifu.harem.total`, `waifu.harem.page_size` / `waifu.wishlist.total`, `waifu.wishlist.page_size` | — |
 | `suggestion approve` / `suggestion approve.batch` | `waifu.suggestion.type` / `waifu.suggestion.batch_size` | — |
 | `ai_advisor` | `gen_ai.operation.name=chat`, `gen_ai.provider.name=vllm`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens/output_tokens`, `waifu.ai.llm_calls`, `waifu.ai.tool_calls`, `waifu.ai.retry`, `waifu.ai.finish_reason` | — |
 | `ai_advisor lookup` | `waifu.ai.cache` (hit/miss), `waifu.ai.refresh` | — |

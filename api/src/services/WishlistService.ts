@@ -8,33 +8,67 @@ export class WishlistService {
     private characterService: CharacterService
   ) {}
 
-  async getWishlist(userId: string) {
-    const entries = await this.prisma.wishlistEntry.findMany({
-      where: { userId },
-      include: {
-        character: {
-          include: {
-            _count: { select: { wishlists: true } },
-            marketListings: {
-              where: { status: ListingStatus.ACTIVE },
-              select: { id: true },
-              take: 1,
-            },
-            haremEntries: {
-              take: 1,
-              include: {
-                user: {
-                  select: { id: true, name: true, publicId: true },
-                },
+  /**
+   * Wishlist paginada do usuário (dono). `limit = 0` traz tudo (usado pelo painel web
+   * na primeira carga); caso contrário pagina por `page`/`limit`.
+   * `characterId` filtra a um único personagem (checagem de pertencimento).
+   */
+  async getWishlistPaged(
+    userId: string,
+    opts: { page?: number; limit?: number; characterId?: string } = {}
+  ): Promise<{ total: number; page: number; limit: number; totalPages: number; data: unknown[] }> {
+    const page = Math.max(1, opts.page ?? 1);
+    const limit = Math.max(0, opts.limit ?? 0);
+    const where: any = { userId };
+    if (opts.characterId) {
+      where.characterId = opts.characterId;
+    }
+    const orderBy = [{ isStarWish: 'desc' as const }, { addedAt: 'desc' as const }];
+
+    const [total, entries] = await Promise.all([
+      this.prisma.wishlistEntry.count({ where }),
+      this.prisma.wishlistEntry.findMany({
+        where,
+        orderBy,
+        ...(limit > 0 ? { skip: (page - 1) * limit, take: limit } : {}),
+        include: this.wishlistInclude(),
+      }),
+    ]);
+
+    return {
+      total,
+      page,
+      limit: limit > 0 ? limit : total,
+      totalPages: limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1,
+      data: this.mapWishlistEntries(entries, userId),
+    };
+  }
+
+  private wishlistInclude() {
+    return {
+      character: {
+        include: {
+          _count: { select: { wishlists: true } },
+          marketListings: {
+            where: { status: ListingStatus.ACTIVE },
+            select: { id: true },
+            take: 1,
+          },
+          haremEntries: {
+            take: 1,
+            include: {
+              user: {
+                select: { id: true, name: true, publicId: true },
               },
             },
           },
         },
       },
-      orderBy: [{ isStarWish: 'desc' }, { addedAt: 'desc' }],
-    });
+    };
+  }
 
-    return entries.map((entry) => {
+  private mapWishlistEntries(entries: any[], userId: string) {
+    return entries.map((entry: any) => {
       const haremEntry = entry.character.haremEntries?.[0];
       const isMarried = Boolean(haremEntry);
       const marriedTo = haremEntry?.user?.name || null;
@@ -57,7 +91,7 @@ export class WishlistService {
           ...charRest,
           wishlistCount: _count?.wishlists ?? 0,
           imageUrl: this.characterService.getRandomImageUrl(entry.character.id, entry.character.imageUrls),
-          imageUrls: entry.character.imageUrls.map((img) => this.characterService.formatImageUrl(entry.character.id, img)),
+          imageUrls: (entry.character.imageUrls as string[]).map((img: string) => this.characterService.formatImageUrl(entry.character.id, img)),
           isMarried,
           marriedTo,
           marriedToPublicId,
@@ -66,6 +100,16 @@ export class WishlistService {
         },
       };
     });
+  }
+
+  async getWishlist(userId: string) {
+    const entries = await this.prisma.wishlistEntry.findMany({
+      where: { userId },
+      include: this.wishlistInclude(),
+      orderBy: [{ isStarWish: 'desc' }, { addedAt: 'desc' }],
+    });
+
+    return this.mapWishlistEntries(entries, userId);
   }
 
   async clearMarried(userId: string, onlySelf = false) {

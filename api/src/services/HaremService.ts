@@ -16,7 +16,8 @@ export class HaremService {
     page = 1,
     limit = 20,
     sort: 'keys' | 'date' | 'rarity' = 'keys',
-    withoutCollection = false
+    withoutCollection = false,
+    characterId?: string
   ) {
     const skip = limit > 0 ? (page - 1) * limit : undefined;
     const take = limit > 0 ? limit : undefined;
@@ -43,6 +44,9 @@ export class HaremService {
     const where: any = { userId };
     if (withoutCollection) {
       where.collectionId = null;
+    }
+    if (characterId) {
+      where.characterId = characterId;
     }
 
     const [total, entries, soulmateRecords] = await Promise.all([
