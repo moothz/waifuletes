@@ -40,6 +40,9 @@ const CharacterPage = {
   userToken: null,
   userSessionData: null,
   isAuthenticated: false,
+  // Checagens de pertencimento do personagem em exibição (perfil slim não traz os arrays)
+  myHaremEntryForChar: null,
+  inMyWishlist: false,
 
   async init() {
     // 1. Extrai ID do personagem da URL ou da query string
@@ -65,7 +68,7 @@ const CharacterPage = {
     if (this.userToken) {
       try {
         const lookupPublicId = this.userPublicId || 'token-session';
-        const res = await Api.get(`/api/web/user/${encodeURIComponent(lookupPublicId)}?token=${encodeURIComponent(this.userToken)}`);
+        const res = await Api.get(`/api/web/user/${encodeURIComponent(lookupPublicId)}?token=${encodeURIComponent(this.userToken)}&slim=1`);
         if (res?.success && res.data) {
           this.userSessionData = res.data;
           this.userPublicId = res.data.publicId || this.userPublicId;
@@ -88,6 +91,26 @@ const CharacterPage = {
     await this.loadCharacterData();
   },
 
+  // Busca leve: este personagem está no meu harém? Está na minha wishlist?
+  // Substitui a varredura dos arrays que o perfil slim já não traz.
+  async loadCharMemberships() {
+    this.myHaremEntryForChar = null;
+    this.inMyWishlist = false;
+    if (!this.isAuthenticated || !this.userPublicId || !this.userToken || !this.charId) return;
+    try {
+      const [hRes, wRes] = await Promise.all([
+        Api.get(`/api/web/user/${encodeURIComponent(this.userPublicId)}/harem?token=${encodeURIComponent(this.userToken)}&limit=1&characterId=${encodeURIComponent(this.charId)}`),
+        Api.get(`/api/web/user/${encodeURIComponent(this.userPublicId)}/wishlist?token=${encodeURIComponent(this.userToken)}&limit=1&characterId=${encodeURIComponent(this.charId)}`),
+      ]);
+      if (hRes?.success && Array.isArray(hRes.data?.data)) {
+        this.myHaremEntryForChar = hRes.data.data[0] || null;
+      }
+      if (wRes?.success) {
+        this.inMyWishlist = Number(wRes.data?.total || 0) > 0;
+      }
+    } catch (_) {}
+  },
+
   async fetchRavenaContact() {
     try {
       const res = await Api.get('/api/web/ravena-contact');
@@ -107,6 +130,9 @@ const CharacterPage = {
       }
 
       this.charData = res.data;
+      if (this.isAuthenticated) {
+        await this.loadCharMemberships();
+      }
       this.render();
     } catch (err) {
       document.getElementById('char-name').textContent = 'Erro ao carregar waifu.';
@@ -331,15 +357,11 @@ const CharacterPage = {
     authActionsEl.classList.remove('hidden');
     authActionsEl.innerHTML = '';
 
-    const isMarriedToMe = (this.userSessionData?.harem || []).some(
-      (h) => (h.character?.id || h.characterId) === this.charId
-    ) || cOwner?.publicId === this.userPublicId;
+    const isMarriedToMe = Boolean(this.myHaremEntryForChar) || cOwner?.publicId === this.userPublicId;
 
     if (isMarriedToMe) {
       // 1. Favoritar / Desfavoritar
-      const myHaremEntry = (this.userSessionData?.harem || []).find(
-        (h) => (h.character?.id || h.characterId) === this.charId
-      );
+      const myHaremEntry = this.myHaremEntryForChar;
       const isFav = Boolean(myHaremEntry?.isFavorite);
       const favBtn = document.createElement('button');
       favBtn.type = 'button';
@@ -417,8 +439,7 @@ const CharacterPage = {
     }
 
     // Configura botões de Curtir e Wishlist para usuário logado
-    const isAlreadyWish = Array.isArray(this.userSessionData?.wishlist) &&
-      this.userSessionData.wishlist.some((w) => (w.character?.id || w.characterId) === this.charId);
+    const isAlreadyWish = Boolean(this.inMyWishlist);
 
     const btnWish = document.getElementById('btn-char-wish');
     if (btnWish) {

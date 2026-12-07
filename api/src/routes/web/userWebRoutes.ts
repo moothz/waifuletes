@@ -184,12 +184,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         type: 'object',
         properties: {
           token: { type: 'string' },
+          slim: { type: 'string', enum: ['0', '1', 'true', 'false'] },
         },
       },
     },
     handler: async (request, reply) => {
       const { publicId } = request.params as { publicId: string };
-      const { token } = request.query as { token?: string };
+      const { token, slim: slimParam } = request.query as { token?: string; slim?: string };
 
       const user = await fastify.prisma.user.findUnique({
         where: { publicId },
@@ -215,12 +216,17 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
       const session = await webSessionService.validateUserSession(publicId, token);
       const isOwner = session.valid && session.userId === user.id;
+      // `slim=1` (só dono): omitte os arrays de harém/wishlist da resposta e devolve só as
+      // contagens. O painel web usa para o primeiro paint rápido e baixa os arrays pelos
+      // endpoints dedicados (/harem e /wishlist), em background.
+      const slim = isOwner && (slimParam === '1' || slimParam === 'true');
 
       // Busca o harém completo do usuário (sem teto artificial) e coleções
       const [haremResult, userCollections] = await Promise.all([
-        haremService.getUserHarem(user.id, 1, 0, 'keys'),
+        slim ? Promise.resolve(null) : haremService.getUserHarem(user.id, 1, 0, 'keys'),
         collectionService.listUserCollectionSummaries(user.id),
       ]);
+      type HaremEntryLike = NonNullable<typeof haremResult>['data'][number];
 
       // Cálculo de Custo Diário de Hospedagem
       const now = Date.now();
@@ -253,12 +259,15 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Míticos não pagam taxa (HostingFeeService); a contagem segue a mesma regra
       // Soulmate é cobrado à parte (taxa do Lendário x HOSTING_SOULMATE_MULTIPLIER), como no HostingFeeService
-      const buildHostingCostInfo = (entries: typeof haremResult.data) => {
+      const buildHostingCostInfo = (entries: Array<{
+        character?: { isMythic?: boolean; baseRarity?: string | null } | null;
+        isSoulmate?: boolean;
+      }>) => {
         const charged = entries
-          .filter((item) => !(item.character as any)?.isMythic)
+          .filter((item) => !item.character?.isMythic)
           .map((item) => ({
             rarity: ((item.character?.baseRarity || 'COMMON').toUpperCase()) as Rarity,
-            isSoulmate: Boolean((item as any).isSoulmate),
+            isSoulmate: Boolean(item.isSoulmate),
           }));
         const computed = computeHostingCosts(charged, rates);
         return {
@@ -275,13 +284,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         };
       };
 
-      // Dono vê o harém inteiro; visitantes só o que está fora de coleções privadas
-      const hostingCostInfo = buildHostingCostInfo(haremResult.data);
-
       if (isOwner) {
-        const [wishlistResult, covetCountsMap, covetedCharacterIds, unreadNotificationsCount, activeListings] = await Promise.all([
-          wishlistService.getWishlist(user.id),
-          covetService.getHaremCovetCounts(user.id),
+        const [covetedCharacterIds, unreadNotificationsCount, activeListings] = await Promise.all([
           covetService.getUserCovetedCharacterIds(user.id),
           fastify.prisma.userNotification.count({
             where: { userId: user.id, isRead: false },
@@ -293,7 +297,91 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         ]);
         const listedCharacterIds = activeListings.map((l) => l.characterId);
 
-        const enrichedHarem = haremResult.data.map((item) => ({
+        if (slim) {
+          // Query leve só com o que o cálculo de hospedagem precisa (raridade + soulmate)
+          const [leanEntries, soulmateRecords, totalWishlist] = await Promise.all([
+            fastify.prisma.haremEntry.findMany({
+              where: { userId: user.id },
+              select: {
+                characterId: true,
+                keys: true,
+                character: { select: { baseRarity: true, isMythic: true } },
+              },
+            }),
+            fastify.prisma.soulmate.findMany({
+              where: { userId: user.id },
+              select: { characterId: true },
+            }),
+            fastify.prisma.wishlistEntry.count({ where: { userId: user.id } }),
+          ]);
+          const soulmateSet = new Set(soulmateRecords.map((s) => s.characterId));
+          const hostingCostInfo = buildHostingCostInfo(
+            leanEntries.map((e) => ({
+              character: { isMythic: e.character.isMythic, baseRarity: e.character.baseRarity },
+              isSoulmate: (e.keys ?? 1) >= 10 || soulmateSet.has(e.characterId),
+            }))
+          );
+
+          let slimInventory = session.inventory || null;
+          if (slimInventory) {
+            try {
+              const cleanId = user.id.replace(/\D/g, '');
+              const jardimRes = await fetch(`${process.env.JARDIM_API_URL || 'http://172.22.0.1:3040'}/inventory/${cleanId}`, {
+                signal: AbortSignal.timeout(1500),
+              });
+              if (jardimRes.ok) {
+                const jData = (await jardimRes.json()) as any;
+                if (jData && Array.isArray(jData.items)) {
+                  slimInventory = {
+                    ...slimInventory,
+                    farmItems: jData.items.map((it: any) => ({
+                      itemId: it.itemId,
+                      name: it.name,
+                      quantity: it.quantity,
+                      type: it.type,
+                    })),
+                  };
+                }
+              }
+            } catch {
+              // fallback para snapshot em session.inventory
+            }
+          }
+
+          return reply.send({
+            success: true,
+            data: {
+              isAdmin: true,
+              slim: true,
+              publicId: user.publicId,
+              name: user.name,
+              haremName: user.haremName || null,
+              haremPrivate: Boolean(user.haremPrivate),
+              kakera: user.kakera,
+              mythicSlots: user.mythicSlots || 0,
+              expiresIn: session.expiresIn,
+              isPersistent: session.isPersistent,
+              unreadNotificationsCount,
+              totalHarem: leanEntries.length,
+              totalWishlist,
+              collections: userCollections,
+              covetedCharacterIds,
+              listedCharacterIds,
+              inventory: slimInventory,
+              hostingCost: hostingCostInfo,
+            },
+          });
+        }
+
+        const [wishlistResult, covetCountsMap] = await Promise.all([
+          wishlistService.getWishlist(user.id),
+          covetService.getHaremCovetCounts(user.id),
+        ]);
+
+        // Dono vê o harém inteiro; o custo de hospedagem usa as mesmas regras do visitor
+        const hostingCostInfo = buildHostingCostInfo(haremResult?.data ?? [] as HaremEntryLike[]);
+
+        const enrichedHarem = (haremResult?.data ?? [] as HaremEntryLike[]).map((item) => ({
           ...item,
           unseenCovetsCount: covetCountsMap[item.character.id]?.unseen || 0,
           totalCovetsCount: covetCountsMap[item.character.id]?.total || 0,
@@ -340,7 +428,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             isPersistent: session.isPersistent,
             unreadNotificationsCount,
             harem: enrichedHarem,
-            totalHarem: haremResult.total,
+            totalHarem: haremResult?.total ?? 0,
+            totalWishlist: wishlistResult.length,
             collections: userCollections,
             wishlist: wishlistResult,
             covetedCharacterIds,
@@ -363,6 +452,11 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             message: `O usuário ${user.name} decidiu privar seu harém.`,
           },
         });
+      }
+
+      if (!haremResult) {
+        // Inalcançável: slim só se aplica ao dono, que já retornou acima
+        return reply.status(500).send({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Erro interno.' } });
       }
 
       // Visualização pública: filtra coleções privadas e waifus contidas nelas
@@ -433,6 +527,158 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           hostingCost: buildHostingCostInfo(visibleEntries),
         },
       });
+    },
+  });
+
+  /**
+   * Harém paginado do próprio usuário (dono). O painel web baixa o harém sob demanda,
+   * em vez de arrastar os 671+ itens dentro de toda resposta de perfil.
+   */
+  fastify.get('/api/web/user/:publicId/harem', {
+    schema: {
+      description: 'Lista paginada do harém do próprio usuário (exige token do dono). Suporta paginação e filtro por characterId.',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+        additionalProperties: false,
+      },
+      querystring: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          page: { type: 'integer', minimum: 1, default: 1 },
+          limit: { type: 'integer', minimum: 0, maximum: 5000, default: 50 },
+          sort: { type: 'string', enum: ['keys', 'date', 'rarity'], default: 'keys' },
+          characterId: { type: 'string', minLength: 1, maxLength: 64 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token, page, limit, sort, characterId } = request.query as {
+        token: string;
+        page?: number;
+        limit?: number;
+        sort?: 'keys' | 'date' | 'rarity';
+        characterId?: string;
+      };
+
+      const user = await fastify.prisma.user.findUnique({
+        where: { publicId },
+        select: { id: true },
+      });
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' },
+        });
+      }
+
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || session.userId !== user.id) {
+        return reply.status(403).send({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Apenas o dono pode listar o harém.' },
+        });
+      }
+
+      return withBusinessSpan(
+        'panel harem list',
+        { 'waifu.user.id': userIdAttr(session.userId) },
+        async (span) => {
+          const result = await haremService.getUserHarem(user.id, page ?? 1, limit ?? 50, sort ?? 'keys', false, characterId);
+          const covetCountsMap = result.data.length > 0
+            ? await covetService.getHaremCovetCounts(user.id)
+            : {};
+          setAttrs({ 'waifu.harem.total': result.total, 'waifu.harem.page_size': result.data.length }, span);
+          const data = result.data.map((item) => ({
+            ...item,
+            unseenCovetsCount: covetCountsMap[item.character.id]?.unseen || 0,
+            totalCovetsCount: covetCountsMap[item.character.id]?.total || 0,
+            activeCovetsCount: covetCountsMap[item.character.id]?.active || 0,
+          }));
+          return reply.send({
+            success: true,
+            data: {
+              total: result.total,
+              page: result.page,
+              limit: result.limit,
+              totalPages: result.totalPages,
+              data,
+            },
+          });
+        }
+      );
+    },
+  });
+
+  /**
+   * Wishlist paginada do próprio usuário (dono). Mesma ideia do /harem: o painel
+   * baixa sob demanda em vez de embutir os 1000 itens em toda resposta de perfil.
+   */
+  fastify.get('/api/web/user/:publicId/wishlist', {
+    schema: {
+      description: 'Lista paginada da wishlist do próprio usuário (exige token do dono). Suporta paginação e filtro por characterId.',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+        additionalProperties: false,
+      },
+      querystring: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          page: { type: 'integer', minimum: 1, default: 1 },
+          limit: { type: 'integer', minimum: 0, maximum: 5000, default: 50 },
+          characterId: { type: 'string', minLength: 1, maxLength: 64 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token, page, limit, characterId } = request.query as {
+        token: string;
+        page?: number;
+        limit?: number;
+        characterId?: string;
+      };
+
+      const user = await fastify.prisma.user.findUnique({
+        where: { publicId },
+        select: { id: true },
+      });
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' },
+        });
+      }
+
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || session.userId !== user.id) {
+        return reply.status(403).send({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Apenas o dono pode listar a wishlist.' },
+        });
+      }
+
+      return withBusinessSpan(
+        'panel wishlist list',
+        { 'waifu.user.id': userIdAttr(session.userId) },
+        async (span) => {
+          const result = await wishlistService.getWishlistPaged(user.id, { page, limit, characterId });
+          setAttrs({ 'waifu.wishlist.total': result.total, 'waifu.wishlist.page_size': result.data.length }, span);
+          return reply.send({ success: true, data: result });
+        }
+      );
     },
   });
 

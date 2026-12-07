@@ -1056,9 +1056,79 @@ function setupEventListeners() {
   });
 }
 
+// ===== Dados pesados do painel do dono (harém + wishlist) =====
+// O perfil slim não traz os arrays. Eles são baixados aqui em background, com debounce,
+// e ficam cacheados em userSessionData para não re-baixar ~2 MB a cada ação do painel.
+let ownerHeavyDataLoaded = false;
+let ownerHeavyRefreshTimer = null;
+let ownerHeavyRefreshInFlight = false;
+let ownerHeavyRefreshPending = false;
+
+function scheduleOwnerHeavyRefresh() {
+  if (!userSessionData?.isAdmin) return;
+  if (ownerHeavyRefreshInFlight) {
+    ownerHeavyRefreshPending = true;
+    return;
+  }
+  clearTimeout(ownerHeavyRefreshTimer);
+  // Primeira carga inicia imediatamente; refreshes subsequentes usam debounce de 1,5 s
+  const delayMs = ownerHeavyDataLoaded ? 1500 : 0;
+  ownerHeavyRefreshTimer = setTimeout(() => { refreshOwnerHeavyData(); }, delayMs);
+}
+
+async function refreshOwnerHeavyData() {
+  clearTimeout(ownerHeavyRefreshTimer);
+  if (ownerHeavyRefreshInFlight) { ownerHeavyRefreshPending = true; return; }
+  if (!userSessionData?.isAdmin || !userSessionToken) return;
+  ownerHeavyRefreshInFlight = true;
+  ownerHeavyRefreshPending = false;
+  try {
+    const [hRes, wRes] = await Promise.all([
+      Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/harem?token=${encodeURIComponent(userSessionToken)}&limit=0`),
+      Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/wishlist?token=${encodeURIComponent(userSessionToken)}&limit=0`),
+    ]);
+    if (hRes?.success && Array.isArray(hRes.data?.data)) {
+      userSessionData.harem = hRes.data.data;
+      ownerHeavyDataLoaded = true;
+    }
+    if (wRes?.success && Array.isArray(wRes.data?.data)) {
+      userSessionData.wishlist = wRes.data.data;
+      window.marketWishlistCharIds = new Set(
+        userSessionData.wishlist
+          .filter(w => w.isForSale || w.character?.isForSale)
+          .map(w => w.character?.id || w.characterId)
+      );
+    }
+    if (hRes?.success || wRes?.success) {
+      if (document.getElementById('harem-grid')) renderPrivateHarem(userSessionData.harem || []);
+      if (document.getElementById('wishlist-grid')) renderPrivateWishlist(userSessionData.wishlist || []);
+    }
+  } catch (_) {
+    // falha de rede: a próxima ação tenta de novo
+  } finally {
+    ownerHeavyRefreshInFlight = false;
+    if (ownerHeavyRefreshPending) {
+      ownerHeavyRefreshPending = false;
+      ownerHeavyRefreshTimer = setTimeout(() => { refreshOwnerHeavyData(); }, 1500);
+    }
+  }
+}
+
+function setOwnerHeavyLoadingPlaceholders() {
+  const haremGrid = document.getElementById('harem-grid');
+  if (haremGrid) {
+    haremGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-weight: bold;">Carregando harém…</div>';
+  }
+  const wishlistGrid = document.getElementById('wishlist-grid');
+  if (wishlistGrid) {
+    wishlistGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-weight: bold;">Carregando wishlist…</div>';
+  }
+}
+
 async function loadUserData() {
   try {
-    const url = `/api/web/user/${encodeURIComponent(userPublicId)}${userSessionToken ? `?token=${encodeURIComponent(userSessionToken)}` : ''}`;
+    const qs = userSessionToken ? `token=${encodeURIComponent(userSessionToken)}&slim=1` : '';
+    const url = `/api/web/user/${encodeURIComponent(userPublicId)}${qs ? `?${qs}` : ''}`;
     const res = await Api.get(url);
 
     if (!res.success) {
@@ -1089,7 +1159,16 @@ async function loadUserData() {
       return;
     }
 
+    // O perfil slim não traz os arrays de harém/wishlist; mantém a versão em cache
+    // para não apagar abas já preenchidas entre um refresh e outro.
+    const prevHarem = Array.isArray(userSessionData?.harem) ? userSessionData.harem : null;
+    const prevWishlist = Array.isArray(userSessionData?.wishlist) ? userSessionData.wishlist : null;
     userSessionData = res.data;
+    if (userSessionData.isAdmin) {
+      userSessionData.harem = prevHarem || [];
+      userSessionData.wishlist = prevWishlist || [];
+      scheduleOwnerHeavyRefresh();
+    }
     const isOwner = Boolean(userSessionData.isAdmin);
     userCovetedSet = new Set(userSessionData.covetedCharacterIds || []);
 
@@ -1190,17 +1269,33 @@ async function loadUserData() {
 
       loadCatalogCharacters();
       renderHostingCostBadge(userSessionData.hostingCost, false);
-      renderPrivateHarem(harem);
 
-      if (Array.isArray(userSessionData.wishlist)) {
-        window.marketWishlistCharIds = new Set(
-          userSessionData.wishlist
-            .filter(w => w.isForSale || w.character?.isForSale)
-            .map(w => w.character?.id || w.characterId)
-        );
+      // Contagem da wishlist já vem no perfil slim; os cards chegam no refresh em background
+      const wishlistCountEl = document.getElementById('wishlist-count');
+      if (wishlistCountEl && userSessionData.totalWishlist !== undefined) {
+        wishlistCountEl.textContent = userSessionData.totalWishlist;
       }
 
-      renderPrivateWishlist(userSessionData.wishlist || []);
+      if (ownerHeavyDataLoaded) {
+        renderPrivateHarem(userSessionData.harem || []);
+
+        if (Array.isArray(userSessionData.wishlist)) {
+          window.marketWishlistCharIds = new Set(
+            userSessionData.wishlist
+              .filter(w => w.isForSale || w.character?.isForSale)
+              .map(w => w.character?.id || w.characterId)
+          );
+        }
+
+        renderPrivateWishlist(userSessionData.wishlist || []);
+      } else if (Number(userSessionData.totalHarem || 0) === 0 && Number(userSessionData.totalWishlist || 0) === 0) {
+        // Conta sem harém nem wishlist: pode renderizar direto o estado vazio
+        renderPrivateHarem([]);
+        renderPrivateWishlist([]);
+      } else {
+        // Dados pesados ainda não chegaram: placeholder até o refresh em background terminar
+        setOwnerHeavyLoadingPlaceholders();
+      }
       loadUserSuggestions();
       loadUserMythics();
       updateMarketPendingBadge();
@@ -1241,12 +1336,20 @@ async function loadUserData() {
       const headerActions = document.querySelector('.header-actions');
       if (savedPublicId && savedToken && savedPublicId !== userPublicId) {
         try {
-          const vRes = await Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}?token=${encodeURIComponent(savedToken)}`);
+          const vRes = await Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}?token=${encodeURIComponent(savedToken)}&slim=1`);
           if (vRes?.success && vRes.data?.isAdmin) {
             visitorSessionData = vRes.data;
-            const vWishlist = visitorSessionData.wishlist || [];
-            visitorWishlistSet = new Set(vWishlist.map(w => w.character?.id || w.characterId));
+            visitorWishlistSet = new Set();
             userCovetedSet = new Set(visitorSessionData.covetedCharacterIds || []);
+            // A wishlist do próprio visitante (indicador "Na Wishlist") vem do endpoint dedicado
+            Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}/wishlist?token=${encodeURIComponent(savedToken)}&limit=0`)
+              .then((wRes) => {
+                if (wRes?.success && Array.isArray(wRes.data?.data) && visitorSessionData) {
+                  visitorSessionData.wishlist = wRes.data.data;
+                  visitorWishlistSet = new Set(wRes.data.data.map(w => w.character?.id || w.characterId));
+                }
+              })
+              .catch(() => {});
 
             if (headerActions && !document.getElementById('btn-my-harem-nav')) {
               const btnHarem = document.createElement('a');
