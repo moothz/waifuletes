@@ -1082,29 +1082,41 @@ async function refreshOwnerHeavyData() {
   if (!userSessionData?.isAdmin || !userSessionToken) return;
   ownerHeavyRefreshInFlight = true;
   ownerHeavyRefreshPending = false;
+  const heavyBase = `/api/web/user/${encodeURIComponent(userPublicId)}`;
+  const heavyToken = `token=${encodeURIComponent(userSessionToken)}`;
+  // Buscas independentes: cada aba renderiza assim que os próprios dados chegam.
+  // Antes um Promise.all único segurava o harém até a wishlist terminar (e vice-versa),
+  // deixando a aba "Meu Harém" em branco por alguns segundos para quem tem wishlist cheia.
+  const hPromise = Api.get(`${heavyBase}/harem?${heavyToken}&limit=0`)
+    .then((hRes) => {
+      if (!userSessionData) return;
+      if (hRes?.success && Array.isArray(hRes.data?.data)) {
+        userSessionData.harem = hRes.data.data;
+        ownerHeavyDataLoaded = true;
+        if (document.getElementById('harem-grid')) renderPrivateHarem(userSessionData.harem || []);
+      }
+    })
+    .catch(() => {
+      // falha de rede: a próxima ação tenta de novo
+    });
+  const wPromise = Api.get(`${heavyBase}/wishlist?${heavyToken}&limit=0`)
+    .then((wRes) => {
+      if (!userSessionData) return;
+      if (wRes?.success && Array.isArray(wRes.data?.data)) {
+        userSessionData.wishlist = wRes.data.data;
+        window.marketWishlistCharIds = new Set(
+          userSessionData.wishlist
+            .filter(w => w.isForSale || w.character?.isForSale)
+            .map(w => w.character?.id || w.characterId)
+        );
+        if (document.getElementById('wishlist-grid')) renderPrivateWishlist(userSessionData.wishlist || []);
+      }
+    })
+    .catch(() => {
+      // falha de rede: a próxima ação tenta de novo
+    });
   try {
-    const [hRes, wRes] = await Promise.all([
-      Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/harem?token=${encodeURIComponent(userSessionToken)}&limit=0`),
-      Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/wishlist?token=${encodeURIComponent(userSessionToken)}&limit=0`),
-    ]);
-    if (hRes?.success && Array.isArray(hRes.data?.data)) {
-      userSessionData.harem = hRes.data.data;
-      ownerHeavyDataLoaded = true;
-    }
-    if (wRes?.success && Array.isArray(wRes.data?.data)) {
-      userSessionData.wishlist = wRes.data.data;
-      window.marketWishlistCharIds = new Set(
-        userSessionData.wishlist
-          .filter(w => w.isForSale || w.character?.isForSale)
-          .map(w => w.character?.id || w.characterId)
-      );
-    }
-    if (hRes?.success || wRes?.success) {
-      if (document.getElementById('harem-grid')) renderPrivateHarem(userSessionData.harem || []);
-      if (document.getElementById('wishlist-grid')) renderPrivateWishlist(userSessionData.wishlist || []);
-    }
-  } catch (_) {
-    // falha de rede: a próxima ação tenta de novo
+    await Promise.all([hPromise, wPromise]);
   } finally {
     ownerHeavyRefreshInFlight = false;
     if (ownerHeavyRefreshPending) {
