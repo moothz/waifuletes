@@ -1556,6 +1556,7 @@ function createPrivateHaremCard(entry, options = {}) {
   card.id = `harem-card-${char.id}`;
 
   const unseenCovets = Number(entry.unseenCovetsCount || 0);
+  const activeCovetsForBadge = Number(entry.activeCovetsCount || 0);
 
   if (entry.collectionId) {
     try { localStorage.setItem(`waifu_last_col_${char.id}`, entry.collectionId); } catch (_) {}
@@ -1637,6 +1638,7 @@ function createPrivateHaremCard(entry, options = {}) {
         ${entry.keys ? `<div class="badge-keys"><span>🔑</span> <span>${entry.keys}</span></div>` : ''}
         ${entry.isFavorite ? `<div class="badge-married" style="background: #ec4899; color: white; top: 8px; right: ${entry.keys ? '56px' : '8px'};">💖</div>` : ''}
         ${unseenCovets > 0 ? `<div class="badge-covets" data-action="open-covets" title="${unseenCovets} jogador(es) interessados">👀 ${unseenCovets}</div>` : ''}
+        ${unseenCovets === 0 && activeCovetsForBadge > 0 ? `<div class="badge-covets badge-covets-seen" data-action="open-covets" title="${activeCovetsForBadge} cobiçada(s) já vista(s) pelo dono">👀 ${activeCovetsForBadge}</div>` : ''}
         ${colBadgeHtml}
       </div>
       <div class="card-info">
@@ -1816,11 +1818,14 @@ function openCardOptionsModal(charId) {
   }
 
   const unseenCovets = Number(entry.unseenCovetsCount || 0);
+  const activeCovets = Number(entry.activeCovetsCount || 0);
   const totalCovets = Number(entry.totalCovetsCount || 0);
-  const covetsCount = unseenCovets > 0 ? unseenCovets : totalCovets;
+  const covetsCount = unseenCovets > 0 ? unseenCovets : (activeCovets > 0 ? activeCovets : totalCovets);
   const covetsLabel = covetsCount > 0 ? `Interessados (${covetsCount})` : 'Interessados';
   const covetsBtnClass = unseenCovets > 0 ? 'btn-gold' : '';
-  const covetsBtnStyle = unseenCovets > 0 ? 'border-color: #f59e0b; font-weight: 800;' : '';
+  const covetsBtnStyle = unseenCovets > 0
+    ? 'border-color: #f59e0b; font-weight: 800;'
+    : (activeCovets > 0 ? 'border-color: #3b82f6; color: #60a5fa;' : '');
   const isSoulmate = Boolean(entry.isSoulmate || char.isSoulmate || (entry.keys && entry.keys >= 10));
   const isCardLocked = Boolean(entry.isLocked || entry.collection?.isLocked);
 
@@ -4704,6 +4709,8 @@ const NOTIFICATION_TYPE_LABELS = {
   MARKET_OFFER_REJECTED: 'ofertas recusadas',
   MARKET_LISTING_MATCH: 'anúncios da sua wishlist',
   COVET_RECEIVED: 'cobiças recebidas',
+  COVET_SEEN: 'cobiçadas vistas',
+  COVET_IGNORED: 'cobiçadas ignoradas',
   SUGGESTION_APPROVED: 'sugestões aprovadas',
   SUGGESTION_REJECTED: 'sugestões recusadas',
   CHAT_REQUEST: 'pedidos de chat',
@@ -4997,6 +5004,8 @@ function renderNotificationsList() {
     MARKET_OFFER_REJECTED: '🤝',
     MARKET_LISTING_MATCH: '⭐',
     COVET_RECEIVED: '👀',
+    COVET_SEEN: '👀',
+    COVET_IGNORED: '🚫',
     CHAT_REQUEST: '💬',
   };
 

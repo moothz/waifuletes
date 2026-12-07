@@ -111,6 +111,7 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `divorce report_investment_refund` | Reembolso de cotas com bônus (+5%) quando um personagem é removido por denúncia (`DELETE_CHARACTER`): `waifu.divorce.investments_refunded_count`, `waifu.divorce.investment_refund_rate`, `waifu.kakera.amount` | `tx.commit` |
 | `market offer.accept` | `waifu.market.external_items`, `waifu.market.compensated`, `waifu.market.zinthos` e `waifu.market.spread_fee` (taxa de 5% queimada) | `lock.acquired`, `transfer.request`, `transfer.failed`, `tx.rollback`, `tx.commit`, `compensation.started/ok/failed` |
 | `market offer.create` / `market offer.revert` | outcome | (chamada à ravena aparece como span CLIENT filho) |
+| `covet covet` / `covet seen` / `covet ignore` (cobiçar personagem casado; dono marca todas as cobiçadas como vistas ou ignora uma, notificando quem cobiçou) | `waifu.user.id` (cobiçador em `covet covet`, dono em `covet seen`/`covet ignore`), `waifu.covet.rejected` (`already_seen`/`ignored_cooldown` em recusas de re-cobiça), `waifu.covet.seen_notified` (cobiçadores avisados), `waifu.covet.ignored` | — |
 | `market invest` | `waifu.user.id`, `waifu.group.id`, `waifu.market.is_owner`, `waifu.market.shares_bought`, `waifu.market.harem_extra_keys`, `waifu.market.key_earned`, `waifu.market.became_soulmate` | — |
 | `suggestion submit` | `waifu.suggestion.type`, `waifu.upload.bytes` | — |
 | `suggestion approve` / `suggestion approve.batch` | `waifu.suggestion.type` / `waifu.suggestion.batch_size` | — |
