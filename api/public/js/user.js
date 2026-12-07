@@ -1849,7 +1849,7 @@ function openCardOptionsModal(charId) {
     <!-- 4. Investir Cotas -->
     ${!isSoulmate ? `
       <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800; border-color: #d97706; color: #92400e; background: #fef3c7;" onclick="closeModal('modal-card-options'); openInvestModal('${char.id}')">
-        <i class="fas fa-coins"></i> 📈 Investir Cotas (80% OFF)
+        <i class="fas fa-coins"></i> 📈 Investir Cotas
       </button>
     ` : `
       <button class="btn-retro btn-sm" style="width: 100%; border-color: #ec4899; color: #ec4899; opacity: 0.7; cursor: default;" disabled>
