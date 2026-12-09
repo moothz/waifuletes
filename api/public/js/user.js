@@ -1837,6 +1837,7 @@ async function claimDailyBonus() {
       {},
       { loading: false }
     );
+    let shouldHideButton = false;
     if (res && res.success && res.data) {
       Api.showToast(res.data.message || 'Recompensa diária resgatada!', '💜');
       userSessionData.kakera = res.data.newBalance;
@@ -1844,15 +1845,20 @@ async function claimDailyBonus() {
       if (zinthosEl) {
         zinthosEl.innerHTML = `<i class="fas fa-coins"></i> ${Number(res.data.newBalance || 0).toLocaleString('pt-BR')} zinthos`;
       }
+      shouldHideButton = true;
     } else {
       Api.showToast(res?.error?.message || 'Não foi possível resgatar o bônus diário agora.', '⏳');
+      if (res?.error?.code === 'DAILY_COOLDOWN_ACTIVE') {
+        shouldHideButton = true;
+      }
     }
-    userSessionData.dailyAvailable = false;
-    if (btn) {
-      btn.classList.add('hidden');
-      btn.disabled = false;
+    if (shouldHideButton) {
+      userSessionData.dailyAvailable = false;
+      if (btn) btn.classList.add('hidden');
     }
+    if (btn) btn.disabled = false;
   } catch (_) {
+    Api.showToast('Erro ao resgatar o bônus diário. Tente novamente.', '⚠️');
     if (btn) btn.disabled = false;
   }
 }

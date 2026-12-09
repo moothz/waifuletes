@@ -287,7 +287,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       };
 
       if (isOwner) {
-        const [covetedCharacterIds, unreadNotificationsCount, activeListings] = await Promise.all([
+        const [covetedCharacterIds, unreadNotificationsCount, activeListings, dailyCooldown] = await Promise.all([
           covetService.getUserCovetedCharacterIds(user.id),
           fastify.prisma.userNotification.count({
             where: { userId: user.id, isRead: false },
@@ -296,11 +296,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             where: { userId: user.id, status: 'ACTIVE' },
             select: { characterId: true },
           }),
+          // Estado do bônus diário para o botão da interface web: lock diário ativo = já resgatado no ciclo
+          cooldownService.getDailyCooldown(user.id),
         ]);
         const listedCharacterIds = activeListings.map((l) => l.characterId);
-
-        // Estado do bônus diário para o botão da interface web: lock diário ativo = já resgatado no ciclo
-        const dailyCooldown = await cooldownService.getDailyCooldown(user.id);
         const dailyAvailable = !dailyCooldown.active;
 
         if (slim) {
