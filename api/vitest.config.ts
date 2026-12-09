@@ -10,6 +10,7 @@ export default defineConfig({
       COTA_BASE_DAILY_ZINTHOS: '21000',
       COTA_SOULMATE_TARGET_DAYS: '',
       COTA_PRICE_MULTIPLIER: '1',
+      COTA_KEY_DIVORCE_BONUS: '',
       COTA_RARITY_DAYS: '50,65,80,100,210',
       COTA_DAYS_COMMON: '50',
       COTA_DAYS_UNCOMMON: '65',

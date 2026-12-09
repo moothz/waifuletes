@@ -142,8 +142,10 @@ const envSchema = z.object({
   // Meta opcional de dias para fechar 0 → Soulmate (10 chaves) de um personagem médio (mediana 50% do rank),
   // antes de inflação/escassez (CSV: COMMON,UNCOMMON,RARE,EPIC,LEGENDARY). Quando definida, substitui COTA_RARITY_DAYS/COTA_DAYS_*.
   COTA_SOULMATE_TARGET_DAYS: z.string().optional(),
-  // Multiplicador global sazonal aplicado à base de preços de cotas e valores de divórcio (1.0 = padrão; 0.5 = -50%).
+  // Multiplicador global sazonal aplicado à base de preços de cotas e Soulmate (1.0 = padrão; não altera divórcio comum).
   COTA_PRICE_MULTIPLIER: z.coerce.number().positive().default(1.0),
+  // Bônus por chave usado no piso de cotas e divórcio Soulmate (CSV opcional; quando omitido usa RARITY_KEY_DIVORCE_BONUS).
+  COTA_KEY_DIVORCE_BONUS: z.string().optional(),
   COTA_RARITY_DAYS: z.string().default('50,65,80,100,210'),
   COTA_DAYS_COMMON: z.coerce.number().optional(),
   COTA_DAYS_UNCOMMON: z.coerce.number().optional(),
@@ -444,6 +446,7 @@ export const marriedProgressionWeights: number[] = parseMarriedProgressionWeight
 
 const rawRarityDivorceValues = parseRarityNumbers(config.RARITY_DIVORCE_VALUES, defaultRarityDivorceValues);
 const rawRarityKeyDivorceBonus = parseRarityNumbers(config.RARITY_KEY_DIVORCE_BONUS, defaultRarityKeyDivorceBonus);
+const rawCotaKeyDivorceBonus = parseOptionalRarityNumbers(config.COTA_KEY_DIVORCE_BONUS) ?? rawRarityKeyDivorceBonus;
 const soulmateTargetDays = parseOptionalRarityNumbers(config.COTA_SOULMATE_TARGET_DAYS);
 const baseDays = parseRarityDays(config.COTA_RARITY_DAYS, defaultCotaRarityDays);
 
@@ -455,7 +458,7 @@ const rawCotaRarityDays: Record<Rarity, number> = soulmateTargetDays
       rankMultiplierMax: config.RANK_MULTIPLIER_MAX,
       soulmateKeysRequired: config.SOULMATE_KEYS_REQUIRED,
       rarityDivorceValues: rawRarityDivorceValues,
-      rarityKeyDivorceBonus: rawRarityKeyDivorceBonus,
+      rarityKeyDivorceBonus: rawCotaKeyDivorceBonus,
     })
   : {
       COMMON: config.COTA_DAYS_COMMON ?? baseDays.COMMON,
@@ -475,20 +478,18 @@ export const cotaRarityDays: Record<Rarity, number> = {
   LEGENDARY: priceMult === 1 ? rawCotaRarityDays.LEGENDARY : Number((rawCotaRarityDays.LEGENDARY * priceMult).toFixed(4)),
 };
 
-export const rarityDivorceValues: Record<Rarity, number> = {
-  COMMON: Math.max(1, Math.round(rawRarityDivorceValues.COMMON * priceMult)),
-  UNCOMMON: Math.max(1, Math.round(rawRarityDivorceValues.UNCOMMON * priceMult)),
-  RARE: Math.max(1, Math.round(rawRarityDivorceValues.RARE * priceMult)),
-  EPIC: Math.max(1, Math.round(rawRarityDivorceValues.EPIC * priceMult)),
-  LEGENDARY: Math.max(1, Math.round(rawRarityDivorceValues.LEGENDARY * priceMult)),
-};
+// Divórcio comum (1–9 chaves) permanece desacoplado de COTA_PRICE_MULTIPLIER para não distorcer recompensas de divórcio.
+export const rarityDivorceValues: Record<Rarity, number> = rawRarityDivorceValues;
 
-export const rarityKeyDivorceBonus: Record<Rarity, number> = {
-  COMMON: Math.max(1, Math.round(rawRarityKeyDivorceBonus.COMMON * priceMult)),
-  UNCOMMON: Math.max(1, Math.round(rawRarityKeyDivorceBonus.UNCOMMON * priceMult)),
-  RARE: Math.max(1, Math.round(rawRarityKeyDivorceBonus.RARE * priceMult)),
-  EPIC: Math.max(1, Math.round(rawRarityKeyDivorceBonus.EPIC * priceMult)),
-  LEGENDARY: Math.max(1, Math.round(rawRarityKeyDivorceBonus.LEGENDARY * priceMult)),
+export const rarityKeyDivorceBonus: Record<Rarity, number> = rawRarityKeyDivorceBonus;
+
+// Bônus por chave usado no piso de cotas e divórcio Soulmate (escala junto com COTA_PRICE_MULTIPLIER).
+export const cotaKeyDivorceBonus: Record<Rarity, number> = {
+  COMMON: Math.max(1, Math.round(rawCotaKeyDivorceBonus.COMMON * priceMult)),
+  UNCOMMON: Math.max(1, Math.round(rawCotaKeyDivorceBonus.UNCOMMON * priceMult)),
+  RARE: Math.max(1, Math.round(rawCotaKeyDivorceBonus.RARE * priceMult)),
+  EPIC: Math.max(1, Math.round(rawCotaKeyDivorceBonus.EPIC * priceMult)),
+  LEGENDARY: Math.max(1, Math.round(rawCotaKeyDivorceBonus.LEGENDARY * priceMult)),
 };
 
 export function parseScarcityBetas(csv: string): Record<Rarity, number> {

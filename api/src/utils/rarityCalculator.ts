@@ -6,6 +6,7 @@ import {
   marriedProgressionWeights,
   rarityDivorceValues,
   rarityKeyDivorceBonus,
+  cotaKeyDivorceBonus,
 } from '../config.js';
 
 export const RARITY_BASE_WEIGHTS: Record<Rarity, number> = {
@@ -28,11 +29,14 @@ export const KAKERA_CRYSTAL_BASE: Record<Rarity, number> = {
 // Bônus do cristal por chave que o dono tem no personagem sorteado (cristal = base da raridade + chaves × bônus)
 export const KAKERA_CRYSTAL_KEY_BONUS = 5;
 
-// Valores de divórcio comum (não-soulmate), configuráveis via RARITY_DIVORCE_VALUES e COTA_PRICE_MULTIPLIER
+// Valores de divórcio comum (não-soulmate), configuráveis via RARITY_DIVORCE_VALUES (desacoplado de COTA_PRICE_MULTIPLIER)
 export const RARITY_DIVORCE_VALUES: Record<Rarity, number> = rarityDivorceValues;
 
-// Bônus por chave escalonado por raridade para divórcio comum, configurável via RARITY_KEY_DIVORCE_BONUS e COTA_PRICE_MULTIPLIER
+// Bônus por chave escalonado por raridade para divórcio comum (1–9 chaves), configurável via RARITY_KEY_DIVORCE_BONUS
 export const RARITY_KEY_DIVORCE_BONUS: Record<Rarity, number> = rarityKeyDivorceBonus;
+
+// Bônus por chave usado no piso de cotas e divórcio Soulmate (10 chaves), configurável via COTA_KEY_DIVORCE_BONUS e COTA_PRICE_MULTIPLIER
+export const SOULMATE_KEY_DIVORCE_BONUS: Record<Rarity, number> = cotaKeyDivorceBonus;
 
 // Valores de divórcio equivalentes a 4 COTAS exclusivo para SOULMATES (100% do preço base de mercado da waifu: RARITY_DAYS * BASE_DAILY_ZINTHOS)
 export const SOULMATE_DIVORCE_VALUES: Record<Rarity, number> = {
@@ -370,7 +374,9 @@ export function calculateDivorceRefund(
     ? (SOULMATE_DIVORCE_VALUES[baseRarity] ?? 315000)
     : rarityBase;
 
-  const bonusPerKey = RARITY_KEY_DIVORCE_BONUS[baseRarity] ?? 500;
+  const bonusPerKey = isSoulmate
+    ? (SOULMATE_KEY_DIVORCE_BONUS[baseRarity] ?? 500)
+    : (RARITY_KEY_DIVORCE_BONUS[baseRarity] ?? 500);
   const keysBonus = effectiveKeys * bonusPerKey;
 
   // Para Soulmates, o reembolso base de 4 cotas (SOULMATE_DIVORCE_VALUES) não é multiplicado pelo rankMultiplier;

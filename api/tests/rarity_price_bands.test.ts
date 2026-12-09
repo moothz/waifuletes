@@ -52,9 +52,11 @@ function readEnvNumber(env: Record<string, string>, key: string): number | null 
 interface ResolvedEconomyEnv {
   baseDaily: number;
   priceMultiplier: number;
+  divorcePayoutMultiplier: number;
   days: Record<Rarity, number>;
   divorceValues: Record<Rarity, number>;
-  keyDivorceBonus: Record<Rarity, number>;
+  commonKeyDivorceBonus: Record<Rarity, number>;
+  soulmateKeyDivorceBonus: Record<Rarity, number>;
 }
 
 /** Resolve parâmetros econômicos do .env exatamente como o config.ts faz em produção. */
@@ -62,8 +64,10 @@ function resolveEconomyEnv(): ResolvedEconomyEnv {
   const envPath = path.resolve(process.cwd(), '../.env');
   let baseDaily = config.COTA_BASE_DAILY_ZINTHOS;
   let priceMultiplier = config.COTA_PRICE_MULTIPLIER;
+  let divorcePayoutMultiplier = config.DIVORCE_PAYOUT_MULTIPLIER;
   let divorceValues: Record<Rarity, number> = { ...RARITY_DIVORCE_VALUES };
-  let keyDivorceBonus: Record<Rarity, number> = { ...RARITY_KEY_DIVORCE_BONUS };
+  let commonKeyDivorceBonus: Record<Rarity, number> = { ...RARITY_KEY_DIVORCE_BONUS };
+  let soulmateKeyDivorceBonus: Record<Rarity, number> = { ...RARITY_KEY_DIVORCE_BONUS };
   const days = {} as Record<Rarity, number>;
 
   if (fs.existsSync(envPath)) {
@@ -79,8 +83,12 @@ function resolveEconomyEnv(): ResolvedEconomyEnv {
     const envMult = readEnvNumber(env, 'COTA_PRICE_MULTIPLIER');
     if (envMult !== null) priceMultiplier = envMult;
 
+    const envPayout = readEnvNumber(env, 'DIVORCE_PAYOUT_MULTIPLIER');
+    if (envPayout !== null) divorcePayoutMultiplier = envPayout;
+
     const rawDivorce = parseRarityNumbers(readEnvToken(env, 'RARITY_DIVORCE_VALUES'), RARITY_DIVORCE_VALUES);
-    const rawKeyBonus = parseRarityNumbers(readEnvToken(env, 'RARITY_KEY_DIVORCE_BONUS'), RARITY_KEY_DIVORCE_BONUS);
+    const rawCommonKeyBonus = parseRarityNumbers(readEnvToken(env, 'RARITY_KEY_DIVORCE_BONUS'), RARITY_KEY_DIVORCE_BONUS);
+    const rawCotaKeyBonus = parseOptionalRarityNumbers(readEnvToken(env, 'COTA_KEY_DIVORCE_BONUS')) ?? rawCommonKeyBonus;
 
     const targetDays = parseOptionalRarityNumbers(readEnvToken(env, 'COTA_SOULMATE_TARGET_DAYS'));
     if (targetDays) {
@@ -92,7 +100,7 @@ function resolveEconomyEnv(): ResolvedEconomyEnv {
         rankMultiplierExponent: RANK_MULTIPLIER_EXPONENT,
         soulmateKeysRequired: config.SOULMATE_KEYS_REQUIRED,
         rarityDivorceValues: rawDivorce,
-        rarityKeyDivorceBonus: rawKeyBonus,
+        rarityKeyDivorceBonus: rawCotaKeyBonus,
       });
       for (const r of RARITIES) {
         days[r] = priceMultiplier === 1 ? derived[r] : Number((derived[r] * priceMultiplier).toFixed(4));
@@ -112,9 +120,10 @@ function resolveEconomyEnv(): ResolvedEconomyEnv {
       });
     }
 
+    divorceValues = rawDivorce;
+    commonKeyDivorceBonus = rawCommonKeyBonus;
     for (const r of RARITIES) {
-      divorceValues[r] = Math.max(1, Math.round(rawDivorce[r] * priceMultiplier));
-      keyDivorceBonus[r] = Math.max(1, Math.round(rawKeyBonus[r] * priceMultiplier));
+      soulmateKeyDivorceBonus[r] = Math.max(1, Math.round(rawCotaKeyBonus[r] * priceMultiplier));
     }
   } else {
     for (const r of RARITIES) {
@@ -122,7 +131,15 @@ function resolveEconomyEnv(): ResolvedEconomyEnv {
     }
   }
 
-  return { baseDaily, priceMultiplier, days, divorceValues, keyDivorceBonus };
+  return {
+    baseDaily,
+    priceMultiplier,
+    divorcePayoutMultiplier,
+    days,
+    divorceValues,
+    commonKeyDivorceBonus,
+    soulmateKeyDivorceBonus,
+  };
 }
 
 /** Faixa de preço de uma raridade (valor de 4 cotas) do topo ao último do rank. */
@@ -168,7 +185,7 @@ describe('🛡️ Faixas de preço por raridade não se invertem', () => {
   it('a última posição de cada raridade deve custar mais que o topo da raridade inferior', () => {
     const bands = RARITIES.map((r) => ({
       rarity: r,
-      ...priceBand(resolved.days[r], resolved.baseDaily, r, resolved.divorceValues, resolved.keyDivorceBonus),
+      ...priceBand(resolved.days[r], resolved.baseDaily, r, resolved.divorceValues, resolved.soulmateKeyDivorceBonus),
     }));
     for (let i = 1; i < bands.length; i++) {
       const higher = bands[i];
@@ -187,17 +204,70 @@ describe('🛡️ Faixas de preço por raridade não se invertem', () => {
       resolved.baseDaily,
       'EPIC',
       resolved.divorceValues,
-      resolved.keyDivorceBonus
+      resolved.soulmateKeyDivorceBonus
     );
     const legendary = priceBand(
       resolved.days.LEGENDARY,
       resolved.baseDaily,
       'LEGENDARY',
       resolved.divorceValues,
-      resolved.keyDivorceBonus
+      resolved.soulmateKeyDivorceBonus
     );
     expect(legendary.top).toBeGreaterThan(epic.top);
     expect(legendary.bottom).toBeGreaterThan(epic.bottom);
+  });
+
+  it('anti-exploit: comprar cotas e divorciar nunca gera lucro (divórcio comum 1..9 e Soulmate 10)', () => {
+    const totalWeight = 1.0 + MARRIED_KEY_PROGRESSION_WEIGHTS.reduce((a, b) => a + b, 0);
+    for (const r of RARITIES) {
+      const band = priceBand(
+        resolved.days[r],
+        resolved.baseDaily,
+        r,
+        resolved.divorceValues,
+        resolved.soulmateKeyDivorceBonus
+      );
+      const soulmateBase = Math.round(resolved.days[r] * resolved.baseDaily);
+
+      for (const [label, rm, price4c] of [
+        ['fundo', 1.0, band.bottom],
+        ['topo', RANK_MULTIPLIER_MAX, band.top],
+      ] as const) {
+        let cumCost = price4c;
+        let prevDiv = 0;
+        for (let k = 1; k <= 10; k++) {
+          const stepCost = k === 1 ? price4c : Math.round(price4c * MARRIED_KEY_PROGRESSION_WEIGHTS[k - 2]);
+          if (k > 1) cumCost += stepCost;
+
+          let divNet: number;
+          if (k < 10) {
+            const raw = Math.round(
+              (resolved.divorceValues[r] + k * resolved.commonKeyDivorceBonus[r]) * rm * resolved.divorcePayoutMultiplier
+            );
+            divNet = Math.floor(raw * 0.95);
+          } else {
+            const rawBefore =
+              soulmateBase + (resolved.divorceValues[r] + 10 * resolved.soulmateKeyDivorceBonus[r]) * rm;
+            const cap = Math.round(soulmateBase * totalWeight * 0.75);
+            divNet = Math.floor(Math.min(Math.round(rawBefore * resolved.divorcePayoutMultiplier), cap) * 0.95);
+          }
+
+          expect(
+            divNet,
+            `EXPLOIT 0→${k} em ${r} (${label}): divórcio (${divNet}) >= custo acumulado (${cumCost})`
+          ).toBeLessThan(cumCost);
+
+          if (k >= 2 && k <= 9) {
+            const deltaDiv = divNet - prevDiv;
+            expect(
+              deltaDiv,
+              `EXPLOIT marginal ${k - 1}→${k} em ${r} (${label}): ganho divórcio (${deltaDiv}) >= custo da chave (${stepCost})`
+            ).toBeLessThan(stepCost);
+          }
+          prevDiv = divNet;
+        }
+      }
+    }
   });
 
   it('computeSoulmateTargetRarityDays calibra exatamente os dias 0→Soulmate na mediana (50% do rank) e escala com COTA_PRICE_MULTIPLIER', () => {
