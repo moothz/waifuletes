@@ -1249,6 +1249,17 @@ async function loadUserData() {
         btnWaifinder.href = `/catalogo?publicId=${encodeURIComponent(userPublicId)}&token=${encodeURIComponent(userSessionToken)}`;
       }
 
+      // Botão de bônus diário: coleta de Zinthos direto pelo painel web, sem comando no WhatsApp
+      const dailyClaimBtn = document.getElementById('btn-daily-claim');
+      if (dailyClaimBtn) {
+        if (userSessionData.dailyAvailable) {
+          dailyClaimBtn.classList.remove('hidden');
+        } else {
+          dailyClaimBtn.classList.add('hidden');
+        }
+        dailyClaimBtn.addEventListener('click', claimDailyBonus);
+      }
+
       // Atualiza badge de notificações não lidas
       const unreadNotifs = Number(userSessionData.unreadNotificationsCount || 0);
       const notifBadge = document.getElementById('notifications-count-badge');
@@ -1813,6 +1824,43 @@ function updateSellModalKeysWarning(keys, isSoulmate = false) {
 
 function formatZinthosValue(val) {
   return Number(val || 0).toLocaleString('pt-BR') + 'z';
+}
+
+// Resgate do bônus diário de Zinthos pela interface web (equivalente ao !mu-diario)
+async function claimDailyBonus() {
+  const btn = document.getElementById('btn-daily-claim');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await Api.post(
+      `/api/web/user/${encodeURIComponent(userPublicId)}/daily`,
+      { token: userSessionToken },
+      {},
+      { loading: false }
+    );
+    let shouldHideButton = false;
+    if (res && res.success && res.data) {
+      Api.showToast(res.data.message || 'Recompensa diária resgatada!', '💜');
+      userSessionData.kakera = res.data.newBalance;
+      const zinthosEl = document.getElementById('user-zinthos');
+      if (zinthosEl) {
+        zinthosEl.innerHTML = `<i class="fas fa-coins"></i> ${Number(res.data.newBalance || 0).toLocaleString('pt-BR')} zinthos`;
+      }
+      shouldHideButton = true;
+    } else {
+      Api.showToast(res?.error?.message || 'Não foi possível resgatar o bônus diário agora.', '⏳');
+      if (res?.error?.code === 'DAILY_COOLDOWN_ACTIVE') {
+        shouldHideButton = true;
+      }
+    }
+    if (shouldHideButton) {
+      userSessionData.dailyAvailable = false;
+      if (btn) btn.classList.add('hidden');
+    }
+    if (btn) btn.disabled = false;
+  } catch (_) {
+    Api.showToast('Erro ao resgatar o bônus diário. Tente novamente.', '⚠️');
+    if (btn) btn.disabled = false;
+  }
 }
 
 function formatListingAge(createdAt) {
