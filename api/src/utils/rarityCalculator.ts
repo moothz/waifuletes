@@ -1,5 +1,12 @@
 import { Rarity } from '@prisma/client';
-import { config, cotaRarityDays, cotaRollMultipliers, marriedProgressionWeights } from '../config.js';
+import {
+  config,
+  cotaRarityDays,
+  cotaRollMultipliers,
+  marriedProgressionWeights,
+  rarityDivorceValues,
+  rarityKeyDivorceBonus,
+} from '../config.js';
 
 export const RARITY_BASE_WEIGHTS: Record<Rarity, number> = {
   LEGENDARY: 2.5,
@@ -21,31 +28,19 @@ export const KAKERA_CRYSTAL_BASE: Record<Rarity, number> = {
 // Bônus do cristal por chave que o dono tem no personagem sorteado (cristal = base da raridade + chaves × bônus)
 export const KAKERA_CRYSTAL_KEY_BONUS = 5;
 
-// Valores de divórcio comum (não-soulmate)
-export const RARITY_DIVORCE_VALUES: Record<Rarity, number> = {
-  COMMON: 50,
-  UNCOMMON: 150,
-  RARE: 350,
-  EPIC: 700,
-  LEGENDARY: 1500,
-};
+// Valores de divórcio comum (não-soulmate), configuráveis via RARITY_DIVORCE_VALUES e COTA_PRICE_MULTIPLIER
+export const RARITY_DIVORCE_VALUES: Record<Rarity, number> = rarityDivorceValues;
 
-// Bônus por chave escalonado por raridade para divórcio comum
-export const RARITY_KEY_DIVORCE_BONUS: Record<Rarity, number> = {
-  COMMON: 500,
-  UNCOMMON: 2000,
-  RARE: 5000,
-  EPIC: 25000,
-  LEGENDARY: 75000,
-};
+// Bônus por chave escalonado por raridade para divórcio comum, configurável via RARITY_KEY_DIVORCE_BONUS e COTA_PRICE_MULTIPLIER
+export const RARITY_KEY_DIVORCE_BONUS: Record<Rarity, number> = rarityKeyDivorceBonus;
 
 // Valores de divórcio equivalentes a 4 COTAS exclusivo para SOULMATES (100% do preço base de mercado da waifu: RARITY_DAYS * BASE_DAILY_ZINTHOS)
 export const SOULMATE_DIVORCE_VALUES: Record<Rarity, number> = {
-  COMMON: cotaRarityDays.COMMON * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000),
-  UNCOMMON: cotaRarityDays.UNCOMMON * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000),
-  RARE: cotaRarityDays.RARE * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000),
-  EPIC: cotaRarityDays.EPIC * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000),
-  LEGENDARY: cotaRarityDays.LEGENDARY * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000),
+  COMMON: Math.round(cotaRarityDays.COMMON * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000)),
+  UNCOMMON: Math.round(cotaRarityDays.UNCOMMON * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000)),
+  RARE: Math.round(cotaRarityDays.RARE * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000)),
+  EPIC: Math.round(cotaRarityDays.EPIC * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000)),
+  LEGENDARY: Math.round(cotaRarityDays.LEGENDARY * (config.COTA_BASE_DAILY_ZINTHOS ?? 21000)),
 };
 
 export const SOULMATE_KEY_KAKERA_BONUS = 21000; // 21.000 Zinthos de bônus por chave para soulmates

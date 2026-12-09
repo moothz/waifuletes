@@ -128,6 +128,7 @@ const GROUPS: Record<string, Record<string, Source>> = {
   market: {
     BASE_DAILY_ZINTHOS,
     RARITY_DAYS,
+    COTA_PRICE_MULTIPLIER: config.COTA_PRICE_MULTIPLIER,
     BASE_MONEY_SUPPLY,
     INFLATION_ALPHA,
     SCARCITY_BETA,

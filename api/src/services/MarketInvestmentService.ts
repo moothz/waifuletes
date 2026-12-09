@@ -143,7 +143,7 @@ export class MarketInvestmentService {
       scarcityMultipliers[r] = scarcityMultiplier;
 
       const days = RARITY_DAYS[r];
-      const basePrice = days * BASE_DAILY_ZINTHOS;
+      const basePrice = Math.round(days * BASE_DAILY_ZINTHOS);
       const dynamicPrice = Math.round(basePrice * inflationMultiplier * scarcityMultiplier);
       const cotaPrice = Math.round(dynamicPrice / 4);
 

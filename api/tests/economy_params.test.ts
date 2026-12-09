@@ -106,6 +106,7 @@ const IGNORED_CONFIG_KEYS: Record<string, string> = {
   MUDAE_SYNC_MAX_TARGETED: 'limite operacional de buscas direcionadas por sincronização Mudae (infraestrutura)',
   MUDAE_SYNC_UPDATE_RARITY: 'habilita promoção automática de raridade na sincronização Mudae (infraestrutura)',
   COTA_BASE_DAILY_ZINTHOS: 'já exposto como market.BASE_DAILY_ZINTHOS',
+  COTA_SOULMATE_TARGET_DAYS: 'já exposto como market.RARITY_DAYS (dias-base efetivos derivados da meta de Soulmate na mediana)',
   COTA_RARITY_DAYS: 'já exposto como market.RARITY_DAYS',
   COTA_DAYS_COMMON: 'já exposto como market.RARITY_DAYS.COMMON',
   COTA_DAYS_UNCOMMON: 'já exposto como market.RARITY_DAYS.UNCOMMON',
@@ -115,6 +116,7 @@ const IGNORED_CONFIG_KEYS: Record<string, string> = {
   COTA_MARRIED_PROGRESSION_WEIGHTS: 'já exposto como market.MARRIED_KEY_PROGRESSION_WEIGHTS',
   SOULMATE_RANKING_BONUS_RATE: 'bônus de ranking do Soulmate sobre as chaves (não mexe em Zinthos)',
   COVET_IGNORED_RETRY_DAYS: 'janela de re-cobiça após cobiçada ignorada (não mexe em Zinthos)',
+  LIKE_USER_CHARACTER_LIFETIME_LIMIT: 'teto vitalício de likes por conta em um personagem (não mexe em Zinthos)',
 };
 
 /** Achata como a rota: objetos viram NOME.CHAVE, arrays NOME.0, null vira "none". */
@@ -242,6 +244,7 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       'divorce.REPORT_REMOVAL_INVESTMENT_REFUND_RATE': config.REPORT_REMOVAL_INVESTMENT_REFUND_RATE,
       'market.BASE_DAILY_ZINTHOS': market.BASE_DAILY_ZINTHOS,
       ...flat('market.RARITY_DAYS', market.RARITY_DAYS),
+      'market.COTA_PRICE_MULTIPLIER': config.COTA_PRICE_MULTIPLIER,
       'market.BASE_MONEY_SUPPLY': market.BASE_MONEY_SUPPLY,
       'market.INFLATION_ALPHA': market.INFLATION_ALPHA,
       ...flat('market.SCARCITY_BETA', market.SCARCITY_BETA),
