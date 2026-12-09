@@ -40,6 +40,7 @@ window.marketListingsMap = marketListingsMap;
 let haremFilterState = {
   search: '',
   rarity: '',
+  sort: '',
   open: new Set(),
   pages: new Map(),
 };
@@ -628,6 +629,15 @@ function setupEventListeners() {
   if (haremRaritySelect) {
     haremRaritySelect.addEventListener('change', () => {
       haremFilterState.rarity = haremRaritySelect.value;
+      haremFilterState.pages.clear();
+      renderPrivateHarem(userSessionData?.harem || []);
+    });
+  }
+
+  const haremSortSelect = document.getElementById('harem-sort-select');
+  if (haremSortSelect) {
+    haremSortSelect.addEventListener('change', () => {
+      haremFilterState.sort = haremSortSelect.value;
       haremFilterState.pages.clear();
       renderPrivateHarem(userSessionData?.harem || []);
     });
@@ -1487,6 +1497,16 @@ function isHaremSoulmate(entry) {
   const isMythic = Boolean(entry.character?.isMythic || String(entry.character?.rarity || '').toUpperCase() === 'MYTHIC');
   if (isMythic) return false;
   return Boolean(entry.isSoulmate || entry.character?.isSoulmate || ((entry.keys || 0) >= 10));
+}
+
+function sortHaremByMarriageDate(harem, direction) {
+  const dir = direction === 'date-asc' ? 1 : -1;
+  return harem.sort((a, b) => {
+    const ta = new Date(a.claimedAt || a.marriedAt || 0).getTime();
+    const tb = new Date(b.claimedAt || b.marriedAt || 0).getTime();
+    if (ta !== tb) return (ta - tb) * dir;
+    return (a.character?.name || '').localeCompare(b.character?.name || '');
+  });
 }
 
 function sortHaremCards(harem) {
@@ -2877,7 +2897,12 @@ function renderPrivateHarem(harem) {
     return;
   }
 
-  sortHaremCards(marriedHarem);
+  const haremSortMode = haremFilterState.sort;
+  if (haremSortMode === 'date-desc' || haremSortMode === 'date-asc') {
+    sortHaremByMarriageDate(marriedHarem, haremSortMode);
+  } else {
+    sortHaremCards(marriedHarem);
+  }
 
   const searchText = (haremFilterState.search || '').trim();
   const rarityFilter = (haremFilterState.rarity || '').trim();
