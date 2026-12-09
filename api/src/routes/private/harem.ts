@@ -23,7 +23,7 @@ export const privateHaremRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           page: { type: 'integer', minimum: 1, maximum: 1000, default: 1 },
           limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
-          sort: { type: 'string', enum: ['keys', 'date', 'rarity'], default: 'keys' },
+          sort: { type: 'string', enum: ['keys', 'date', 'date-asc', 'rarity'], default: 'keys' },
           withoutCollection: { type: 'boolean', default: false },
         },
       },

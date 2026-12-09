@@ -140,4 +140,56 @@ describe('Harem Sorting — Soulmates e Raridades', () => {
     expect(result.data[3].id).toBe('entry-epic');
     expect(result.data[3].isSoulmate).toBe(false);
   });
+
+  it('deve ordenar por data de casamento ascendente (mais antigos primeiro) com sort=date-asc', async () => {
+    const mockPrisma: any = {
+      haremEntry: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      soulmate: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    };
+    const mockCharService: any = {
+      formatImageUrl: vi.fn((_id, u) => u),
+      getRandomImageUrl: vi.fn((_id, imgs) => imgs?.[0] || ''),
+    };
+
+    const service = new HaremService(mockPrisma, mockCharService);
+    await service.getUserHarem('user-1', 1, 20, 'date-asc');
+
+    const orderBy = mockPrisma.haremEntry.findMany.mock.calls[0][0].orderBy;
+    expect(orderBy).toEqual([
+      { character: { isMythic: 'desc' } },
+      { isFavorite: 'desc' },
+      { claimedAt: 'asc' },
+    ]);
+  });
+
+  it('deve manter sort=date como mais recentes primeiro (legado)', async () => {
+    const mockPrisma: any = {
+      haremEntry: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
+      },
+      soulmate: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+    };
+    const mockCharService: any = {
+      formatImageUrl: vi.fn((_id, u) => u),
+      getRandomImageUrl: vi.fn((_id, imgs) => imgs?.[0] || ''),
+    };
+
+    const service = new HaremService(mockPrisma, mockCharService);
+    await service.getUserHarem('user-1', 1, 20, 'date');
+
+    const orderBy = mockPrisma.haremEntry.findMany.mock.calls[0][0].orderBy;
+    expect(orderBy).toEqual([
+      { character: { isMythic: 'desc' } },
+      { isFavorite: 'desc' },
+      { claimedAt: 'desc' },
+    ]);
+  });
 });

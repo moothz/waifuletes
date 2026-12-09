@@ -15,7 +15,7 @@ export class HaremService {
     userId: string,
     page = 1,
     limit = 20,
-    sort: 'keys' | 'date' | 'rarity' = 'keys',
+    sort: 'keys' | 'date' | 'date-asc' | 'rarity' = 'keys',
     withoutCollection = false,
     characterId?: string
   ) {
@@ -32,6 +32,8 @@ export class HaremService {
 
     if (sort === 'date') {
       orderBy = [{ character: { isMythic: 'desc' } }, { isFavorite: 'desc' }, { claimedAt: 'desc' }];
+    } else if (sort === 'date-asc') {
+      orderBy = [{ character: { isMythic: 'desc' } }, { isFavorite: 'desc' }, { claimedAt: 'asc' }];
     } else if (sort === 'rarity') {
       orderBy = [
         { character: { isMythic: 'desc' } },
