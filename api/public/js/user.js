@@ -1502,8 +1502,10 @@ function isHaremSoulmate(entry) {
 function sortHaremByMarriageDate(harem, direction) {
   const dir = direction === 'date-asc' ? 1 : -1;
   return harem.sort((a, b) => {
-    const ta = new Date(a.claimedAt || a.marriedAt || 0).getTime();
-    const tb = new Date(b.claimedAt || b.marriedAt || 0).getTime();
+    const rawA = new Date(a.claimedAt || a.marriedAt || 0).getTime();
+    const rawB = new Date(b.claimedAt || b.marriedAt || 0).getTime();
+    const ta = Number.isFinite(rawA) ? rawA : 0;
+    const tb = Number.isFinite(rawB) ? rawB : 0;
     if (ta !== tb) return (ta - tb) * dir;
     return (a.character?.name || '').localeCompare(b.character?.name || '');
   });
