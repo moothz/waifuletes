@@ -17,6 +17,7 @@ import { transcendRequiredPhrase, transcendConfirmationMatches } from '../../uti
 import { CollectionService } from '../../services/CollectionService.js';
 import { UserService } from '../../services/UserService.js';
 import { CooldownService } from '../../services/CooldownService.js';
+import { KakeraService } from '../../services/KakeraService.js';
 import { MarryService } from '../../services/MarryService.js';
 import { RollService } from '../../services/RollService.js';
 import { verifyApiKey } from '../../plugins/auth.js';
@@ -106,6 +107,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   const webSessionService = new WebSessionService(fastify.redis, fastify.prisma);
   const suggestionService = new SuggestionService(fastify.prisma, fastify.redis, characterService);
   const cooldownService = new CooldownService(fastify.redis);
+  const kakeraService = new KakeraService(fastify.prisma, cooldownService);
   const marketService = new MarketService(fastify.prisma, characterService, cooldownService);
   const covetService = new CovetService(fastify.prisma, characterService, wishlistService);
   const notificationService = new NotificationService(fastify.prisma);
@@ -297,6 +299,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         ]);
         const listedCharacterIds = activeListings.map((l) => l.characterId);
 
+        // Estado do bônus diário para o botão da interface web: lock diário ativo = já resgatado no ciclo
+        const dailyCooldown = await cooldownService.getDailyCooldown(user.id);
+        const dailyAvailable = !dailyCooldown.active;
+
         if (slim) {
           // Query leve só com o que o cálculo de hospedagem precisa (raridade + soulmate)
           const [leanEntries, soulmateRecords, totalWishlist] = await Promise.all([
@@ -369,6 +375,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               listedCharacterIds,
               inventory: slimInventory,
               hostingCost: hostingCostInfo,
+              dailyAvailable,
             },
           });
         }
@@ -436,6 +443,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             listedCharacterIds,
             inventory: currentInventory,
             hostingCost: hostingCostInfo,
+            dailyAvailable,
           },
         });
       }
@@ -2119,6 +2127,51 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   /**
    * Resumo diário e semanal do usuário autenticado (estatísticas, DR e contadores)
    */
+  fastify.post('/api/web/user/:publicId/daily', {
+    schema: {
+      description: 'Resgata a recompensa diária de Zinthos pela interface web (sem comando no WhatsApp)',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token'],
+        properties: {
+          token: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token } = request.body as { token: string };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida. Gere um novo link no WhatsApp.' },
+        });
+      }
+
+      const result = await withBusinessSpan(
+        'web kakera daily',
+        { 'waifu.user.id': userIdAttr(session.userId) },
+        () => kakeraService.claimDaily(session.userId)
+      );
+
+      if (!result.success) {
+        return reply.status(400).send(result);
+      }
+
+      return reply.send(result);
+    },
+  });
+
   fastify.get('/api/web/user/:publicId/summary', {
     schema: {
       description: 'Retorna estatísticas consolidadas do usuário: divórcios diários com DR, casamentos, custos de hospedagem, classificados e DR de lendários',
