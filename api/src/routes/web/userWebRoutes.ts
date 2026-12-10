@@ -2340,11 +2340,26 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         };
       }
 
-      // Soulmate (10 chaves ou registro) cobrado à parte, como no HostingFeeService
-      const soulmateRows = await fastify.prisma.soulmate.findMany({
-        where: { userId },
-        select: { characterId: true },
-      });
+      // Soulmate (10 chaves ou registro) cobrado à parte, como no HostingFeeService,
+      // junto das consultas do resgate diário (!mu-diario) em paralelo.
+      const previousCycleStart = new Date(dailyCycle.currentCycleStart.getTime() - 24 * 60 * 60 * 1000);
+      const [soulmateRows, lastDailyTx, dailyWishlistCount, lastHostingTx] = await Promise.all([
+        fastify.prisma.soulmate.findMany({
+          where: { userId },
+          select: { characterId: true },
+        }),
+        fastify.prisma.kakeraTransaction.findFirst({
+          where: { userId, reason: 'DAILY_REWARD' },
+          orderBy: { createdAt: 'desc' },
+          select: { amount: true, createdAt: true, metadata: true },
+        }),
+        fastify.prisma.wishlistEntry.count({ where: { userId } }),
+        fastify.prisma.kakeraTransaction.findFirst({
+          where: { userId, reason: 'HOSTING_FEE', createdAt: { gte: previousCycleStart } },
+          orderBy: { createdAt: 'desc' },
+          select: { amount: true, metadata: true },
+        }),
+      ]);
       const soulmateSet = new Set(soulmateRows.map((s) => s.characterId));
       const soulmateKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
       const chargedEntries = totalHaremEntries
@@ -2358,17 +2373,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const rarityCosts = hostingComputed.costs;
       const countedWaifus = chargedEntries.length;
       const totalDailyCost = hostingComputed.totalCost;
-
-      // Resgate diário (!mu-diario): último resgate com a memória de cálculo gravada
-      // no metadata da transação, mais a projeção do próximo resgate.
-      const [lastDailyTx, dailyWishlistCount] = await Promise.all([
-        fastify.prisma.kakeraTransaction.findFirst({
-          where: { userId, reason: 'DAILY_REWARD' },
-          orderBy: { createdAt: 'desc' },
-          select: { amount: true, createdAt: true, metadata: true },
-        }),
-        fastify.prisma.wishlistEntry.count({ where: { userId } }),
-      ]);
 
       const claimedToday = Boolean(
         lastDailyTx && new Date(lastDailyTx.createdAt).getTime() >= dailyCycle.currentCycleStart.getTime()
@@ -2391,18 +2395,12 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         WISHLIST_DAILY_MULTIPLIER_CAP,
         1 + dailyWishlistCount / WISHLIST_DAILY_BONUS_DIVISOR
       );
-      const nextWishlistBonusAmount = Math.round(dailyWishlistCount * (nextBaseMid / WISHLIST_DAILY_BONUS_DIVISOR));
+      const nextWishlistBonusAmount = Math.round(nextBaseMid * (dailyWishlistCount / WISHLIST_DAILY_BONUS_DIVISOR));
 
       // Bônus de hospedagem no próximo resgate (% da última taxa ativa paga)
       const nextHostingBonusPercent = DAILY_HOSTING_BONUS_PERCENT[nextStreak] ?? 0;
-      const previousCycleStart = new Date(dailyCycle.currentCycleStart.getTime() - 24 * 60 * 60 * 1000);
       let nextHostingFeePaid = 0;
       if (nextHostingBonusPercent > 0) {
-        const lastHostingTx = await fastify.prisma.kakeraTransaction.findFirst({
-          where: { userId, reason: 'HOSTING_FEE', createdAt: { gte: previousCycleStart } },
-          orderBy: { createdAt: 'desc' },
-          select: { amount: true, metadata: true },
-        });
         const isInactiveFee = Boolean((lastHostingTx?.metadata as any)?.isInactive);
         if (lastHostingTx && !isInactiveFee) {
           nextHostingFeePaid = Math.max(0, -lastHostingTx.amount);
@@ -2411,9 +2409,14 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const nextHostingBonusAmount = Math.round(nextHostingFeePaid * (nextHostingBonusPercent / 100));
 
       const nextStreakBonusAmount = Math.round(nextBaseMid * (nextStreakBonusPercent / 100));
-      const nextEstimateMid = nextBaseMid + nextStreakBonusAmount + nextWishlistBonusAmount + nextHostingBonusAmount;
-      const nextEstimateMin = nextBaseMin + nextStreakBonusAmount + nextWishlistBonusAmount + nextHostingBonusAmount;
-      const nextEstimateMax = nextBaseMax + nextStreakBonusAmount + nextWishlistBonusAmount + nextHostingBonusAmount;
+      const estimateForBase = (base: number) =>
+        base
+        + Math.round(base * (nextStreakBonusPercent / 100))
+        + Math.round(base * (dailyWishlistCount / WISHLIST_DAILY_BONUS_DIVISOR))
+        + nextHostingBonusAmount;
+      const nextEstimateMin = estimateForBase(nextBaseMin);
+      const nextEstimateMid = estimateForBase(nextBaseMid);
+      const nextEstimateMax = estimateForBase(nextBaseMax);
 
       setAttrs({
         'waifu.daily.claimed_today': claimedToday,

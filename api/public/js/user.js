@@ -8744,7 +8744,7 @@ function renderDailyRewardCard(daily) {
     const rows = [];
     rows.push([`Base (${fmt(cfg.dailyAmount || 300)} ± ${fmt(cfg.variance || 150)}, mín. ${fmt(cfg.minBase || 100)})`, `${fmt(next.baseMin)} – ${fmt(next.baseMax)}`]);
     if (next.streakBonusAmount) rows.push([`Bônus de sequência (+${next.streakBonusPercent ?? 0}%)`, `+${fmt(next.streakBonusAmount)} z`]);
-    if (next.wishlistBonusAmount) rows.push([`Bônus de wishlist (${next.wishlistCount ?? 0} itens, máx. ${Math.round((next.wishlistMultiplier ?? 1) * 100)}%)`, `+${fmt(next.wishlistBonusAmount)} z`]);
+    if (next.wishlistBonusAmount) rows.push([`Bônus de wishlist (${next.wishlistCount ?? 0} itens)`, `+${fmt(next.wishlistBonusAmount)} z`]);
     if (next.hostingBonusAmount) rows.push([`Bônus de hospedagem (${next.hostingBonusPercent ?? 0}% de ${fmt(next.hostingFeePaid)}z)`, `+${fmt(next.hostingBonusAmount)} z`]);
     projEl.innerHTML = rows
       .map(([label, value]) => `

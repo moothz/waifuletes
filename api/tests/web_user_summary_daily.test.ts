@@ -128,8 +128,16 @@ describe('📦 Resumo do harém: card do diário (!mu-diario) — Waifuletes', (
     expect(next.estimatedMid).toBe(
       next.baseMid + next.streakBonusAmount + next.wishlistBonusAmount + next.hostingBonusAmount
     );
-    expect(next.estimatedMin).toBeLessThanOrEqual(next.estimatedMid);
-    expect(next.estimatedMax).toBeGreaterThanOrEqual(next.estimatedMid);
+    expect(next.estimatedMin).toBe(
+      next.baseMin
+      + Math.round(next.baseMin * (next.streakBonusPercent / 100))
+      + next.hostingBonusAmount
+    );
+    expect(next.estimatedMax).toBe(
+      next.baseMax
+      + Math.round(next.baseMax * (next.streakBonusPercent / 100))
+      + next.hostingBonusAmount
+    );
   });
 
   it('summary de usuário sem resgate diário projeta streak 1 e claimedToday false', async () => {
