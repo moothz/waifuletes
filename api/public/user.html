@@ -393,7 +393,50 @@
 
           <!-- Content Grid (inicialmente hidden até carregar) -->
           <div id="summary-content" class="hidden" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-bottom: 24px;">
-            
+
+            <!-- Card 0: Diário de Zinthos (!mu-diario) -->
+            <div class="summary-card" style="background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 16px; box-shadow: var(--shadow-retro-sm);">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color, #2d241e);">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <i class="fas fa-gift" style="color: #a855f7; font-size: 16px;"></i>
+                  <span style="font-weight: 800; font-size: 15px;">Diário de Zinthos (!mu-diario)</span>
+                </div>
+                <span class="badge-tag" id="summary-daily-status-badge" style="background: #6b7280; color: #fff; font-weight: 800;">--</span>
+              </div>
+              <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;">
+                Resgate diário de Zinthos pelo chat com <code>!mu-diario</code> (reseta às 04:00 BRT). O valor final soma base + bônus de sequência + bônus de wishlist + bônus de hospedagem.
+              </p>
+
+              <!-- Resgate de hoje (quando já resgatado) -->
+              <div id="summary-daily-claimed-box" class="hidden" style="background: var(--bg-input, rgba(0,0,0,0.2)); border: 1px solid #a855f7; border-radius: 6px; padding: 12px; margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-size: 12px; color: var(--text-muted); font-weight: 700;">Resgatado hoje:</span>
+                  <span style="font-size: 18px; font-weight: 900; color: #a855f7;">
+                    <i class="fas fa-coins"></i> <span id="summary-daily-amount">0</span> Zinthos
+                  </span>
+                </div>
+                <div style="font-size: 12px; font-weight: 700; color: #f59e0b; margin-bottom: 8px;" id="summary-daily-streak-text">--</div>
+                <div id="summary-daily-breakdown" style="display: flex; flex-direction: column; gap: 4px; font-size: 12px;">
+                  <!-- Memória de cálculo do resgate de hoje preenchida via JS -->
+                </div>
+              </div>
+
+              <!-- Projeção do próximo resgate -->
+              <div style="background: var(--bg-input, rgba(0,0,0,0.2)); border: 1px solid var(--border-color, #374151); border-radius: 6px; padding: 12px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-size: 12px; color: var(--text-muted); font-weight: 700;">Próximo resgate:</span>
+                  <span style="font-size: 13px; font-weight: 800; color: var(--text-main);" id="summary-daily-next-streak">--</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-size: 12px; color: var(--text-muted);">Estimativa:</span>
+                  <span style="font-size: 15px; font-weight: 900; color: #22c55e;" id="summary-daily-estimate">--</span>
+                </div>
+                <div id="summary-daily-projection-breakdown" style="display: flex; flex-direction: column; gap: 4px; font-size: 12px;">
+                  <!-- Memória de cálculo da projeção preenchida via JS -->
+                </div>
+              </div>
+            </div>
+
             <!-- Card 1: Divórcios Diários e Diminishing Returns -->
             <div class="summary-card" style="background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 16px; box-shadow: var(--shadow-retro-sm);">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color, #2d241e);">
@@ -2319,7 +2362,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261210-harem-sort-date"></script>
+  <script src="/js/user.js?v=20261210-resumo-diario"></script>
   <script src="/js/chat.js?v=20261201-chat-agrupado"></script>
 </body>
 </html>

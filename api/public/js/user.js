@@ -8491,6 +8491,9 @@ async function loadHaremSummary(forceRefresh = false) {
 function renderHaremSummary(data) {
   if (!data) return;
 
+  // 0. Resgate diário de Zinthos (!mu-diario)
+  renderDailyRewardCard(data.dailyReward);
+
   // 1. Timers de Reset
   startSummaryCountdowns(data.dailyCycle?.secondsUntilReset, data.weeklyCycle?.secondsUntilReset);
 
@@ -8662,6 +8665,100 @@ function renderHaremSummary(data) {
   if (mRec) mRec.textContent = market.pendingOffersReceived || 0;
   const mSent = document.getElementById('summary-market-offers-sent');
   if (mSent) mSent.textContent = market.pendingOffersSent || 0;
+}
+
+// Renderiza o card de resgate diário (!mu-diario): valor resgatado hoje com a
+// memória de cálculo e a projeção do próximo resgate.
+function renderDailyRewardCard(daily) {
+  const badge = document.getElementById('summary-daily-status-badge');
+  const claimedBox = document.getElementById('summary-daily-claimed-box');
+  if (!badge || !daily) return;
+
+  const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
+  const next = daily.nextClaim || {};
+  const cfg = daily.config || {};
+  const last = daily.lastClaim || {};
+
+  if (daily.claimedToday) {
+    badge.textContent = `Resgatado · ${fmt(last.amount)}z`;
+    badge.style.background = '#22c55e';
+  } else {
+    badge.textContent = 'Pendente hoje';
+    badge.style.background = '#f59e0b';
+  }
+
+  // Resgate de hoje com a memória de cálculo
+  if (claimedBox) {
+    if (daily.claimedToday && last.amount != null) {
+      claimedBox.classList.remove('hidden');
+      const amountEl = document.getElementById('summary-daily-amount');
+      if (amountEl) amountEl.textContent = fmt(last.amount);
+
+      const streakEl = document.getElementById('summary-daily-streak-text');
+      if (streakEl) {
+        streakEl.textContent = last.streak
+          ? `🔥 Sequência: Dia ${last.streak}/${next.maxStreak || 15} (+${last.bonusPercent ?? 0}% de bônus)`
+          : 'Sequência diária';
+      }
+
+      const breakdownEl = document.getElementById('summary-daily-breakdown');
+      if (breakdownEl) {
+        const rows = [];
+        if (last.baseAmount != null) rows.push([`Base (com variância)`, last.baseAmount]);
+        if (last.streakBonusAmount) rows.push([`Bônus de sequência (+${last.bonusPercent ?? 0}%)`, last.streakBonusAmount]);
+        if (last.wishlistBonusAmount) rows.push([`Bônus de wishlist (${last.wishlistCount ?? 0} itens)`, last.wishlistBonusAmount]);
+        if (last.hostingBonusAmount) rows.push([`Bônus de hospedagem (${last.hostingBonusPercent ?? 0}% de ${fmt(last.hostingFeePaid)}z)`, last.hostingBonusAmount]);
+        breakdownEl.innerHTML = rows
+          .map(([label, value]) => `
+            <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--border-color, #374151);">
+              <span>${escapeHtml(label)}:</span>
+              <span style="font-weight: 700; color: #a855f7;">+${fmt(value)} z</span>
+            </div>
+          `)
+          .join('') + `
+          <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+            <span style="font-weight: 800;">Total recebido:</span>
+            <span style="font-weight: 900; color: #22c55e;">${fmt(last.amount)} z</span>
+          </div>`;
+      }
+    } else {
+      claimedBox.classList.add('hidden');
+    }
+  }
+
+  // Projeção do próximo resgate
+  const nextStreakEl = document.getElementById('summary-daily-next-streak');
+  if (nextStreakEl) {
+    nextStreakEl.textContent = `Dia ${next.streak ?? '?'}/${next.maxStreak || 15} (+${next.streakBonusPercent ?? 0}%)`;
+  }
+
+  const estimateEl = document.getElementById('summary-daily-estimate');
+  if (estimateEl && next.estimatedMid != null) {
+    estimateEl.textContent = next.estimatedMin === next.estimatedMax
+      ? `${fmt(next.estimatedMid)} Zinthos`
+      : `${fmt(next.estimatedMin)} – ${fmt(next.estimatedMax)} Zinthos`;
+  }
+
+  const projEl = document.getElementById('summary-daily-projection-breakdown');
+  if (projEl) {
+    const rows = [];
+    rows.push([`Base (${fmt(cfg.dailyAmount || 300)} ± ${fmt(cfg.variance || 150)}, mín. ${fmt(cfg.minBase || 100)})`, `${fmt(next.baseMin)} – ${fmt(next.baseMax)}`]);
+    if (next.streakBonusAmount) rows.push([`Bônus de sequência (+${next.streakBonusPercent ?? 0}%)`, `+${fmt(next.streakBonusAmount)} z`]);
+    if (next.wishlistBonusAmount) rows.push([`Bônus de wishlist (${next.wishlistCount ?? 0} itens, máx. ${Math.round((next.wishlistMultiplier ?? 1) * 100)}%)`, `+${fmt(next.wishlistBonusAmount)} z`]);
+    if (next.hostingBonusAmount) rows.push([`Bônus de hospedagem (${next.hostingBonusPercent ?? 0}% de ${fmt(next.hostingFeePaid)}z)`, `+${fmt(next.hostingBonusAmount)} z`]);
+    projEl.innerHTML = rows
+      .map(([label, value]) => `
+        <div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--border-color, #374151);">
+          <span>${escapeHtml(label)}:</span>
+          <span style="font-weight: 700;">${escapeHtml(String(value))}</span>
+        </div>
+      `)
+      .join('') + `
+      <div style="display: flex; justify-content: space-between; padding: 3px 0;">
+        <span style="font-weight: 800;">Estimativa central:</span>
+        <span style="font-weight: 900; color: #22c55e;">${fmt(next.estimatedMid)} z</span>
+      </div>`;
+  }
 }
 
 function startSummaryCountdowns(dailySeconds, weeklySeconds) {
