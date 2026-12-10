@@ -17,7 +17,15 @@ import { transcendRequiredPhrase, transcendConfirmationMatches } from '../../uti
 import { CollectionService } from '../../services/CollectionService.js';
 import { UserService } from '../../services/UserService.js';
 import { CooldownService } from '../../services/CooldownService.js';
-import { KakeraService } from '../../services/KakeraService.js';
+import {
+  KakeraService,
+  DAILY_STREAK_MAX_DAYS,
+  DAILY_STREAK_BONUS_PERCENT,
+  DAILY_HOSTING_BONUS_PERCENT,
+  DAILY_MIN_BASE_AMOUNT,
+  WISHLIST_DAILY_BONUS_DIVISOR,
+  WISHLIST_DAILY_MULTIPLIER_CAP,
+} from '../../services/KakeraService.js';
 import { MarryService } from '../../services/MarryService.js';
 import { RollService } from '../../services/RollService.js';
 import { verifyApiKey } from '../../plugins/auth.js';
@@ -2173,7 +2181,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.get('/api/web/user/:publicId/summary', {
     schema: {
-      description: 'Retorna estatísticas consolidadas do usuário: divórcios diários com DR, casamentos, custos de hospedagem, classificados e DR de lendários',
+      description: 'Retorna estatísticas consolidadas do usuário: divórcios diários com DR, casamentos, custos de hospedagem, classificados, DR de lendários e o resgate diário (!mu-diario) com a memória de cálculo',
       tags: ['Usuário (Web)'],
       params: {
         type: 'object',
@@ -2332,11 +2340,26 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         };
       }
 
-      // Soulmate (10 chaves ou registro) cobrado à parte, como no HostingFeeService
-      const soulmateRows = await fastify.prisma.soulmate.findMany({
-        where: { userId },
-        select: { characterId: true },
-      });
+      // Soulmate (10 chaves ou registro) cobrado à parte, como no HostingFeeService,
+      // junto das consultas do resgate diário (!mu-diario) em paralelo.
+      const previousCycleStart = new Date(dailyCycle.currentCycleStart.getTime() - 24 * 60 * 60 * 1000);
+      const [soulmateRows, lastDailyTx, dailyWishlistCount, lastHostingTx] = await Promise.all([
+        fastify.prisma.soulmate.findMany({
+          where: { userId },
+          select: { characterId: true },
+        }),
+        fastify.prisma.kakeraTransaction.findFirst({
+          where: { userId, reason: 'DAILY_REWARD' },
+          orderBy: { createdAt: 'desc' },
+          select: { amount: true, createdAt: true, metadata: true },
+        }),
+        fastify.prisma.wishlistEntry.count({ where: { userId } }),
+        fastify.prisma.kakeraTransaction.findFirst({
+          where: { userId, reason: 'HOSTING_FEE', createdAt: { gte: previousCycleStart } },
+          orderBy: { createdAt: 'desc' },
+          select: { amount: true, metadata: true },
+        }),
+      ]);
       const soulmateSet = new Set(soulmateRows.map((s) => s.characterId));
       const soulmateKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
       const chargedEntries = totalHaremEntries
@@ -2350,6 +2373,56 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const rarityCosts = hostingComputed.costs;
       const countedWaifus = chargedEntries.length;
       const totalDailyCost = hostingComputed.totalCost;
+
+      const claimedToday = Boolean(
+        lastDailyTx && new Date(lastDailyTx.createdAt).getTime() >= dailyCycle.currentCycleStart.getTime()
+      );
+      const lastDailyMeta = (lastDailyTx?.metadata || {}) as any;
+
+      // Sequência do próximo resgate (mesma regra do claimDaily/nextStreak)
+      const nextStreak = lastDailyTx
+        ? kakeraService.nextStreak(lastDailyTx, dailyCycle.currentCycleStart)
+        : 1;
+      const nextStreakBonusPercent = DAILY_STREAK_BONUS_PERCENT[nextStreak] ?? 0;
+
+      // Faixa da base do próximo resgate (base ± variância, com piso)
+      const nextBaseMid = Math.max(DAILY_MIN_BASE_AMOUNT, Math.round(config.DAILY_KAKERA_AMOUNT));
+      const nextBaseMin = Math.max(DAILY_MIN_BASE_AMOUNT, Math.round(config.DAILY_KAKERA_AMOUNT - config.DAILY_KAKERA_VARIANCE));
+      const nextBaseMax = Math.max(DAILY_MIN_BASE_AMOUNT, Math.round(config.DAILY_KAKERA_AMOUNT + config.DAILY_KAKERA_VARIANCE));
+
+      // Bônus da wishlist no próximo resgate
+      const nextWishlistMultiplier = Math.min(
+        WISHLIST_DAILY_MULTIPLIER_CAP,
+        1 + dailyWishlistCount / WISHLIST_DAILY_BONUS_DIVISOR
+      );
+      const nextWishlistBonusAmount = Math.round(nextBaseMid * (dailyWishlistCount / WISHLIST_DAILY_BONUS_DIVISOR));
+
+      // Bônus de hospedagem no próximo resgate (% da última taxa ativa paga)
+      const nextHostingBonusPercent = DAILY_HOSTING_BONUS_PERCENT[nextStreak] ?? 0;
+      let nextHostingFeePaid = 0;
+      if (nextHostingBonusPercent > 0) {
+        const isInactiveFee = Boolean((lastHostingTx?.metadata as any)?.isInactive);
+        if (lastHostingTx && !isInactiveFee) {
+          nextHostingFeePaid = Math.max(0, -lastHostingTx.amount);
+        }
+      }
+      const nextHostingBonusAmount = Math.round(nextHostingFeePaid * (nextHostingBonusPercent / 100));
+
+      const nextStreakBonusAmount = Math.round(nextBaseMid * (nextStreakBonusPercent / 100));
+      const estimateForBase = (base: number) =>
+        base
+        + Math.round(base * (nextStreakBonusPercent / 100))
+        + Math.round(base * (dailyWishlistCount / WISHLIST_DAILY_BONUS_DIVISOR))
+        + nextHostingBonusAmount;
+      const nextEstimateMin = estimateForBase(nextBaseMin);
+      const nextEstimateMid = estimateForBase(nextBaseMid);
+      const nextEstimateMax = estimateForBase(nextBaseMax);
+
+      setAttrs({
+        'waifu.daily.claimed_today': claimedToday,
+        'waifu.daily.projection_streak': nextStreak,
+        'waifu.daily.projection_amount': nextEstimateMid,
+      });
 
       return reply.send({
         success: true,
@@ -2398,6 +2471,51 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             counts: rarityCounts,
             costs: rarityCosts,
             totalWaifus: countedWaifus,
+          },
+          dailyReward: {
+            claimedToday,
+            claimedAt: claimedToday && lastDailyTx ? lastDailyTx.createdAt.toISOString() : null,
+            lastClaim: lastDailyTx
+              ? {
+                  amount: lastDailyTx.amount,
+                  streak: typeof lastDailyMeta.streak === 'number' ? lastDailyMeta.streak : null,
+                  baseAmount: typeof lastDailyMeta.baseAmount === 'number' ? lastDailyMeta.baseAmount : null,
+                  streakBonusAmount: typeof lastDailyMeta.streakBonusAmount === 'number' ? lastDailyMeta.streakBonusAmount : null,
+                  bonusPercent: typeof lastDailyMeta.bonusPercent === 'number' ? lastDailyMeta.bonusPercent : null,
+                  wishlistCount: typeof lastDailyMeta.wishlistCount === 'number' ? lastDailyMeta.wishlistCount : null,
+                  wishlistBonusAmount: typeof lastDailyMeta.wishlistBonusAmount === 'number' ? lastDailyMeta.wishlistBonusAmount : null,
+                  hostingFeePaid: typeof lastDailyMeta.hostingFeePaid === 'number' ? lastDailyMeta.hostingFeePaid : null,
+                  hostingBonusPercent: typeof lastDailyMeta.hostingBonusPercent === 'number' ? lastDailyMeta.hostingBonusPercent : null,
+                  hostingBonusAmount: typeof lastDailyMeta.hostingBonusAmount === 'number' ? lastDailyMeta.hostingBonusAmount : null,
+                }
+              : null,
+            nextClaim: {
+              streak: nextStreak,
+              maxStreak: DAILY_STREAK_MAX_DAYS,
+              streakBonusPercent: nextStreakBonusPercent,
+              streakBonusAmount: nextStreakBonusAmount,
+              baseMin: nextBaseMin,
+              baseMid: nextBaseMid,
+              baseMax: nextBaseMax,
+              wishlistCount: dailyWishlistCount,
+              wishlistMultiplier: nextWishlistMultiplier,
+              wishlistBonusAmount: nextWishlistBonusAmount,
+              hostingBonusPercent: nextHostingBonusPercent,
+              hostingFeePaid: nextHostingFeePaid,
+              hostingBonusAmount: nextHostingBonusAmount,
+              estimatedMin: nextEstimateMin,
+              estimatedMid: nextEstimateMid,
+              estimatedMax: nextEstimateMax,
+            },
+            config: {
+              dailyAmount: config.DAILY_KAKERA_AMOUNT,
+              variance: config.DAILY_KAKERA_VARIANCE,
+              minBase: DAILY_MIN_BASE_AMOUNT,
+              currencyName: config.CURRENCY_NAME,
+              currencyEmoji: config.CURRENCY_EMOJI,
+              streakBonusPercents: DAILY_STREAK_BONUS_PERCENT,
+              hostingBonusPercents: DAILY_HOSTING_BONUS_PERCENT,
+            },
           },
         },
       });
