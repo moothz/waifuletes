@@ -233,6 +233,8 @@ export interface WeightCalculationParams {
   bonuses?: RollBonuses;
   investmentShares?: number;
   weeklyLegendaryMultiplier?: number;
+  legendaryPityMultiplier?: number;
+  cotaPityBonus?: number;
   rollRankWeight?: number;
 }
 
@@ -283,6 +285,58 @@ export function getCotaRollMultiplier(rarity: Rarity, shares: number): number {
   return curve[idx] ?? 1;
 }
 
+/**
+ * Calcula o multiplicador de pity semanal para personagens Lendários.
+ * Ex: +50%/semana até 4 semanas -> 1.0x (0 sem), 1.5x (1), 2.0x (2), 2.5x (3), 3.0x (4).
+ */
+export function calculateLegendaryPityMultiplier(
+  weeksWithoutFreeLegendary: number,
+  stepPercent: number = config.ROLL_LEGENDARY_PITY_STEP_PERCENT,
+  maxWeeks: number = config.ROLL_LEGENDARY_PITY_MAX_WEEKS
+): number {
+  if (maxWeeks <= 0 || stepPercent <= 0 || weeksWithoutFreeLegendary <= 0) return 1.0;
+  const clampedWeeks = Math.max(0, Math.min(maxWeeks, Math.floor(weeksWithoutFreeLegendary)));
+  return Number((1 + (clampedWeeks * stepPercent) / 100).toFixed(4));
+}
+
+/**
+ * Calcula o teto efetivo de chance de Lendários no roll considerando o pity semanal.
+ * Com 0 semanas, mantém o baseCap (ex: 0.80%). Com pity ativo, escala até maxPityCapPercent (ex: 2.0%).
+ */
+export function calculateEffectiveLegendaryCap(
+  baseCap: number,
+  legendaryPityMultiplier: number = 1.0,
+  maxPityCapPercent: number = config.ROLL_LEGENDARY_PITY_CAP_PERCENT
+): number {
+  if (baseCap >= 1.0) return 1.0;
+  if (legendaryPityMultiplier <= 1.0) return baseCap;
+  const maxCapFraction = Math.max(baseCap, Math.min(0.10, maxPityCapPercent / 100));
+  return Math.min(maxCapFraction, baseCap * legendaryPityMultiplier);
+}
+
+/**
+ * Calcula o bônus adicional de pity semanal para personagens com cotas investidas (qualquer raridade).
+ * - Personagem solteiro: +50% por cota por semana (até +150%/sem com 3 cotas).
+ * - Personagem já casado com o jogador: +75% por cota por semana (até +225%/sem com 3 cotas).
+ * Retorna o incremento aditivo (0.0 quando sem pity ou sem cotas), somado ao multiplicador base 1.0
+ * e ao bônus de pity lendário quando aplicável.
+ */
+export function calculateCotaPityBonus(
+  weeksWithoutRolling: number,
+  shares: number,
+  isOwner: boolean = false,
+  freeStepPercent: number = config.ROLL_COTA_PITY_STEP_FREE_PERCENT,
+  marriedStepPercent: number = config.ROLL_COTA_PITY_STEP_MARRIED_PERCENT,
+  maxWeeks: number = config.ROLL_COTA_PITY_MAX_WEEKS
+): number {
+  if (maxWeeks <= 0 || weeksWithoutRolling <= 0 || !shares || shares <= 0) return 0;
+  const clampedWeeks = Math.max(0, Math.min(maxWeeks, Math.floor(weeksWithoutRolling)));
+  const clampedShares = Math.max(0, Math.min(3, Math.floor(shares)));
+  const stepPercent = isOwner ? marriedStepPercent : freeStepPercent;
+  if (stepPercent <= 0) return 0;
+  return Number(((clampedWeeks * clampedShares * stepPercent) / 100).toFixed(4));
+}
+
 export function calculateCharacterWeight(params: WeightCalculationParams): number {
   if (params.baseRarity === 'LEGENDARY' && params.weeklyLegendaryMultiplier !== undefined && params.weeklyLegendaryMultiplier <= 0) {
     return 0;
@@ -321,6 +375,20 @@ export function calculateCharacterWeight(params: WeightCalculationParams): numbe
   // Multiplicador de Cotas de Investimento por raridade (configurável via .env COTA_ROLL_MULT_*)
   if (params.investmentShares && params.investmentShares > 0) {
     finalWeight *= getCotaRollMultiplier(params.baseRarity, params.investmentShares);
+  }
+
+  // Pity semanal: soma o bônus de semanas sem lendário (se LEGENDARY) com o bônus de cota (qualquer raridade)
+  const legPityBonus =
+    params.baseRarity === 'LEGENDARY'
+      ? Math.max(0, (params.legendaryPityMultiplier ?? 1.0) - 1.0)
+      : 0;
+  const cotaPityBonus =
+    params.investmentShares && params.investmentShares > 0
+      ? Math.max(0, params.cotaPityBonus ?? 0)
+      : 0;
+  const totalPityMult = 1 + legPityBonus + cotaPityBonus;
+  if (totalPityMult > 1) {
+    finalWeight *= totalPityMult;
   }
 
   if (typeof params.rollRankWeight === 'number' && params.rollRankWeight > 0) {

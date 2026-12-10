@@ -40,7 +40,7 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     handler: async (_request, reply) => {
-      const CACHE_KEY = 'cache:public:calculator:constants:v3';
+      const CACHE_KEY = 'cache:public:calculator:constants:v4';
       try {
         const cached = await fastify.redis.get(CACHE_KEY);
         if (cached) {
@@ -103,6 +103,13 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
           cotaRollMultipliers,
           legendaryChanceCap: getLegendaryChanceCap(),
           weeklyLegendaryHardCap: config.WEEKLY_LEGENDARY_HARD_CAP,
+          legendaryPityStepPercent: config.ROLL_LEGENDARY_PITY_STEP_PERCENT,
+          legendaryPityMaxWeeks: config.ROLL_LEGENDARY_PITY_MAX_WEEKS,
+          legendaryPityCapPercent: config.ROLL_LEGENDARY_PITY_CAP_PERCENT,
+          pityInactivityDays: config.ROLL_PITY_INACTIVITY_DAYS,
+          cotaPityStepFreePercent: config.ROLL_COTA_PITY_STEP_FREE_PERCENT,
+          cotaPityStepMarriedPercent: config.ROLL_COTA_PITY_STEP_MARRIED_PERCENT,
+          cotaPityMaxWeeks: config.ROLL_COTA_PITY_MAX_WEEKS,
           rollRankMaxDifficulty: config.ROLL_RANK_MAX_DIFFICULTY,
           rollRankRefCutoff: config.ROLL_RANK_REF_CUTOFF,
           rollMaxBase: config.ROLL_MAX_BASE,

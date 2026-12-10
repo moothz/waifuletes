@@ -419,7 +419,13 @@
 
         <div class="cmd-category">Outros limites e regras gerais</div>
         <ul class="cmd-list" style="margin-bottom: 0;">
-          <li>🎲 <strong>Rolls e recarga:</strong> limite base de 9 rolls acumulados, recuperando 1 roll a cada 5 minutos. Bônus de apoiador aceleram a recarga em +2% por roll extra e doações concedem +1 roll máximo a cada R$ 10, até o teto absoluto de <strong>200 rolls</strong>. Sortear um personagem mítico não gasta roll. A probabilidade de obter lendário no sorteio tem teto máximo de 0,80%.</li>
+          <li>🎲 <strong>Rolls e recarga:</strong> limite base de 9 rolls acumulados, recuperando 1 roll a cada 5 minutos. Bônus de apoiador aceleram a recarga em +2% por roll extra e doações concedem +1 roll máximo a cada R$ 10, até o teto absoluto de <strong>200 rolls</strong>. Sortear um personagem mítico não gasta roll. A probabilidade de obter lendário no sorteio tem teto base de <strong class="js-leg-cap">0,80%</strong> (podendo subir até <strong class="js-leg-pity-cap">2,00%</strong> com o bônus semanal acumulado).</li>
+          <li>🍀 <strong>Bônus progressivo semanal (Pity de Lendário e Cotas):</strong> toda <strong>segunda-feira às 04:00 BRT</strong> (mesmo ciclo do limite semanal), jogadores ativos (menos de <strong class="js-pity-inactivity">5</strong> dias de inatividade na hora do reset — ex.: um roll no domingo já libera o bônus) acumulam bônus de sorteio até o limite de <strong class="js-pity-max-weeks">4 semanas</strong>:
+            <ul style="margin: 6px 0 0 18px;">
+              <li><strong>Lendário solteiro:</strong> cada semana sem <em>sortear</em> um personagem lendário solteiro (independente de casar ou não) adiciona <strong>+<span class="js-leg-pity-step">50</span>%</strong> de chance de lendário (até <strong>+<span class="js-leg-pity-max">200</span>%</strong> na 4ª semana) e eleva o teto de lendário de <span class="js-leg-cap">0,80%</span> até <strong class="js-leg-pity-cap">2,00%</strong>. Zera imediatamente ao sortear um lendário solteiro.</li>
+              <li><strong>Cotas de investimento (qualquer raridade):</strong> cada personagem em que você possui cotas acumula pity próprio por semana sem ser sorteado: <strong>+<span class="js-cota-pity-free">50</span>% por cota</strong> (até +<span class="js-cota-pity-free-3">150</span>%/sem com 3 cotas) em personagem solteiro, ou <strong>+<span class="js-cota-pity-married">75</span>% por cota</strong> (até +<span class="js-cota-pity-married-3">225</span>%/sem com 3 cotas) quando você já é casado com o personagem — somando com o bônus de lendário quando aplicável.</li>
+            </ul>
+          </li>
           <li>👑 <strong>Lendários na semana (diminishing returns &amp; hard cap):</strong> além do tempo de espera de 6 horas entre casamentos, cada personagem lendário obtido durante a semana aciona um diminishing returns que reduz progressivamente a probabilidade de novos encontros dessa raridade nos rolls. Ao atingir o teto de <strong>8 lendárias na semana</strong>, a chance é zerada completamente no sorteio (hard cap). O contador semanal reseta toda <strong>segunda-feira às 04:00 BRT</strong>.</li>
           <li>🌟 <strong>Lista de desejos (Wishlist):</strong> suporta até 1.000 personagens. Cada item adiciona +0,1% ao bônus de Zinthos no comando <span class="cmd-code">!mu-diario</span> e aos fragmentos por roll, chegando a 2,0x com a lista completa.</li>
           <li>💖 <strong>Soulmate:</strong> conquistada ao alcançar 10 chaves com o mesmo personagem.</li>
@@ -465,10 +471,10 @@
 
         <div style="background: var(--bg-retro-accent); border: var(--border-retro); border-radius: var(--radius-retro); padding: 14px; margin: 12px 0;">
           <div style="font-weight: 800; margin-bottom: 6px;">1. Chance no Roll</div>
-          <div>$$\text{Peso} = B \times \max\big(1,\; R + (W - 1)\big) \times C \times K_{\text{roll}}$$</div>
+          <div>$$\text{Peso} = B \times \max\big(1,\; R + (W - 1)\big) \times C \times (1 + P_{\text{lend}} + P_{\text{cota}}) \times K_{\text{roll}}$$</div>
           <div>$$\text{Chance (\%)} = \frac{\text{Peso}}{\text{Total do Pool}} \times 100$$</div>
           <p style="font-size: 0.88rem; color: var(--text-muted); margin: 6px 0 0 0;">
-            Em <strong>todas as raridades</strong>, o bônus de doador ($R$) e o de wishlist ($W$) se somam em vez de multiplicar em cascata. Em <strong>Lendários</strong>, o total da raridade tem ainda teto de <strong id="eq-leg-cap">0,80%</strong> por roll.
+            Em <strong>todas as raridades</strong>, o bônus de doador ($R$) e o de wishlist ($W$) se somam em vez de multiplicar em cascata, assim como os bônus semanais de pity ($P_{\text{lend}}$ e $P_{\text{cota}}$). Em <strong>Lendários</strong>, o total da raridade tem teto base de <strong id="eq-leg-cap">0,80%</strong> por roll, podendo subir até <strong class="js-leg-pity-cap">2,00%</strong> conforme as semanas sem sortear um lendário solteiro.
           </p>
         </div>
 
@@ -498,6 +504,7 @@
           <li><strong>$R$ (Doador na raridade):</strong> <code>1x</code> (padrão) até <code>10x</code> para Raros, Épicos e Lendários.</li>
           <li><strong>$W$ (Wishlist):</strong> <code>1x</code> (fora), <code>1,5x</code> (normal) ou até <code>20x</code> (Super Wishlist).</li>
           <li><strong>$C$ (Cotas investidas em livre):</strong> <code>1x</code> sem cotas; com 1, 2 ou 3 cotas, os valores seguem a tabela de cotas e chances (multiplicador de sorteio por raridade, na Seção 3).</li>
+          <li><strong>$P_{\text{lend}}$ e $P_{\text{cota}}$ (Pity semanal, máx. <span class="js-pity-max-weeks">4</span> sem.):</strong> <code>+<span class="js-leg-pity-step">50</span>%/sem</code> sem sortear lendário solteiro; em personagens com cota, <code>+<span class="js-cota-pity-free">50</span>%/cota/sem</code> (solteiro) ou <code>+<span class="js-cota-pity-married">75</span>%/cota/sem</code> (casado com você).</li>
           <li><strong>$K_{\text{roll}}$ (Rank no roll):</strong> de <code>1/7</code> (<code>#1</code>) até <code>1,0</code> (rank <code>20.000+</code>).</li>
           <li><strong>$\text{Base}$ (4 cotas):</strong> <code id="eq-days-desc">Dias da raridade × 21.000 Zinthos</code>.</li>
           <li><strong>$I$ (Inflação):</strong> $1 + \alpha \cdot \ln(\text{Zinthos circulando} / 4\text{M})$.</li>
@@ -559,7 +566,24 @@
         const fmt = (n) => Math.round(n).toLocaleString('pt-BR');
 
         const capEl = document.getElementById('eq-leg-cap');
-        if (capEl) capEl.textContent = `${(c.legendaryChanceCap * 100).toFixed(2)}%`;
+        const capStr = `${(c.legendaryChanceCap * 100).toFixed(2).replace('.', ',')}%`;
+        if (capEl) capEl.textContent = capStr;
+        document.querySelectorAll('.js-leg-cap').forEach((el) => { el.textContent = capStr; });
+        const legPityStep = c.legendaryPityStepPercent ?? 50;
+        const legPityMaxWeeks = c.legendaryPityMaxWeeks ?? 4;
+        const legPityCap = c.legendaryPityCapPercent ?? 2.0;
+        const pityInact = c.pityInactivityDays ?? 5;
+        const cotaFree = c.cotaPityStepFreePercent ?? 50;
+        const cotaMarried = c.cotaPityStepMarriedPercent ?? 75;
+        document.querySelectorAll('.js-leg-pity-step').forEach((el) => { el.textContent = String(legPityStep); });
+        document.querySelectorAll('.js-leg-pity-max').forEach((el) => { el.textContent = String(legPityStep * legPityMaxWeeks); });
+        document.querySelectorAll('.js-pity-max-weeks').forEach((el) => { el.textContent = String(legPityMaxWeeks); });
+        document.querySelectorAll('.js-leg-pity-cap').forEach((el) => { el.textContent = `${legPityCap.toFixed(2).replace('.', ',')}%`; });
+        document.querySelectorAll('.js-pity-inactivity').forEach((el) => { el.textContent = String(pityInact); });
+        document.querySelectorAll('.js-cota-pity-free').forEach((el) => { el.textContent = String(cotaFree); });
+        document.querySelectorAll('.js-cota-pity-free-3').forEach((el) => { el.textContent = String(cotaFree * 3); });
+        document.querySelectorAll('.js-cota-pity-married').forEach((el) => { el.textContent = String(cotaMarried); });
+        document.querySelectorAll('.js-cota-pity-married-3').forEach((el) => { el.textContent = String(cotaMarried * 3); });
 
         const rmaxEl = document.getElementById('eq-rmax');
         if (rmaxEl) rmaxEl.textContent = `${c.rankMultiplierMax}x`;

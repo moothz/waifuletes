@@ -4,6 +4,8 @@ import { config } from '../config.js';
 import { HostingFeeService } from '../services/HostingFeeService.js';
 import { NotificationService } from '../services/NotificationService.js';
 import { DivorceService } from '../services/DivorceService.js';
+import { RollPityService } from '../services/RollPityService.js';
+import { CooldownService } from '../services/CooldownService.js';
 
 export interface SchedulerHandle {
   stop: () => void;
@@ -45,6 +47,38 @@ export function startHostingFeeScheduler(deps: {
   const notificationService = new NotificationService(deps.prisma);
   const divorceService = new DivorceService(deps.prisma, undefined, deps.redis);
   const hostingFeeService = new HostingFeeService(deps.prisma, deps.redis, notificationService, divorceService);
+  const rollPityService = new RollPityService(deps.prisma, deps.redis);
+  const cooldownService = new CooldownService(deps.redis);
+
+  const isWeeklyResetDay = (now: Date): boolean => {
+    const cycle = cooldownService.getWeeklyCycleInfo(now);
+    const elapsedMs = now.getTime() - cycle.currentCycleStart.getTime();
+    return elapsedMs >= 0 && elapsedMs < 24 * 60 * 60 * 1000;
+  };
+
+  const runWeeklyPityIfMonday = async (now: Date) => {
+    if (!isWeeklyResetDay(now)) return;
+    try {
+      const summary = await rollPityService.runWeeklyRollPity(now);
+      if (!summary.skipped) {
+        deps.logger?.info({ summary }, 'Avaliação semanal de pity de rolls executada com sucesso');
+      }
+    } catch (err: any) {
+      deps.logger?.error({ err: err?.message || err }, 'Falha ao executar avaliação semanal de pity de rolls');
+    }
+  };
+
+  // Se o servidor subir na segunda-feira após o reset das 04:00 BRT e o ciclo semanal ainda não rodou, executa.
+  if (isWeeklyResetDay(new Date())) {
+    rollPityService
+      .isCycleProcessed()
+      .then((done) => {
+        if (!done) return runWeeklyPityIfMonday(new Date());
+      })
+      .catch((err: any) => {
+        deps.logger?.warn({ err: err?.message || err }, 'Falha ao checar pity semanal no startup');
+      });
+  }
 
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
@@ -72,6 +106,7 @@ export function startHostingFeeScheduler(deps: {
           deps.logger?.error({ err: err?.message || err }, 'Falha ao executar taxa diária de hospedagem agendada');
         }
       } finally {
+        await runWeeklyPityIfMonday(new Date());
         scheduleNext();
       }
     }, delayMs);
