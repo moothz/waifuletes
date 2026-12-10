@@ -44,6 +44,14 @@ const envSchema = z.object({
   ROLL_REGEN_ACCEL_FACTOR: z.coerce.number().default(20), // Dividido por 1000 (20 = 0.020)
   ROLL_LEGENDARY_CHANCE_CAP: z.coerce.number().default(80), // 0 a 10000 (80 = 0.80%, 1 = 0.01%, 10000 = 10%)
   WEEKLY_LEGENDARY_HARD_CAP: z.coerce.number().default(8), // Teto semanal de Lendárias obtidas por jogador no roll (8 = 0% de chance após a 8ª)
+  // Pity semanal de roll (lendários solteiros e cotas)
+  ROLL_LEGENDARY_PITY_STEP_PERCENT: z.coerce.number().min(0).max(500).default(50), // +50% por semana sem sortear lendário solteiro
+  ROLL_LEGENDARY_PITY_MAX_WEEKS: z.coerce.number().int().min(0).max(52).default(4), // Máximo de 4 semanas (+200% = 3x)
+  ROLL_LEGENDARY_PITY_CAP_PERCENT: z.coerce.number().min(0).max(10).default(2.0), // Teto máximo da chance de lendário com pity (2.0%)
+  ROLL_PITY_INACTIVITY_DAYS: z.coerce.number().int().min(1).max(30).default(5), // Inativo >= 5 dias no reset semanal não ganha bônus
+  ROLL_COTA_PITY_STEP_FREE_PERCENT: z.coerce.number().min(0).max(500).default(50), // +50% por cota por semana (solteiro)
+  ROLL_COTA_PITY_STEP_MARRIED_PERCENT: z.coerce.number().min(0).max(500).default(75), // +75% por cota por semana (casado com o jogador)
+  ROLL_COTA_PITY_MAX_WEEKS: z.coerce.number().int().min(0).max(52).default(4), // Máximo de 4 semanas de pity por cota
   ROLL_SCRAP_BONUS_FACTOR: z.coerce.number().default(0.3), // Bônus por rolls disponíveis (~15% do valor original de 2.0)
   ROLL_SCRAP_BONUS_CAP: z.coerce.number().default(150), // Teto máximo do bônus de rolls disponíveis
   ROLL_RANK_MAX_DIFFICULTY: z.coerce.number().default(7.0),

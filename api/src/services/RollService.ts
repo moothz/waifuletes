@@ -5,6 +5,9 @@ import {
   calculateCharacterWeight,
   calculateRollRankWeight,
   calculateWeeklyLegendaryMultiplier,
+  calculateLegendaryPityMultiplier,
+  calculateEffectiveLegendaryCap,
+  calculateCotaPityBonus,
   RARITY_DIVORCE_VALUES,
   KAKERA_CRYSTAL_BASE,
   KAKERA_CRYSTAL_KEY_BONUS,
@@ -226,7 +229,7 @@ export class RollService {
       setAttrs({ 'waifu.pool.size': this.inMemoryPool.length, 'waifu.pool.source': poolSource });
 
       // 3. Consultas secundárias leves em paralelo
-      const [disabledRecords, wishlistRecords, claimedRecords, totalClaims, investmentRecords, weeklyLegCount] = await withSpan('roll context.load', {}, () => Promise.all([
+      const [disabledRecords, wishlistRecords, claimedRecords, totalClaims, investmentRecords, weeklyLegCount, userPityRow] = await withSpan('roll context.load', {}, () => Promise.all([
         this.prisma.groupDisabledSeries.findMany({
           where: { groupId },
           select: { characterId: true },
@@ -239,15 +242,37 @@ export class RollService {
         this.getTotalClaims(),
         this.prisma.characterInvestment.findMany({
           where: { userId },
-          select: { characterId: true, shares: true },
+          select: { characterId: true, shares: true, pityWeeks: true },
         }),
         this.getWeeklyLegendaryCount(userId),
+        this.prisma.user.findUnique({
+          where: { id: userId },
+          select: { legendaryPityWeeks: true },
+        }),
       ]));
 
+      const ownedInvestmentIds = new Set<string>();
+      if (investmentRecords.length > 0) {
+        const ownedRows = await this.prisma.haremEntry.findMany({
+          where: {
+            userId,
+            characterId: { in: investmentRecords.map((i) => i.characterId) },
+          },
+          select: { characterId: true },
+        });
+        for (const r of ownedRows) ownedInvestmentIds.add(r.characterId);
+      }
+
       const weeklyLegMultiplier = calculateWeeklyLegendaryMultiplier(weeklyLegCount, config.WEEKLY_LEGENDARY_HARD_CAP);
+      const legendaryPityWeeks = Math.max(0, Math.min(config.ROLL_LEGENDARY_PITY_MAX_WEEKS, userPityRow?.legendaryPityWeeks ?? 0));
+      const legendaryPityMultiplier = calculateLegendaryPityMultiplier(legendaryPityWeeks);
+      const effectiveLegCap = calculateEffectiveLegendaryCap(getLegendaryChanceCap(), legendaryPityMultiplier);
       setAttrs({
         'waifu.roll.weekly_legendaries': weeklyLegCount,
         'waifu.roll.weekly_leg_multiplier': weeklyLegMultiplier,
+        'waifu.roll.legendary_pity_weeks': legendaryPityWeeks,
+        'waifu.roll.legendary_pity_multiplier': legendaryPityMultiplier,
+        'waifu.roll.effective_leg_cap': effectiveLegCap,
         'waifu.roll.excluded_count': options.excludeCharacterIds?.length ?? 0,
       }, rollSpan);
 
@@ -263,6 +288,7 @@ export class RollService {
       const wishMap = new Map(wishlistRecords.map((w) => [w.characterId, w.isStarWish]));
       const claimedMap = new Map(claimedRecords.map((c) => [c.id, c.claimCount]));
       const investmentMap = new Map(investmentRecords.map((i) => [i.characterId, i.shares]));
+      const investmentPityMap = new Map(investmentRecords.map((i) => [i.characterId, i.pityWeeks ?? 0]));
 
       // 4-5. Filtragem do pool em memória + pesos + sorteio (CPU pura sobre ~200 mil itens)
       const picked = withSpan('roll pool.select', {}, (span) => {
@@ -331,6 +357,10 @@ export class RollService {
             if (isLegBlocked && effectiveRarity === 'LEGENDARY') {
               continue;
             }
+            const cotaPityWeeks = shares > 0 ? (investmentPityMap.get(char.id) ?? 0) : 0;
+            const cotaPityBonus = shares > 0
+              ? calculateCotaPityBonus(cotaPityWeeks, shares, ownedInvestmentIds.has(char.id))
+              : 0;
             const weight = calculateCharacterWeight({
               baseRarity: effectiveRarity,
               claimCount,
@@ -340,6 +370,8 @@ export class RollService {
               bonuses,
               investmentShares: shares,
               weeklyLegendaryMultiplier: effectiveRarity === 'LEGENDARY' ? weeklyLegMultiplier : undefined,
+              legendaryPityMultiplier: effectiveRarity === 'LEGENDARY' ? legendaryPityMultiplier : undefined,
+              cotaPityBonus: shares > 0 ? cotaPityBonus : undefined,
               rollRankWeight: rankWeight / config.ROLL_RANK_MAX_DIFFICULTY,
             });
             if (weight > 0) {
@@ -362,7 +394,10 @@ export class RollService {
           EPIC: RARITY_BASE_WEIGHTS.EPIC * (bonuses?.rarityMultipliers?.EPIC ?? 1.0),
           LEGENDARY: isLegBlocked
             ? 0
-            : RARITY_BASE_WEIGHTS.LEGENDARY * (bonuses?.rarityMultipliers?.LEGENDARY ?? 1.0) * weeklyLegMultiplier,
+            : RARITY_BASE_WEIGHTS.LEGENDARY *
+              (bonuses?.rarityMultipliers?.LEGENDARY ?? 1.0) *
+              weeklyLegMultiplier *
+              legendaryPityMultiplier,
         };
 
         const normalTierWeights: { rarity: Rarity; totalWeight: number }[] = [];
@@ -381,11 +416,11 @@ export class RollService {
           }
         }
 
-        // Aplicação do Cap Máximo de Chance para Lendários (ex: 0.8% escalado proporcionalmente por diminishing returns)
+        // Aplicação do Cap Máximo de Chance para Lendários (ex: 0.80% base, podendo subir até 2.00% com pity semanal)
         const currentLegWeight = specialLegWeight + normalLegWeight;
         const initialGrandTotal = specialTotalWeight + normalTotalWeight;
         const nonLegWeight = initialGrandTotal - currentLegWeight;
-        const legCapFraction = isLegBlocked ? 0 : getLegendaryChanceCap() * weeklyLegMultiplier;
+        const legCapFraction = isLegBlocked ? 0 : effectiveLegCap * weeklyLegMultiplier;
 
         if (nonLegWeight > 0 && currentLegWeight > 0 && legCapFraction < 1.0) {
           const currentLegFraction = currentLegWeight / initialGrandTotal;
@@ -816,6 +851,42 @@ export class RollService {
       const lockExpiresAt = !isClaimed && !instantMarriage ? new Date(now + config.CLAIM_LOCK_SECONDS * 1000) : null;
       const nextRollAt = new Date(now + config.COOLDOWN_ROLL_SECONDS * 1000);
 
+      // 8.5. Atualização do pity semanal após o sorteio:
+      // - Lendário SOLTEIRO sorteado (independente de casar ou não) zera o pity de lendário e marca o ciclo atual.
+      // - Personagem com cota já casado com o jogador sorteado zera o pity daquela cota e marca o ciclo atual.
+      let legendaryPityResetNow = false;
+      const rolledFreeLegendary = chosen.baseRarity === 'LEGENDARY' && !chosen.isMythic && !isClaimed;
+      const rolledOwnedWithCota = rollerShares > 0 && isOwner;
+      if (rolledFreeLegendary || rolledOwnedWithCota) {
+        const weeklyCycleStart = this.cooldownService.getWeeklyCycleInfo(new Date(now)).currentCycleStart;
+        try {
+          if (rolledFreeLegendary) {
+            await this.prisma.user.update({
+              where: { id: userId },
+              data: {
+                legendaryPityWeeks: 0,
+                rolledFreeLegendaryInCycle: weeklyCycleStart,
+                legendaryPityUpdatedCycle: weeklyCycleStart,
+              },
+            });
+            legendaryPityResetNow = legendaryPityWeeks > 0;
+          }
+          if (rolledOwnedWithCota) {
+            await this.prisma.characterInvestment.updateMany({
+              where: { userId, characterId: chosen.id },
+              data: {
+                pityWeeks: 0,
+                rolledInCycle: weeklyCycleStart,
+                pityUpdatedCycle: weeklyCycleStart,
+              },
+            });
+          }
+        } catch (pityErr: any) {
+          // Não deve falhar nem estornar um roll já concluído
+          console.warn('[RollService] Falha ao atualizar pity semanal pós-roll:', pityErr?.message || pityErr);
+        }
+      }
+
       return {
         success: true,
         data: {
@@ -889,6 +960,13 @@ export class RollService {
           fullRechargeSeconds: rollsState.fullRechargeSeconds,
           fullRechargeAt: rollsState.fullRechargeAt,
           regenSeconds: rollsState.regenSeconds,
+          pity: {
+            legendaryWeeks: legendaryPityResetNow ? 0 : legendaryPityWeeks,
+            legendaryWeeksBeforeRoll: legendaryPityWeeks,
+            legendaryMultiplier: legendaryPityMultiplier,
+            effectiveLegCap,
+            legendaryResetNow: legendaryPityResetNow,
+          },
           dailyMarryLimit: {
             rarity: chosen.baseRarity,
             // Informativo: uma falha de Redis aqui não pode derrubar um roll já concluído (e estornar o roll)

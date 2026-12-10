@@ -54,6 +54,9 @@ model User {
   // Tipos de notificação mutados: chegam já lidos (sem +1 e sem alerta no dispositivo)
   mutedNotificationTypes NotificationType[] @default([]) @map("muted_notification_types")
   lastActiveAt DateTime?   @map("last_active_at")
+  legendaryPityWeeks         Int       @default(0) @map("legendary_pity_weeks")
+  legendaryPityUpdatedCycle  DateTime? @map("legendary_pity_updated_cycle")
+  rolledFreeLegendaryInCycle DateTime? @map("rolled_free_legendary_in_cycle")
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
@@ -444,9 +447,12 @@ model CharacterInvestment {
   id           String    @id @default(cuid())
   characterId  String
   userId       String
-  shares       Int       @default(1)
-  totalZinthos Int
-  createdAt    DateTime  @default(now())
+  shares           Int       @default(1)
+  totalZinthos     Int
+  pityWeeks        Int       @default(0) @map("pity_weeks")
+  pityUpdatedCycle DateTime? @map("pity_updated_cycle")
+  rolledInCycle    DateTime? @map("rolled_in_cycle")
+  createdAt        DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
   character    Character @relation(fields: [characterId], references: [id], onDelete: Cascade)

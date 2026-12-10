@@ -28,6 +28,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     weeklyLegWrap: document.getElementById('weekly-leg-wrap'),
     weeklyLeg: document.getElementById('weekly-leg'),
     weeklyLegVal: document.getElementById('weekly-leg-val'),
+    legPityWrap: document.getElementById('leg-pity-wrap'),
+    legPity: document.getElementById('leg-pity'),
+    legPityVal: document.getElementById('leg-pity-val'),
+    legPityInfo: document.getElementById('leg-pity-info'),
+    cotaPityWrap: document.getElementById('cota-pity-wrap'),
+    cotaPity: document.getElementById('cota-pity'),
+    cotaPityVal: document.getElementById('cota-pity-val'),
+    cotaPityInfo: document.getElementById('cota-pity-info'),
     rollsDay: document.getElementById('rolls-day'),
     rollsDayVal: document.getElementById('rolls-day-val'),
     zinthosDay: document.getElementById('zinthos-day'),
@@ -60,6 +68,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const json = await res.json();
     if (!json.success) throw new Error('Falha ao carregar constantes');
     state = json.data;
+    if (els.legPity && state.constants.legendaryPityMaxWeeks !== undefined) {
+      els.legPity.max = String(state.constants.legendaryPityMaxWeeks);
+    }
+    if (els.cotaPity && state.constants.cotaPityMaxWeeks !== undefined) {
+      els.cotaPity.max = String(state.constants.cotaPityMaxWeeks);
+    }
     renderConstantsTable();
     syncRankBounds();
     recalculate();
@@ -70,7 +84,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const m = state.macro;
     const rows = [
       ['Pesos base de raridade', `C:${c.rarityBaseWeights.COMMON} · I:${c.rarityBaseWeights.UNCOMMON} · R:${c.rarityBaseWeights.RARE} · E:${c.rarityBaseWeights.EPIC} · L:${c.rarityBaseWeights.LEGENDARY}`, 'Proporção base de cada raridade no sorteio.'],
-      ['Teto de chance Lendária', `${(c.legendaryChanceCap * 100).toFixed(2)}% por roll`, 'Segura a chance máxima de Lendárias mesmo com vários bônus somados.'],
+      ['Teto de chance Lendária', `${(c.legendaryChanceCap * 100).toFixed(2)}% por roll (até ${(c.legendaryPityCapPercent ?? 2.0).toFixed(2)}% com pity)`, 'Segura a chance máxima de Lendárias mesmo com vários bônus somados; sobe temporariamente com semanas sem lendário solteiro.'],
+      ['Pity semanal de Lendário', `+${c.legendaryPityStepPercent ?? 50}%/semana (máx. ${c.legendaryPityMaxWeeks ?? 4} sem = +${(c.legendaryPityStepPercent ?? 50) * (c.legendaryPityMaxWeeks ?? 4)}%)`, `Avaliado toda segunda-feira às 04:00 BRT para ativos (< ${c.pityInactivityDays ?? 5} dias de inatividade). Zera ao sortear um lendário solteiro.`],
+      ['Pity semanal de Cotas', `+${c.cotaPityStepFreePercent ?? 50}%/cota/sem (solteiro) · +${c.cotaPityStepMarriedPercent ?? 75}%/cota/sem (casado), máx. ${c.cotaPityMaxWeeks ?? 4} sem`, 'Bônus próprio por personagem com cotas (qualquer raridade), somado ao bônus de lendário quando aplicável.'],
       ['Hard Cap semanal Lendário', `${c.weeklyLegendaryHardCap} por semana`, 'Reduz a chance a cada Lendária pega na semana e zera ao bater o limite.'],
       ['Dificuldade de Rank no Roll', `1x a ${c.rollRankMaxDifficulty}x (corte #${fmtInt(c.rollRankRefCutoff)})`, 'Deixa personagens do topo do rank até 7x mais difíceis no sorteio.'],
       ['Multiplicador de Rank (Cotas/Divórcio)', `1x a ${c.rankMultiplierMax}x (expoente ${c.rankMultiplierExponent})`, 'Aumenta o divórcio e o piso das cotas para personagens populares.'],
@@ -176,6 +192,34 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? 1.0
         : Math.pow((c.weeklyLegendaryHardCap - weeklyCount) / c.weeklyLegendaryHardCap, 1.5);
 
+    // Pity semanal de lendários solteiros e de cotas
+    const legPityStep = c.legendaryPityStepPercent ?? 50;
+    const legPityMaxW = c.legendaryPityMaxWeeks ?? 4;
+    const legPityCapPct = c.legendaryPityCapPercent ?? 2.0;
+    const legPityWeeks = Math.max(0, Math.min(legPityMaxW, Number(els.legPity?.value) || 0));
+    const legPityMult = 1 + (legPityWeeks * legPityStep) / 100;
+    const maxPityCapFrac = Math.max(c.legendaryChanceCap, Math.min(0.10, legPityCapPct / 100));
+    const effectiveLegCap = legPityMult > 1 ? Math.min(maxPityCapFrac, c.legendaryChanceCap * legPityMult) : c.legendaryChanceCap;
+    if (els.legPityWrap) els.legPityWrap.style.display = rar === 'LEGENDARY' ? 'block' : 'none';
+    if (els.legPityVal) els.legPityVal.textContent = `${legPityWeeks} sem (+${legPityWeeks * legPityStep}%)`;
+    if (els.legPityInfo) {
+      els.legPityInfo.textContent = `Teto efetivo de lendário: ${(effectiveLegCap * 100).toFixed(2).replace('.', ',')}% (máx. ${legPityCapPct.toFixed(2).replace('.', ',')}%).`;
+    }
+
+    const goalMode = els.goalMode.value;
+    const isMarriedGoal = goalMode === 'evolve';
+    const cotaPityMaxW = c.cotaPityMaxWeeks ?? 4;
+    const cotaStepPct = isMarriedGoal ? (c.cotaPityStepMarriedPercent ?? 75) : (c.cotaPityStepFreePercent ?? 50);
+    const cotaPityWeeks = shares > 0 ? Math.max(0, Math.min(cotaPityMaxW, Number(els.cotaPity?.value) || 0)) : 0;
+    const cotaPityBonus = shares > 0 ? (cotaPityWeeks * shares * cotaStepPct) / 100 : 0;
+    if (els.cotaPityWrap) els.cotaPityWrap.style.display = shares > 0 ? 'block' : 'none';
+    if (els.cotaPityVal) els.cotaPityVal.textContent = `${cotaPityWeeks} sem (+${Math.round(cotaPityBonus * 100)}%)`;
+    if (els.cotaPityInfo) {
+      els.cotaPityInfo.textContent = isMarriedGoal
+        ? `Casado: +${cotaStepPct}%/cota/sem (+${shares * cotaStepPct}%/sem com ${shares} cota${shares === 1 ? '' : 's'}).`
+        : `Solteiro: +${cotaStepPct}%/cota/sem (+${shares * cotaStepPct}%/sem com ${shares} cota${shares === 1 ? '' : 's'}).`;
+    }
+
     // Gender filter ratio
     const gFilter = els.genderFilter.value;
     const genderRatio = gFilter === 'FEMALE'
@@ -194,8 +238,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const wishDilution = 1 + (wishSize / Math.max(1, state.pool.totalActive)) * (donor.wishlistMultiplier - 1) * 0.5;
     nonLegPool *= wishDilution;
 
-    const rawLegPool = (state.pool.byRarity.LEGENDARY?.total || 0) * genderRatio * c.rarityBaseWeights.LEGENDARY * donor.rarityMultipliers.LEGENDARY * weeklyMult;
-    const capFrac = weeklyMult <= 0 ? 0 : c.legendaryChanceCap * weeklyMult;
+    const rawLegPool = (state.pool.byRarity.LEGENDARY?.total || 0) * genderRatio * c.rarityBaseWeights.LEGENDARY * donor.rarityMultipliers.LEGENDARY * weeklyMult * legPityMult;
+    const capFrac = weeklyMult <= 0 ? 0 : effectiveLegCap * weeklyMult;
     let legScale = 1.0;
     let effLegPool = rawLegPool;
     if (nonLegPool > 0 && rawLegPool > 0 && capFrac < 1.0 && (rawLegPool / (nonLegPool + rawLegPool)) > capFrac) {
@@ -204,13 +248,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const grandTotal = nonLegPool + effLegPool;
 
-    // Target character weight (desacoplamento unificado: Raridade + (Wishlist - 1))
+    // Target character weight (desacoplamento unificado: Raridade + (Wishlist - 1) e soma de pity)
     const combMult = Math.max(1.0, donor.rarityMultipliers[rar] + Math.max(0, wMult - 1.0));
+    const totalPityMult = 1 + (rar === 'LEGENDARY' ? Math.max(0, legPityMult - 1) : 0) + cotaPityBonus;
     let targetWeight = 0;
     if (rar === 'LEGENDARY') {
-      targetWeight = c.rarityBaseWeights.LEGENDARY * combMult * weeklyMult * shareMult * rollRankWeight * legScale;
+      targetWeight = c.rarityBaseWeights.LEGENDARY * combMult * weeklyMult * shareMult * totalPityMult * rollRankWeight * legScale;
     } else {
-      targetWeight = c.rarityBaseWeights[rar] * combMult * shareMult * rollRankWeight;
+      targetWeight = c.rarityBaseWeights[rar] * combMult * shareMult * totalPityMult * rollRankWeight;
     }
 
     const p1 = grandTotal > 0 && targetWeight > 0 ? targetWeight / (grandTotal + targetWeight) : 0;
@@ -229,7 +274,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     els.resP30.textContent = `Em 30 dias: ${fmtPct(p30)}`;
 
     // Cost via Cotas
-    const goalMode = els.goalMode.value;
     els.keysRow.style.display = goalMode === 'evolve' ? 'flex' : 'none';
 
     const soulmateBase = c.soulmateDivorceValues[rar];
@@ -276,7 +320,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Pretty Equation
     els.eqBox.innerHTML = [
-      `<div><span class="eq-pink">Peso_Roll</span> = Base(<span class="eq-hl">${c.rarityBaseWeights[rar]}</span>) × [Raridade(<span class="eq-hl">${donor.rarityMultipliers[rar]}x</span>) + Wishlist(<span class="eq-hl">+${Math.max(0, wMult - 1).toFixed(1)}x</span>)] × Cotas(<span class="eq-hl">${shareMult}x</span>) × Rank(<span class="eq-hl">${rollRankWeight.toFixed(3)}</span>)${rar === 'LEGENDARY' ? ` × EscalaCap(<span class="eq-hl">${legScale.toFixed(3)}</span>)` : ''} = <span class="eq-ok">${targetWeight.toFixed(2)}</span></div>`,
+      `<div><span class="eq-pink">Peso_Roll</span> = Base(<span class="eq-hl">${c.rarityBaseWeights[rar]}</span>) × [Raridade(<span class="eq-hl">${donor.rarityMultipliers[rar]}x</span>) + Wishlist(<span class="eq-hl">+${Math.max(0, wMult - 1).toFixed(1)}x</span>)] × Cotas(<span class="eq-hl">${shareMult}x</span>) × Pity(<span class="eq-hl">${totalPityMult.toFixed(2)}x</span>) × Rank(<span class="eq-hl">${rollRankWeight.toFixed(3)}</span>)${rar === 'LEGENDARY' ? ` × EscalaCap(<span class="eq-hl">${legScale.toFixed(3)}</span>)` : ''} = <span class="eq-ok">${targetWeight.toFixed(2)}</span></div>`,
       `<div><span class="eq-pink">Chance_1_Roll</span> = ${targetWeight.toFixed(2)} / ${fmtInt(grandTotal + targetWeight)} = <span class="eq-ok">${fmtPct(p1)}</span></div>`,
       `<div><span class="eq-pink">Ref_4_Cotas</span> = max(${fmtInt(info.dynamicPrice)}, (${fmtInt(soulmateBase)} + ${fmtInt(divBase + 10 * keyBonus)} × <span class="eq-hl">${rankMultiplier.toFixed(2)}</span>) × <span class="eq-hl">${m.inflationMultiplier}</span> × <span class="eq-hl">${info.scarcityMultiplier}</span>) = <span class="eq-ok">${fmtInt(refDyn)} Z</span></div>`,
     ].join('');
@@ -343,8 +387,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   [
     els.rankPos, els.goalMode, els.keysCurrent, els.keysTarget,
     els.shares, els.donorReais, els.wishSize, els.inWishlist,
-    els.genderFilter, els.weeklyLeg, els.rollsDay, els.zinthosDay,
-  ].forEach((el) => el.addEventListener('input', recalculate));
+    els.genderFilter, els.weeklyLeg, els.legPity, els.cotaPity, els.rollsDay, els.zinthosDay,
+  ].filter(Boolean).forEach((el) => el.addEventListener('input', recalculate));
 
   document.querySelectorAll('.preset-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
