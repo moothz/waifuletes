@@ -497,3 +497,20 @@ body.dark-mode .chat-mention-none { color: #c4b5fd; }
   margin: 10px 0 0;
   line-height: 1.5;
 }
+
+/* Picker de etiqueta ao lado do botão "Puxar conversa" no harém de outro
+   jogador (user.html). Mesma formatação do botão btn-retro btn-sm; o fundo
+   inline recebe a cor da etiqueta escolhida (branco em "Sem Etiqueta"). */
+#btn-public-label {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  max-width: 170px;
+}
+#btn-public-label option {
+  background: #1f2430;
+  color: #fff;
+  font-weight: 700;
+  text-shadow: none;
+}

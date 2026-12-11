@@ -844,9 +844,100 @@
         });
         header.appendChild(btn);
       }
-    } else if (existing) {
-      existing.remove();
+      ensurePublicLabelPicker(host, savedPublicId);
+    } else {
+      if (existing) existing.remove();
+      ensurePublicLabelPicker(host, savedPublicId);
     }
+  }
+
+  /* ── Picker de etiqueta no harém de outro jogador ─────────────────────────
+     Ao lado do botão "Puxar conversa", um select com as etiquetas do visitante
+     (mesma coleção da aba Comunidade > Etiquetas). Padrão "Sem Etiqueta"
+     (fundo branco); escolher uma etiqueta aplica no dono do harém visitado e
+     "Sem Etiqueta" remove a etiqueta atual. Só o visitante vê o resultado. */
+  let publicLabelPicker = null; // { host, savedPublicId, token, labels, busy }
+
+  function visitorSessionToken(savedPublicId) {
+    return getCookieLocal(`waifu_session_${savedPublicId}`) || getCookieLocal('waifu_session') || localStorage.getItem('waifu_session') || '';
+  }
+
+  function paintPublicLabelSelect(sel, label) {
+    if (label) {
+      sel.style.background = label.color;
+      sel.style.color = '#fff';
+      sel.style.textShadow = '0 1px 2px rgba(0, 0, 0, 0.7)';
+    } else {
+      sel.style.background = '#ffffff';
+      sel.style.color = '#1e293b';
+      sel.style.textShadow = 'none';
+    }
+  }
+
+  async function applyPublicLabel(sel) {
+    const state = publicLabelPicker;
+    if (!state || state.busy) return;
+    const labelId = sel.value;
+    const label = state.labels.find(l => l.id === labelId) || null;
+    state.busy = true;
+    try {
+      const base = `/api/web/user/${encodeURIComponent(state.savedPublicId)}/labels`;
+      const res = labelId
+        ? await Api.post(`${base}/assign?token=${encodeURIComponent(state.token)}`, { token: state.token, targetPublicId: state.host, labelId })
+        : await Api.delete(`${base}/assign/${encodeURIComponent(state.host)}?token=${encodeURIComponent(state.token)}`);
+      if (res?.success) {
+        paintPublicLabelSelect(sel, label);
+        Api.showToast(labelId ? 'Etiqueta aplicada!' : 'Etiqueta removida do jogador.', '🏷️');
+      } else {
+        Api.showToast(res?.error?.message || 'Falha ao aplicar etiqueta.', '❌');
+      }
+    } catch (_) {
+      Api.showToast('Falha ao aplicar etiqueta.', '❌');
+    } finally {
+      state.busy = false;
+    }
+  }
+
+  async function ensurePublicLabelPicker(host, savedPublicId) {
+    const header = document.getElementById('user-header');
+    const publicPanel = document.getElementById('public-panel');
+    const existing = document.getElementById('btn-public-label');
+    const show = Boolean(host && header && publicPanel && !publicPanel.classList.contains('hidden'));
+    const token = savedPublicId ? visitorSessionToken(savedPublicId) : '';
+    if (!show || !savedPublicId || savedPublicId === host || !token) {
+      if (existing) existing.remove();
+      publicLabelPicker = null;
+      return;
+    }
+    if (existing && publicLabelPicker && publicLabelPicker.host === host && publicLabelPicker.savedPublicId === savedPublicId) return;
+    if (existing) existing.remove();
+    publicLabelPicker = null;
+
+    const sel = document.createElement('select');
+    sel.id = 'btn-public-label';
+    sel.className = 'btn-retro btn-sm';
+    sel.style.cssText = 'background:#ffffff;color:#1e293b;text-shadow:none;font-weight:800;';
+    sel.title = 'Etiqueta para este jogador (só você vê)';
+    sel.innerHTML = '<option value="">Sem Etiqueta</option>';
+    header.appendChild(sel);
+    publicLabelPicker = { host, savedPublicId, token, labels: [], busy: false };
+    sel.addEventListener('change', () => applyPublicLabel(sel));
+
+    try {
+      const res = await Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}/labels?token=${encodeURIComponent(token)}`, {}, { cache: 'no-store' });
+      if (!publicLabelPicker || publicLabelPicker.host !== host) return; // picker removido enquanto carregava
+      const labels = res?.success && Array.isArray(res.data?.labels) ? res.data.labels : [];
+      const assignments = res?.success && Array.isArray(res.data?.assignments) ? res.data.assignments : [];
+      publicLabelPicker.labels = labels;
+      if (labels.length) {
+        const current = assignments.find(a => a.targetPublicId === host);
+        sel.innerHTML = '<option value="">Sem Etiqueta</option>' + labels.map(l =>
+          `<option value="${esc(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
+        paintPublicLabelSelect(sel, labels.find(l => l.id === sel.value) || null);
+      } else {
+        sel.title = 'Você ainda não tem etiquetas. Crie na sua página (Comunidade > Etiquetas).';
+      }
+    } catch (_) {}
   }
 
   function handleChatWithParam() {
