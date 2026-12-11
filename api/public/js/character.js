@@ -43,6 +43,8 @@ const CharacterPage = {
   // Checagens de pertencimento do personagem em exibição (perfil slim não traz os arrays)
   myHaremEntryForChar: null,
   inMyWishlist: false,
+  // Badges de etiqueta do visitante (aba Comunidade > Etiquetas): targetPublicId -> { name, color }
+  labelBadgeMap: new Map(),
 
   async init() {
     // 1. Extrai ID do personagem da URL ou da query string
@@ -132,6 +134,8 @@ const CharacterPage = {
       this.charData = res.data;
       if (this.isAuthenticated) {
         await this.loadCharMemberships();
+        // Badges de etiqueta do visitante (aba Comunidade > Etiquetas)
+        await this.loadLabelBadges();
       }
       this.render();
     } catch (err) {
@@ -254,11 +258,13 @@ const CharacterPage = {
         const ownerPublicId = cOwner?.publicId || null;
         const marriedAtText = (typeof Api !== 'undefined' && Api.formatMarriedAt) ? Api.formatMarriedAt(c?.marriedAt) : '';
         const marriedAtSuffix = marriedAtText ? `<div class="married-at-line" style="font-size: 12px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">📅 desde ${marriedAtText}</div>` : '';
+        const ownerLabel = ownerPublicId ? this.labelBadgeMap.get(ownerPublicId) : null;
+        const ownerLabelHtml = ownerLabel ? ` <span class="labels-badge" style="background: ${escapeHtml(ownerLabel.color)};" title="Etiqueta: ${escapeHtml(ownerLabel.name)}">${escapeHtml(ownerLabel.name)}</span>` : '';
         if (ownerPublicId) {
           const ownerHref = typeof Api !== 'undefined' && Api.getShareUrl ? Api.getShareUrl(`/user/${encodeURIComponent(ownerPublicId)}`) : `/user/${encodeURIComponent(ownerPublicId)}`;
-          marriageEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>` + marriedAtSuffix;
+          marriageEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>${ownerLabelHtml}` + marriedAtSuffix;
         } else {
-          marriageEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>` + marriedAtSuffix;
+          marriageEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>${ownerLabelHtml}` + marriedAtSuffix;
         }
       } else {
         marriageEl.innerHTML = `<span style="color: var(--text-success, #22c55e); font-weight: 800;">💍 Solteira(o) (Livre para casamento!)</span>`;
@@ -314,8 +320,40 @@ const CharacterPage = {
     this.currentIndex = 0;
     this.updateCarouselDisplay();
 
+    // Badge de etiqueta do dono: só aparece para quem etiquetou o dono (mapa já carregado em loadCharacterData)
+    this.renderOwnerLabelBadge(cOwner, isMythic);
+
     // Renderiza ações contextuais baseadas em autenticação
     this.renderActions(isClaimed, cOwner);
+  },
+
+  async loadLabelBadges() {
+    this.labelBadgeMap = new Map();
+    if (!this.isAuthenticated || !this.userPublicId || !this.userToken) return;
+    try {
+      const res = await Api.get(`/api/web/user/${encodeURIComponent(this.userPublicId)}/labels?token=${encodeURIComponent(this.userToken)}`);
+      if (res?.success && Array.isArray(res.data?.assignments)) {
+        for (const a of res.data.assignments) {
+          this.labelBadgeMap.set(a.targetPublicId, { name: a.label.name, color: a.label.color });
+        }
+      }
+    } catch (_) {}
+  },
+
+  renderOwnerLabelBadge(cOwner, isMythic) {
+    const wrap = document.querySelector('.char-carousel-wrap');
+    if (!wrap) return;
+    wrap.querySelectorAll('.char-owner-label-badge').forEach(el => el.remove());
+    if (isMythic) return;
+    const ownerPublicId = cOwner?.publicId || null;
+    const label = ownerPublicId ? this.labelBadgeMap.get(ownerPublicId) : null;
+    if (!label) return;
+    const badge = document.createElement('div');
+    badge.className = 'badge-user-label char-owner-label-badge';
+    badge.style.background = label.color;
+    badge.textContent = label.name;
+    badge.title = `Etiqueta: ${label.name}`;
+    wrap.appendChild(badge);
   },
 
   renderActions(isClaimed, cOwner) {

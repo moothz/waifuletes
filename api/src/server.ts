@@ -40,6 +40,7 @@ import { userWebRoutes } from './routes/web/userWebRoutes.js';
 import { adminWebRoutes } from './routes/web/adminWebRoutes.js';
 import { telegramRoutes } from './routes/web/telegramRoutes.js';
 import { chatWebRoutes } from './routes/web/chatWebRoutes.js';
+import { userLabelWebRoutes } from './routes/web/userLabelWebRoutes.js';
 
 // Rotas privadas
 import { privateUserRoutes } from './routes/private/user.js';
@@ -394,6 +395,7 @@ async function buildServer() {
   await fastify.register(adminWebRoutes);
   await fastify.register(telegramRoutes);
   await fastify.register(chatWebRoutes);
+  await fastify.register(userLabelWebRoutes);
 
   // Registro de rotas privadas do bot
   await fastify.register(privateUserRoutes);
