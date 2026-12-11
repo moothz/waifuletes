@@ -2,6 +2,7 @@ import { PrismaClient, Rarity, KakeraReason, OfferStatus } from '@prisma/client'
 import { Redis } from 'ioredis';
 import { DomainError } from '../errors/DomainError.js';
 import { CharacterService } from './CharacterService.js';
+import { CollectionService } from './CollectionService.js';
 import { config, ravenaMarketHeaders, cotaRarityDays, cotaScarcityBetas } from '../config.js';
 import { calculateRankMultiplier, calculateCharacterSharePricing } from '../utils/rarityCalculator.js';
 import { withBusinessSpan, chatIdAttr, userIdAttr, setAttrs } from '../telemetry.js';
@@ -865,6 +866,14 @@ export class MarketInvestmentService {
     });
 
     this.characterService.updateCharacterScore(character.id).catch(() => {});
+
+    // Alocação automática em coleção por regra de série (casamento por 4 cotas)
+    if (result.acquired) {
+      const collectionService = new CollectionService(this.prisma, this.characterService);
+      await collectionService
+        .autoAssignCollectionForCharacter(params.userId, character.id)
+        .catch(() => null);
+    }
 
     if (params.notifyRavena !== false && result.acquired && character.baseRarity === 'LEGENDARY') {
       fetch(`${config.RAVENA_API_URL}/api/market/notify-legendary-marriage`, {
