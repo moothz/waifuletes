@@ -21,6 +21,7 @@ export interface LabelAssignmentDto {
   labelId: string;
   targetPublicId: string;
   targetName: string;
+  targetHaremCount: number;
   label: LabelDto;
 }
 
@@ -44,7 +45,13 @@ export class UserLabelService {
           orderBy: { createdAt: 'desc' },
           include: {
             label: true,
-            target: { select: { publicId: true, name: true } },
+            target: {
+              select: {
+                publicId: true,
+                name: true,
+                _count: { select: { harem: true } },
+              },
+            },
           },
         }),
       ]);
@@ -56,6 +63,7 @@ export class UserLabelService {
           labelId: a.labelId,
           targetPublicId: a.target.publicId,
           targetName: a.target.name,
+          targetHaremCount: a.target._count.harem,
           label: { id: a.label.id, name: a.label.name, color: a.label.color, createdAt: a.label.createdAt },
         })),
       };
@@ -132,7 +140,12 @@ export class UserLabelService {
         this.prisma.userLabel.findFirst({ where: { id: labelId, userId: ownerId } }),
         this.prisma.user.findUnique({
           where: { publicId: targetPublicId },
-          select: { id: true, publicId: true, name: true },
+          select: {
+            id: true,
+            publicId: true,
+            name: true,
+            _count: { select: { harem: true } },
+          },
         }),
       ]);
       if (!label) {
@@ -157,6 +170,7 @@ export class UserLabelService {
         labelId: assignment.labelId,
         targetPublicId: target.publicId,
         targetName: target.name,
+        targetHaremCount: target._count.harem,
         label: { id: label.id, name: label.name, color: label.color, createdAt: label.createdAt },
       };
     });
@@ -183,19 +197,27 @@ export class UserLabelService {
    * Busca jogadores por nome para a atribuição de etiquetas.
    * Expõe apenas publicId e nome (mesmo recorte PII do resto da web).
    */
-  async searchUsers(ownerId: string, query: string): Promise<{ publicId: string; name: string }[]> {
+  async searchUsers(ownerId: string, query: string): Promise<{ publicId: string; name: string; haremCount: number }[]> {
     return withBusinessSpan('labels search-users', { 'waifu.user.id': userIdAttr(ownerId) }, async (span) => {
       const q = query.trim();
       if (!q) return [];
       const users = await this.prisma.user.findMany({
         where: { name: { contains: q, mode: 'insensitive' } },
-        select: { publicId: true, name: true },
+        select: {
+          publicId: true,
+          name: true,
+          _count: { select: { harem: true } },
+        },
         orderBy: { name: 'asc' },
         take: LABEL_LIMITS.maxSearchResults,
       });
       setAttrs({ 'waifu.labels.search_results': users.length }, span);
       setOutcome('ok', undefined, span);
-      return users;
+      return users.map((u) => ({
+        publicId: u.publicId,
+        name: u.name,
+        haremCount: u._count.harem,
+      }));
     });
   }
 

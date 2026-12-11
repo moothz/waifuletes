@@ -756,7 +756,10 @@
 
   function activateChatTab(sub) {
     if (typeof window.activateMainTab === 'function') window.activateMainTab('tab-chat', false);
-    if (typeof window.activateSubTab === 'function') window.activateSubTab('chat-subtabs', sub || currentSub, false);
+    if (typeof window.activateSubTab === 'function') {
+      window.activateSubTab('community-subtabs', 'subtab-community-chats', false);
+      window.activateSubTab('chat-subtabs', sub || currentSub, false);
+    }
     currentSub = sub || currentSub;
     initChat();
     syncPolling();

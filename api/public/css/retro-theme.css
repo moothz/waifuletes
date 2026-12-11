@@ -3894,7 +3894,7 @@ body.dark-mode .notification-mute-btn.is-muted {
    personagens casados com alguém que o dono etiquetou. Só o dono vê. */
 .badge-user-label {
   position: absolute;
-  top: 8px;
+  bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
   max-width: 58%;
