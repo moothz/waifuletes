@@ -50,29 +50,49 @@ export const SOULMATE_DIVORCE_VALUES: Record<Rarity, number> = {
 export const SOULMATE_KEY_KAKERA_BONUS = 21000; // 21.000 Zinthos de bônus por chave para soulmates
 export const KEY_KAKERA_BONUS = 15; // Legado mantido para compatibilidade
 
-// Ranking: pontos das chaves de um personagem ao chegar na 10ª chave, por raridade base.
-// A 1ª chave vem com o casamento e não pontua; cada chave extra vale 1/9 deste valor.
-export const KEY_RANKING_FULL_POINTS: Record<Rarity, number> = {
-  LEGENDARY: 1430,
-  EPIC: 850,
-  RARE: 520,
-  UNCOMMON: 330,
-  COMMON: 130,
+// Ranking: valor base (Faixa 1) de 1 personagem por raridade.
+export const RANKING_BASE_POINTS: Record<Rarity, number> = {
+  LEGENDARY: 200,
+  EPIC: 60,
+  RARE: 20,
+  UNCOMMON: 6,
+  COMMON: 2,
 };
 
-// Ranking: bônus sobre os pontos das chaves quando o personagem vira Soulmate (configurável via .env, padrão +15%)
+// Ranking: fração do valor base da raridade que cada chave extra (2ª em diante) vale (configurável via .env, padrão 0.75)
+export const KEY_RANKING_BASE_FACTOR = config.KEY_RANKING_BASE_FACTOR;
+
+const RANKING_EXTRA_KEYS_MAX = Math.max(1, (config.SOULMATE_KEYS_REQUIRED ?? 10) - 1);
+
+// Ranking: pontos das chaves extras de um personagem ao chegar na 10ª chave, por raridade base.
+// A 1ª chave vem com o casamento e não pontua aqui; cada chave extra vale RANKING_BASE_POINTS[rarity] * KEY_RANKING_BASE_FACTOR.
+export const KEY_RANKING_FULL_POINTS: Record<Rarity, number> = {
+  LEGENDARY: RANKING_EXTRA_KEYS_MAX * RANKING_BASE_POINTS.LEGENDARY * KEY_RANKING_BASE_FACTOR,
+  EPIC: RANKING_EXTRA_KEYS_MAX * RANKING_BASE_POINTS.EPIC * KEY_RANKING_BASE_FACTOR,
+  RARE: RANKING_EXTRA_KEYS_MAX * RANKING_BASE_POINTS.RARE * KEY_RANKING_BASE_FACTOR,
+  UNCOMMON: RANKING_EXTRA_KEYS_MAX * RANKING_BASE_POINTS.UNCOMMON * KEY_RANKING_BASE_FACTOR,
+  COMMON: RANKING_EXTRA_KEYS_MAX * RANKING_BASE_POINTS.COMMON * KEY_RANKING_BASE_FACTOR,
+};
+
+// Ranking: bônus aplicado sobre o total do personagem (base + chaves extras) quando vira Soulmate (configurável via .env, padrão +10%)
 export const SOULMATE_RANKING_BONUS_RATE = config.SOULMATE_RANKING_BONUS_RATE;
 
 /**
  * Pontos de ranking das chaves de um personagem (espelha o SQL do leaderboard).
+ * No Soulmate, o bônus incide sobre o personagem inteiro (base + chaves extras);
+ * como o 1º casamento já entra nos pontos de coleção, aqui somamos extraPoints*(1+bonus) + base*bonus.
  * @param keys chaves do personagem no harém
  * @param isSoulmate já é Soulmate (10 chaves ou registro em soulmates)
  */
 export function keyRankingPoints(rarity: Rarity, keys: number, isSoulmate: boolean): number {
   const maxKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
   const extraKeys = isSoulmate ? maxKeys - 1 : Math.max(0, Math.min(keys, maxKeys) - 1);
-  const base = (extraKeys * KEY_RANKING_FULL_POINTS[rarity]) / (maxKeys - 1);
-  return Math.floor(base * (isSoulmate ? 1 + SOULMATE_RANKING_BONUS_RATE : 1));
+  const base = RANKING_BASE_POINTS[rarity];
+  const extraPoints = extraKeys * base * KEY_RANKING_BASE_FACTOR;
+  if (!isSoulmate) {
+    return Math.floor(extraPoints);
+  }
+  return Math.floor(extraPoints * (1 + SOULMATE_RANKING_BONUS_RATE) + base * SOULMATE_RANKING_BONUS_RATE);
 }
 export const DIVORCE_PENALTY_RATE = 0.05; // 5% de taxa de divórcio
 

@@ -60,8 +60,10 @@ const envSchema = z.object({
   ROLL_SOULMATE_BONUS_ROLLS: z.coerce.number().int().min(0).default(5), // Rolls grátis ganhos ao sortear próprio soulmate (sem gerar chave)
 
   SOULMATE_KEYS_REQUIRED: z.coerce.number().default(10),
-  // Bônus de ranking aplicado às chaves do personagem quando ele vira Soulmate (fração: 0.15 = +15%)
-  SOULMATE_RANKING_BONUS_RATE: z.coerce.number().min(0).max(1).default(0.15),
+  // Fração do valor base da raridade que cada chave extra (2ª em diante) vale no ranking (0.75 = 75% do valor base)
+  KEY_RANKING_BASE_FACTOR: z.coerce.number().min(0).max(5).default(0.75),
+  // Bônus de ranking aplicado sobre o total do personagem (base + chaves extras) quando ele vira Soulmate (fração: 0.10 = +10%)
+  SOULMATE_RANKING_BONUS_RATE: z.coerce.number().min(0).max(1).default(0.10),
   WISHLIST_MAX_ITEMS: z.coerce.number().default(1000).transform((val) => Math.max(val, 1000)),
 
   INTERNAL_BASE_URL: z.string().default('http://localhost:3000'),

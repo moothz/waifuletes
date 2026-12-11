@@ -146,8 +146,8 @@
         </div>
 
         <ul class="cmd-list">
-          <li><strong>Chaves no harém:</strong> valem pontos conforme a raridade do personagem. A 1ª chave vem com o casamento e não pontua; cada chave a mais vale <strong>1/9</strong> do valor cheio da raridade: <strong>~159 pts</strong> (Lendário), <strong>~94 pts</strong> (Épico), <strong>~58 pts</strong> (Raro), <strong>~37 pts</strong> (Incomum) e <strong>~14 pts</strong> (Comum) por chave. Não se aplica a míticos.</li>
-          <li><strong>Soulmates (<span class="js-soul-keys">10</span> chaves):</strong> as chaves do personagem contam cheias e ganham <strong>+<span class="js-soul-ranking-pct">15</span>%</strong>: <strong><span class="js-soul-ranking-points" data-rarity="LEGENDARY">1.644 pts</span></strong> (Lendário), <strong><span class="js-soul-ranking-points" data-rarity="EPIC">977 pts</span></strong> (Épico), <strong><span class="js-soul-ranking-points" data-rarity="RARE">598 pts</span></strong> (Raro), <strong><span class="js-soul-ranking-points" data-rarity="UNCOMMON">379 pts</span></strong> (Incomum) e <strong><span class="js-soul-ranking-points" data-rarity="COMMON">149 pts</span></strong> (Comum).</li>
+          <li><strong>Chaves no harém:</strong> valem pontos conforme a raridade do personagem. A 1ª chave vem com o casamento e não pontua aqui; cada chave a mais (2ª em diante) vale <strong><span class="js-key-ranking-factor">75</span>%</strong> do valor base da raridade: <strong><span class="js-key-ranking-per-key" data-rarity="LEGENDARY">150 pts</span></strong> (Lendário), <strong><span class="js-key-ranking-per-key" data-rarity="EPIC">45 pts</span></strong> (Épico), <strong><span class="js-key-ranking-per-key" data-rarity="RARE">15 pts</span></strong> (Raro), <strong><span class="js-key-ranking-per-key" data-rarity="UNCOMMON">4,5 pts</span></strong> (Incomum) e <strong><span class="js-key-ranking-per-key" data-rarity="COMMON">1,5 pts</span></strong> (Comum) por chave. Não se aplica a míticos.</li>
+          <li><strong>Soulmates (<span class="js-soul-keys">10</span> chaves):</strong> o personagem inteiro (casamento base + chaves extras) ganha <strong>+<span class="js-soul-ranking-pct">10</span>%</strong> no ranking, somando em chaves e bônus: <strong><span class="js-soul-ranking-points" data-rarity="LEGENDARY">1.505 pts</span></strong> (Lendário), <strong><span class="js-soul-ranking-points" data-rarity="EPIC">451 pts</span></strong> (Épico), <strong><span class="js-soul-ranking-points" data-rarity="RARE">150 pts</span></strong> (Raro), <strong><span class="js-soul-ranking-points" data-rarity="UNCOMMON">45 pts</span></strong> (Incomum) e <strong><span class="js-soul-ranking-points" data-rarity="COMMON">15 pts</span></strong> (Comum) além do casamento.</li>
           <li><strong>Míticos:</strong> personagens personalizados ficam fora do cálculo do ranking para manter a disputa equilibrada.</li>
         </ul>
       </section>
@@ -604,16 +604,29 @@
           document.querySelectorAll('.js-daily-penalty').forEach((el) => { el.textContent = String(c.daily.streakMissPenalty); });
         }
 
-        // Ranking: bônus de Soulmate sobre as chaves (valores do .env via rota pública)
+        // Ranking: chaves por fator base e bônus de Soulmate sobre o personagem inteiro (valores do .env via rota pública)
         if (c.soulmateKeysRequired !== undefined) {
           document.querySelectorAll('.js-soul-keys').forEach((el) => { el.textContent = String(c.soulmateKeysRequired); });
+        }
+        if (c.keyRankingBaseFactor !== undefined) {
+          const factorPct = Math.round(Number(c.keyRankingBaseFactor) * 100);
+          document.querySelectorAll('.js-key-ranking-factor').forEach((el) => { el.textContent = String(factorPct); });
+        }
+        if (c.rankingBasePoints && c.keyRankingBaseFactor !== undefined) {
+          const factor = Number(c.keyRankingBaseFactor);
+          const fmtDec = (n) => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+          document.querySelectorAll('.js-key-ranking-per-key').forEach((el) => {
+            const base = c.rankingBasePoints[el.dataset.rarity];
+            if (base !== undefined) el.textContent = `${fmtDec(base * factor)} pts`;
+          });
         }
         if (c.keyRankingFullPoints && c.soulmateRankingBonusRate !== undefined) {
           const bonus = Number(c.soulmateRankingBonusRate);
           document.querySelectorAll('.js-soul-ranking-pct').forEach((el) => { el.textContent = String(Math.round(bonus * 100)); });
           document.querySelectorAll('.js-soul-ranking-points').forEach((el) => {
             const v = c.keyRankingFullPoints[el.dataset.rarity];
-            if (v !== undefined) el.textContent = `${fmt(Math.floor(v * (1 + bonus)))} pts`;
+            const base = c.rankingBasePoints ? c.rankingBasePoints[el.dataset.rarity] : 0;
+            if (v !== undefined) el.textContent = `${fmt(Math.floor(v * (1 + bonus) + base * bonus))} pts`;
           });
         }
 

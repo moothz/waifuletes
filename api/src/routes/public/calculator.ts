@@ -21,6 +21,8 @@ import {
   RANK_MULTIPLIER_MAX,
   RANK_MULTIPLIER_EXPONENT,
   DIVORCE_PENALTY_RATE,
+  RANKING_BASE_POINTS,
+  KEY_RANKING_BASE_FACTOR,
   KEY_RANKING_FULL_POINTS,
   SOULMATE_RANKING_BONUS_RATE,
 } from '../../utils/rarityCalculator.js';
@@ -119,6 +121,8 @@ export const publicCalculatorRoutes: FastifyPluginAsync = async (fastify) => {
           rollScrapBonusCap: config.ROLL_SCRAP_BONUS_CAP,
           wishlistMaxItems: config.WISHLIST_MAX_ITEMS,
           soulmateKeysRequired: config.SOULMATE_KEYS_REQUIRED,
+          rankingBasePoints: RANKING_BASE_POINTS,
+          keyRankingBaseFactor: KEY_RANKING_BASE_FACTOR,
           keyRankingFullPoints: KEY_RANKING_FULL_POINTS,
           soulmateRankingBonusRate: SOULMATE_RANKING_BONUS_RATE,
           // Sequência do diário (texto da página Sobre)

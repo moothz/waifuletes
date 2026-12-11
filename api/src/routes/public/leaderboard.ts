@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { CharacterService } from '../../services/CharacterService.js';
 import { isTrustedRequest } from '../../plugins/auth.js';
 import { config } from '../../config.js';
-import { KEY_RANKING_FULL_POINTS, SOULMATE_RANKING_BONUS_RATE } from '../../utils/rarityCalculator.js';
+import { RANKING_BASE_POINTS, KEY_RANKING_BASE_FACTOR, SOULMATE_RANKING_BONUS_RATE } from '../../utils/rarityCalculator.js';
 import { withBusinessSpan, withSpan, setAttrs } from '../../telemetry.js';
 
 export const ZINTHOS_EARNED_CACHE_TTL_SECONDS = 7200; // 2 horas
@@ -254,18 +254,23 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
               count(h.id) FILTER (WHERE c."baseRarity" = 'LEGENDARY' AND c.is_mythic IS NOT TRUE)::int as "legendaryCount",
               coalesce(sum(h.keys) FILTER (WHERE c.is_mythic IS NOT TRUE), 0)::int as "totalKeys",
               count(h.id) FILTER (WHERE c.is_mythic IS NOT TRUE AND ${soulmateCond})::int as "totalSoulmates",
-              -- Chaves por raridade: cada chave além da 1ª vale 1/9 do valor cheio; Soulmate ganha o bônus (+15%)
+              -- Chaves por raridade: cada chave além da 1ª vale base * KEY_RANKING_BASE_FACTOR;
+              -- Soulmate ganha +SOULMATE_RANKING_BONUS_RATE sobre o personagem inteiro (base + chaves extras)
               coalesce(sum(
-                (CASE WHEN ${soulmateCond} THEN ${maxKeys - 1}::int ELSE GREATEST(LEAST(h.keys, ${maxKeys}::int) - 1, 0) END)::numeric
+                (
+                  (CASE WHEN ${soulmateCond} THEN ${maxKeys - 1}::int ELSE GREATEST(LEAST(h.keys, ${maxKeys}::int) - 1, 0) END)::numeric
+                  * ${KEY_RANKING_BASE_FACTOR}::numeric
+                  * (CASE WHEN ${soulmateCond} THEN ${1 + SOULMATE_RANKING_BONUS_RATE}::numeric ELSE 1::numeric END)
+                  + (CASE WHEN ${soulmateCond} THEN ${SOULMATE_RANKING_BONUS_RATE}::numeric ELSE 0::numeric END)
+                )
                 * (CASE c."baseRarity"::text
-                    WHEN 'LEGENDARY' THEN ${KEY_RANKING_FULL_POINTS.LEGENDARY}::int
-                    WHEN 'EPIC' THEN ${KEY_RANKING_FULL_POINTS.EPIC}::int
-                    WHEN 'RARE' THEN ${KEY_RANKING_FULL_POINTS.RARE}::int
-                    WHEN 'UNCOMMON' THEN ${KEY_RANKING_FULL_POINTS.UNCOMMON}::int
-                    WHEN 'COMMON' THEN ${KEY_RANKING_FULL_POINTS.COMMON}::int
+                    WHEN 'LEGENDARY' THEN ${RANKING_BASE_POINTS.LEGENDARY}::int
+                    WHEN 'EPIC' THEN ${RANKING_BASE_POINTS.EPIC}::int
+                    WHEN 'RARE' THEN ${RANKING_BASE_POINTS.RARE}::int
+                    WHEN 'UNCOMMON' THEN ${RANKING_BASE_POINTS.UNCOMMON}::int
+                    WHEN 'COMMON' THEN ${RANKING_BASE_POINTS.COMMON}::int
                     ELSE 0
-                  END)::numeric / ${maxKeys - 1}::numeric
-                * (CASE WHEN ${soulmateCond} THEN ${1 + SOULMATE_RANKING_BONUS_RATE}::numeric ELSE 1::numeric END)
+                  END)::numeric
               ) FILTER (WHERE c.is_mythic IS NOT TRUE), 0) as "keyPoints"
             FROM users u
             JOIN harem_entries h ON h."userId" = u.id

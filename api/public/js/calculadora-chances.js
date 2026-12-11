@@ -97,12 +97,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     ];
     if (c.keyRankingFullPoints) {
       const k = c.keyRankingFullPoints;
+      const b = c.rankingBasePoints || { COMMON: 2, UNCOMMON: 6, RARE: 20, EPIC: 60, LEGENDARY: 200 };
       const extra = Math.max(1, (c.soulmateKeysRequired || 10) - 1);
+      const factor = Number(c.keyRankingBaseFactor ?? 0.75);
       const bonus = Number(c.soulmateRankingBonusRate || 0);
-      const soul = (v) => fmtInt(Math.floor(v * (1 + bonus)));
+      const fmtKey = (v) => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+      const soul = (rar) => fmtInt(Math.floor(k[rar] * (1 + bonus) + b[rar] * bonus));
       rows.push(
-        ['Ranking: pontos por chave', `C:${fmtInt(k.COMMON / extra)} · I:${fmtInt(k.UNCOMMON / extra)} · R:${fmtInt(k.RARE / extra)} · E:${fmtInt(k.EPIC / extra)} · L:${fmtInt(k.LEGENDARY / extra)}`, `A 1ª chave vem com o casamento e não pontua; cada chave a mais vale 1/${extra} do valor cheio da raridade.`],
-        ['Ranking: Soulmate', `+${Math.round(bonus * 100)}% → C:${soul(k.COMMON)} · I:${soul(k.UNCOMMON)} · R:${soul(k.RARE)} · E:${soul(k.EPIC)} · L:${soul(k.LEGENDARY)}`, 'Ao virar Soulmate, as chaves do personagem contam cheias e ganham o bônus.'],
+        ['Ranking: pontos por chave', `C:${fmtKey(k.COMMON / extra)} · I:${fmtKey(k.UNCOMMON / extra)} · R:${fmtKey(k.RARE / extra)} · E:${fmtKey(k.EPIC / extra)} · L:${fmtKey(k.LEGENDARY / extra)}`, `A 1ª chave vem com o casamento e não pontua aqui; cada chave a mais vale ${Math.round(factor * 100)}% do valor base da raridade.`],
+        ['Ranking: Soulmate', `+${Math.round(bonus * 100)}% → C:${soul('COMMON')} · I:${soul('UNCOMMON')} · R:${soul('RARE')} · E:${soul('EPIC')} · L:${soul('LEGENDARY')}`, 'Ao virar Soulmate, o personagem inteiro (base + chaves extras) ganha o bônus; exibido o adicional além do casamento.'],
       );
     }
 
