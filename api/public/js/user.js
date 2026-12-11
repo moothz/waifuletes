@@ -5304,11 +5304,12 @@ function renderNotificationsList() {
     const charLinkHtml = meta.characterId
       ? `<a href="/character/${encodeURIComponent(meta.characterId)}" target="_blank" class="btn-retro btn-sm" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; font-size:11px; font-weight:800;"><i class="fas fa-id-card"></i> ${escapeHtml(meta.characterName || 'Ver Personagem')}</a>`
       : '';
+    const actorLabelHtml = inlineLabelBadgeHtml(meta.actorPublicId);
     const userLinkHtml = meta.actorPublicId
-      ? `<a href="/user/${encodeURIComponent(meta.actorPublicId)}" target="_blank" class="btn-retro btn-sm" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; font-size:11px; font-weight:800;"><i class="fas fa-user"></i> ${escapeHtml(meta.actorName || 'Ver Perfil')}</a>`
+      ? `<a href="/user/${encodeURIComponent(meta.actorPublicId)}" target="_blank" class="btn-retro btn-sm" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; font-size:11px; font-weight:800;"><i class="fas fa-user"></i> ${escapeHtml(meta.actorName || 'Ver Perfil')}</a>${actorLabelHtml}`
       : '';
     const linksRowHtml = (charLinkHtml || userLinkHtml)
-      ? `<div class="notification-links" style="display:flex; flex-wrap:wrap; gap:6px; margin: 8px 0 4px 0;">${charLinkHtml}${userLinkHtml}</div>`
+      ? `<div class="notification-links" style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin: 8px 0 4px 0;">${charLinkHtml}${userLinkHtml}</div>`
       : '';
 
     return `
@@ -5522,8 +5523,7 @@ async function openWaifuPreview(charId, charName, charImg, series, rarity, gende
       const ownerPublicId = cOwner?.publicId || null;
       const marriedAtText = (typeof Api !== 'undefined' && Api.formatMarriedAt) ? Api.formatMarriedAt(fullChar?.marriedAt) : '';
       const marriedAtSuffix = marriedAtText ? `<div class="married-at-line" style="font-size: 12px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">📅 desde ${marriedAtText}</div>` : '';
-      const ownerLabel = ownerPublicId ? labelBadgeMap.get(ownerPublicId) : null;
-      const ownerLabelHtml = ownerLabel ? ` <span class="labels-badge" style="background: ${escapeHtml(ownerLabel.color)};" title="Etiqueta: ${escapeHtml(ownerLabel.name)}">${escapeHtml(ownerLabel.name)}</span>` : '';
+      const ownerLabelHtml = inlineLabelBadgeHtml(ownerPublicId);
       if (ownerPublicId) {
         const ownerHref = typeof Api !== 'undefined' && Api.getShareUrl ? Api.getShareUrl(`/user/${encodeURIComponent(ownerPublicId)}`) : `/user/${encodeURIComponent(ownerPublicId)}`;
         marriageLineEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>${ownerLabelHtml}` + marriedAtSuffix;
@@ -6487,6 +6487,7 @@ async function openViewOffersModal(listingId, characterName) {
     res.data.forEach(offer => {
       const offered = offer.offeredItems || {};
       const buyerName = offer.buyer?.name || 'Jogador Anônimo';
+      const buyerLabelHtml = inlineLabelBadgeHtml(offer.buyer?.publicId);
       const isPending = offer.status === 'PENDING';
 
       let itemsHtml = '';
@@ -6564,8 +6565,8 @@ async function openViewOffersModal(listingId, characterName) {
       card.style.padding = '12px 14px';
 
       card.innerHTML = `
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-          <span style="font-weight: 800; font-size: 14px;"><i class="fas fa-user"></i> ${escapeHtml(buyerName)}</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+          <span style="font-weight: 800; font-size: 14px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px;"><i class="fas fa-user"></i> ${escapeHtml(buyerName)}${buyerLabelHtml}</span>
           ${statusBadge}
         </div>
         <div style="font-size: 13px; margin-bottom: 8px;">
@@ -6638,7 +6639,7 @@ function promptAcceptMarketOffer(offerId) {
   if (charNameEl) charNameEl.textContent = characterName;
 
   const buyerNameEl = document.getElementById('confirm-offer-buyer-name');
-  if (buyerNameEl) buyerNameEl.textContent = buyerName;
+  if (buyerNameEl) buyerNameEl.innerHTML = `${escapeHtml(buyerName)}${inlineLabelBadgeHtml(offer.buyer?.publicId)}`;
 
   const itemsSummaryEl = document.getElementById('confirm-offer-items-summary');
   if (itemsSummaryEl) itemsSummaryEl.innerHTML = itemsHtml;
@@ -8642,20 +8643,24 @@ function renderHaremSummary(data) {
 
       let statusBadge = '';
       if (info.count === 0) {
-        statusBadge = `<span class="badge-tag" style="background: #22c55e; color: #fff; font-weight: 700; font-size: 11px;">100% (Sem penalidade)</span>`;
+        statusBadge = `<span class="badge-tag" style="background: #22c55e; color: #fff; font-weight: 700; font-size: 11px;">100%</span>`;
       } else if (info.count < 4) {
         statusBadge = `<span class="badge-tag" style="background: #f59e0b; color: #000; font-weight: 700; font-size: 11px;">DR Ativo (${nextRatePct}% próx.)</span>`;
       } else {
         statusBadge = `<span class="badge-tag" style="background: #ef4444; color: #fff; font-weight: 700; font-size: 11px;">Penalidade Máxima (5%)</span>`;
       }
 
+      const countHtml = info.count > 0
+        ? `<span style="font-size: 12px; color: var(--text-muted); font-weight: 600; white-space: nowrap;">• ${info.count} divórcio(s)</span>`
+        : '';
+
       html += `
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: wrap; gap: 6px;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-weight: 800; font-size: 12px; color: ${meta.color};">${meta.label}</span>
-            <span style="font-size: 12px; color: var(--text-muted); font-weight: 600;">• ${info.count} divórcio(s) hoje</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: nowrap; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span style="font-weight: 800; font-size: 12px; color: ${meta.color}; white-space: nowrap;">${meta.label}</span>
+            ${countHtml}
           </div>
-          <div>${statusBadge}</div>
+          <div style="flex-shrink: 0;">${statusBadge}</div>
         </div>
       `;
     }
@@ -9903,6 +9908,14 @@ function labelBadgeHtml(ownerPublicId) {
   return `<div class="badge-user-label" style="background: ${escapeHtml(label.color)};" title="Etiqueta: ${escapeHtml(label.name)}">${escapeHtml(label.name)}</div>`;
 }
 
+/** Badge inline de etiqueta ao lado do nome de um jogador (ofertas, notificações, preview). */
+function inlineLabelBadgeHtml(targetPublicId) {
+  if (!targetPublicId) return '';
+  const label = labelBadgeMap.get(targetPublicId);
+  if (!label) return '';
+  return ` <span class="labels-badge" style="background: ${escapeHtml(label.color)};" title="Etiqueta: ${escapeHtml(label.name)}">${escapeHtml(label.name)}</span>`;
+}
+
 async function loadUserLabels() {
   if (!userSessionToken || !userPublicId) return;
   try {
@@ -9911,6 +9924,7 @@ async function loadUserLabels() {
       userLabelsCache = res.data;
       rebuildLabelBadgeMap();
       renderUserLabels();
+      if (userNotificationsCache.length > 0) renderNotificationsList();
     }
   } catch (_) {}
 }
@@ -9928,6 +9942,7 @@ function refreshLabelBadgeViews() {
   if (catalogTab && !catalogTab.classList.contains('hidden')) loadCatalogCharacters();
   const marketTab = document.getElementById('tab-market');
   if (marketTab && !marketTab.classList.contains('hidden')) loadMarketTab();
+  if (userNotificationsCache.length > 0) renderNotificationsList();
 }
 
 function labelsApiBase() {
