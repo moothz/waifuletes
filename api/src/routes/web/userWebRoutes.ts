@@ -1572,7 +1572,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   /**
    * Obtém lote de cards para o catálogo estilo Tinder (Waifinder)
    */
-  fastify.get('/api/web/waifinder/deck', {
+  // '/api/web/catalog/deck' é alias legado: JS antigo em cache (pré-rename) ainda chama essa rota.
+  fastify.route({
+    method: 'GET',
+    url: ['/api/web/waifinder/deck', '/api/web/catalog/deck'],
     schema: {
       description: 'Obtém deck de 15 personagens balanceados por raridade e não casados para o Waifinder',
       tags: ['Usuário (Web)'],
@@ -1728,6 +1731,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           token: { type: 'string', maxLength: 256 },
           gender: { type: 'string', enum: ['ALL', 'FEMALE', 'MALE'] },
+          // Legado: JS antigo em cache ainda envia este campo; é aceito e ignorado.
+          wishlistFilter: { type: 'string', enum: ['ALL', 'IN', 'OUT'] },
           excludeCharacterIds: {
             type: 'array',
             items: { type: 'string', maxLength: 256 },
