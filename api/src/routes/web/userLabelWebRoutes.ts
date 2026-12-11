@@ -33,12 +33,6 @@ const tokenQuery = {
   properties: { token: tokenString },
 } as const;
 
-const tokenBody = {
-  type: 'object',
-  additionalProperties: false,
-  properties: { token: tokenString },
-} as const;
-
 const createLabelBody = {
   type: 'object',
   additionalProperties: false,

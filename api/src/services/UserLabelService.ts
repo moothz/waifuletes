@@ -128,16 +128,17 @@ export class UserLabelService {
 
   async assign(ownerId: string, targetPublicId: string, labelId: string): Promise<LabelAssignmentDto> {
     return withBusinessSpan('labels assign', { 'waifu.user.id': userIdAttr(ownerId) }, async (span) => {
-      const label = await this.prisma.userLabel.findFirst({ where: { id: labelId, userId: ownerId } });
+      const [label, target] = await Promise.all([
+        this.prisma.userLabel.findFirst({ where: { id: labelId, userId: ownerId } }),
+        this.prisma.user.findUnique({
+          where: { publicId: targetPublicId },
+          select: { id: true, publicId: true, name: true },
+        }),
+      ]);
       if (!label) {
         setOutcome('rejected', 'label_not_found', span);
         throw new DomainError('LABEL_NOT_FOUND', 'Etiqueta não encontrada.', 404);
       }
-
-      const target = await this.prisma.user.findUnique({
-        where: { publicId: targetPublicId },
-        select: { id: true, publicId: true, name: true },
-      });
       if (!target) {
         setOutcome('rejected', 'label_target_not_found', span);
         throw new DomainError('USER_NOT_FOUND', 'Jogador não encontrado.', 404);
