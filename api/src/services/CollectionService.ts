@@ -318,22 +318,11 @@ export class CollectionService {
     });
 
     // Se a coleção já nasceu com regra de série, aplica retroativamente ao harém
-    let retroactiveAdded: { id: string; name: string }[] = [];
-    if (collection.seriesKeywords.length > 0) {
-      const candidates = await this.prisma.haremEntry.findMany({
-        where: { userId, collectionId: null },
-        include: { character: true },
-      });
-      for (const entry of candidates) {
-        if (entry.character.isMythic) continue;
-        if (!this.characterMatchesSeriesKeywords(entry.character, collection.seriesKeywords)) continue;
-        await this.prisma.haremEntry.update({
-          where: { id: entry.id },
-          data: { collectionId: collection.id },
-        });
-        retroactiveAdded.push({ id: entry.character.id, name: entry.character.name });
-      }
-    }
+    const retroactiveAdded = await this.applySeriesRulesRetroactively(
+      userId,
+      collection.id,
+      collection.seriesKeywords
+    );
 
     return {
       id: collection.id,
@@ -659,7 +648,7 @@ export class CollectionService {
         );
       }
       const dedupeKey = normalizeSeriesText(keyword);
-      if (seen.has(dedupeKey)) continue;
+      if (!dedupeKey || seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
       cleaned.push(keyword);
     }
@@ -711,23 +700,7 @@ export class CollectionService {
         setAttrs({ 'waifu.collection.keywords_count': cleaned.length }, span);
 
         // Aplicação retroativa: personagens do harém sem coleção que casam com a regra
-        const addedCharacters: { id: string; name: string }[] = [];
-        if (cleaned.length > 0) {
-          const candidates = await this.prisma.haremEntry.findMany({
-            where: { userId, collectionId: null },
-            include: { character: true },
-          });
-
-          for (const entry of candidates) {
-            if (entry.character.isMythic) continue;
-            if (!this.characterMatchesSeriesKeywords(entry.character, cleaned)) continue;
-            await this.prisma.haremEntry.update({
-              where: { id: entry.id },
-              data: { collectionId: collection.id },
-            });
-            addedCharacters.push({ id: entry.character.id, name: entry.character.name });
-          }
-        }
+        const addedCharacters = await this.applySeriesRulesRetroactively(userId, collection.id, cleaned);
 
         setAttrs({ 'waifu.collection.retroactive_added': addedCharacters.length }, span);
 
@@ -750,6 +723,43 @@ export class CollectionService {
   }
 
   /**
+   * Aplica retroativamente as palavras-chave de série aos personagens do harém
+   * sem coleção (exceto míticos), em lote com uma única query updateMany.
+   */
+  private async applySeriesRulesRetroactively(
+    userId: string,
+    collectionId: string,
+    keywords: string[]
+  ): Promise<{ id: string; name: string }[]> {
+    if (!keywords.length) return [];
+
+    const candidates = await this.prisma.haremEntry.findMany({
+      where: { userId, collectionId: null, character: { isMythic: false } },
+      select: {
+        id: true,
+        character: { select: { id: true, name: true, series: true, otherSeries: true } },
+      },
+    });
+
+    const matchedEntryIds: string[] = [];
+    const addedCharacters: { id: string; name: string }[] = [];
+    for (const entry of candidates) {
+      if (!this.characterMatchesSeriesKeywords(entry.character, keywords)) continue;
+      matchedEntryIds.push(entry.id);
+      addedCharacters.push({ id: entry.character.id, name: entry.character.name });
+    }
+
+    if (matchedEntryIds.length > 0) {
+      await this.prisma.haremEntry.updateMany({
+        where: { id: { in: matchedEntryIds }, collectionId: null },
+        data: { collectionId },
+      });
+    }
+
+    return addedCharacters;
+  }
+
+  /**
    * Alocação automática após casamento: se o personagem casa com alguma palavra-chave
    * de uma coleção do usuário (e ainda não está em nenhuma pasta), entra nela.
    * Retorna a coleção escolhida ou null. Nunca lança erro (best-effort).
@@ -768,12 +778,13 @@ export class CollectionService {
         });
         if (!collections.length) return null;
 
-        const character = await this.prisma.character.findUnique({ where: { id: characterId } });
+        const [character, entry] = await Promise.all([
+          this.prisma.character.findUnique({ where: { id: characterId } }),
+          this.prisma.haremEntry.findUnique({
+            where: { userId_characterId: { userId, characterId } },
+          }),
+        ]);
         if (!character || character.isMythic) return null;
-
-        const entry = await this.prisma.haremEntry.findUnique({
-          where: { userId_characterId: { userId, characterId } },
-        });
         if (!entry || entry.collectionId) return null;
 
         const match = collections.find((col) =>
