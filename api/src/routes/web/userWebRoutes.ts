@@ -31,9 +31,15 @@ import { RollService } from '../../services/RollService.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 import { DomainError } from '../../errors/DomainError.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/imageOptimizer.js';
-import { config, activeHostingRates, inactiveHostingRates, ravenaMarketHeaders } from '../../config.js';
+import { config, activeHostingRates, inactiveHostingRates, ravenaMarketHeaders, getLegendaryChanceCap } from '../../config.js';
 import { calculateInactiveMultiplier, computeHostingCosts } from '../../services/HostingFeeService.js';
-import { getDailyDivorceRate, calculateWeeklyLegendaryMultiplier } from '../../utils/rarityCalculator.js';
+import {
+  getDailyDivorceRate,
+  calculateWeeklyLegendaryMultiplier,
+  calculateLegendaryPityMultiplier,
+  calculateEffectiveLegendaryCap,
+  calculateCotaPityBonus,
+} from '../../utils/rarityCalculator.js';
 import { publicPerson, toPublicListing, toPublicOffer } from '../../utils/marketPublic.js';
 import {
   fetchRavenaRollContext,
@@ -626,6 +632,76 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               data,
             },
           });
+        }
+      );
+    },
+  });
+
+  /**
+   * Preços de mercado (cotação dinâmica) dos personagens do harém do dono, para o
+   * painel ordenar "Meu Harém" por preço sem embutir o mapa na resposta de perfil.
+   */
+  fastify.get('/api/web/user/:publicId/harem/prices', {
+    schema: {
+      description: 'Mapa characterId → preço de mercado dos personagens do harém do dono (exige token do dono). Míticos ficam fora (sem cotação).',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+        additionalProperties: false,
+      },
+      querystring: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token } = request.query as { token: string };
+
+      const user = await fastify.prisma.user.findUnique({
+        where: { publicId },
+        select: { id: true },
+      });
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' },
+        });
+      }
+
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || session.userId !== user.id) {
+        return reply.status(403).send({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Apenas o dono pode ver os preços do harém.' },
+        });
+      }
+
+      return withBusinessSpan(
+        'panel harem prices',
+        { 'waifu.user.id': userIdAttr(session.userId) },
+        async (span) => {
+          const [entries, priceMap] = await Promise.all([
+            fastify.prisma.haremEntry.findMany({
+              where: { userId: user.id },
+              select: { characterId: true },
+            }),
+            characterService.getMarketPriceMap(),
+          ]);
+          const prices = entries
+            .map((e) => ({ characterId: e.characterId, marketPrice: priceMap.get(e.characterId) ?? null }))
+            .filter((p) => p.marketPrice !== null);
+          setAttrs(
+            { 'waifu.harem.total': entries.length, 'waifu.harem.priced_count': prices.length },
+            span
+          );
+          return reply.send({ success: true, data: { prices } });
         }
       );
     },
@@ -2190,7 +2266,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.get('/api/web/user/:publicId/summary', {
     schema: {
-      description: 'Retorna estatísticas consolidadas do usuário: divórcios diários com DR, casamentos, custos de hospedagem, classificados, DR de lendários e o resgate diário (!mu-diario) com a memória de cálculo',
+      description: 'Retorna estatísticas consolidadas do usuário: divórcios diários com DR, casamentos, custos de hospedagem, classificados, DR de lendários, pity semanal (falta de lendário e cotas de investimento) e o resgate diário (!mu-diario) com a memória de cálculo',
       tags: ['Usuário (Web)'],
       params: {
         type: 'object',
@@ -2230,6 +2306,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           kakera: true,
           lastActiveAt: true,
           updatedAt: true,
+          legendaryPityWeeks: true,
         },
       });
 
@@ -2319,6 +2396,41 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const weeklyHardCap = config.WEEKLY_LEGENDARY_HARD_CAP ?? 8;
       const weeklyLegMultiplier = calculateWeeklyLegendaryMultiplier(weeklyLegCount, weeklyHardCap);
       const isLegBlocked = weeklyLegMultiplier <= 0;
+
+      // Pity semanal: falta de lendário (por usuário) e cotas de investimento sem sorte na semana
+      const pityInvestments = await fastify.prisma.characterInvestment.findMany({
+        where: { userId, pityWeeks: { gt: 0 } },
+        select: {
+          characterId: true,
+          shares: true,
+          pityWeeks: true,
+          character: { select: { name: true, baseRarity: true } },
+        },
+        orderBy: [{ pityWeeks: 'desc' }, { shares: 'desc' }],
+      });
+      const ownedCharacterIds = new Set(totalHaremEntries.map((entry) => entry.characterId));
+      const legendaryPityWeeks = Math.max(
+        0,
+        Math.min(config.ROLL_LEGENDARY_PITY_MAX_WEEKS, user.legendaryPityWeeks ?? 0)
+      );
+      const legendaryPityMultiplier = calculateLegendaryPityMultiplier(legendaryPityWeeks);
+      const baseLegendaryCap = getLegendaryChanceCap();
+      const effectiveLegendaryCap = calculateEffectiveLegendaryCap(baseLegendaryCap, legendaryPityMultiplier);
+      const cotaPityItems = pityInvestments.map((inv) => {
+        const isOwner = ownedCharacterIds.has(inv.characterId);
+        const weeks = Math.max(0, Math.min(config.ROLL_COTA_PITY_MAX_WEEKS, inv.pityWeeks ?? 0));
+        const bonus = calculateCotaPityBonus(weeks, inv.shares, isOwner);
+        return {
+          characterId: inv.characterId,
+          name: inv.character?.name ?? null,
+          baseRarity: inv.character?.baseRarity ?? 'COMMON',
+          shares: inv.shares,
+          weeks,
+          maxWeeks: config.ROLL_COTA_PITY_MAX_WEEKS,
+          isOwner,
+          bonusPercent: Number((bonus * 100).toFixed(2)),
+        };
+      });
 
       // Custos de Hospedagem
       const now = Date.now();
@@ -2431,6 +2543,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         'waifu.daily.claimed_today': claimedToday,
         'waifu.daily.projection_streak': nextStreak,
         'waifu.daily.projection_amount': nextEstimateMid,
+        'waifu.pity.legendary_weeks': legendaryPityWeeks,
+        'waifu.pity.cota_items': cotaPityItems.length,
       });
 
       return reply.send({
@@ -2468,6 +2582,26 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             hardCap: weeklyHardCap,
             multiplier: weeklyLegMultiplier,
             isBlocked: isLegBlocked,
+          },
+          pity: {
+            legendary: {
+              active: legendaryPityWeeks > 0,
+              weeks: legendaryPityWeeks,
+              maxWeeks: config.ROLL_LEGENDARY_PITY_MAX_WEEKS,
+              stepPercent: config.ROLL_LEGENDARY_PITY_STEP_PERCENT,
+              multiplier: legendaryPityMultiplier,
+              bonusPercent: Number(((legendaryPityMultiplier - 1) * 100).toFixed(2)),
+              baseCapPercent: Number((baseLegendaryCap * 100).toFixed(4)),
+              effectiveCapPercent: Number((effectiveLegendaryCap * 100).toFixed(4)),
+              pityCapPercent: config.ROLL_LEGENDARY_PITY_CAP_PERCENT,
+            },
+            cota: {
+              active: cotaPityItems.length > 0,
+              maxWeeks: config.ROLL_COTA_PITY_MAX_WEEKS,
+              stepFreePercent: config.ROLL_COTA_PITY_STEP_FREE_PERCENT,
+              stepMarriedPercent: config.ROLL_COTA_PITY_STEP_MARRIED_PERCENT,
+              items: cotaPityItems,
+            },
           },
           hostingCost: {
             isInactive,

@@ -1034,6 +1034,9 @@ const Waifinder = {
           }
           if (typeof data.data.user.dailyAvailable === 'boolean') {
             this.dailyAvailable = data.data.user.dailyAvailable;
+            if (this.mode === 'ROLLING' && this.dailyAvailable) {
+              this.autoClaimDailyIfAvailable();
+            }
           }
           if (this.mode === 'LOOKING') {
             this.loadRollHistory();
