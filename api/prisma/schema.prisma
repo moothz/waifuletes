@@ -208,6 +208,8 @@ model UserCollection {
   isPrivate   Boolean      @default(false) @map("is_private")
   isLocked    Boolean      @default(false) @map("is_locked")
   position    Int          @default(0)
+  /// Palavras-chave de série que adicionam personagens casados automaticamente nesta coleção
+  seriesKeywords String[]  @default([]) @map("series_keywords")
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 

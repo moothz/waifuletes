@@ -25,6 +25,43 @@ interface NormalizedCollectionCharacterFilters {
 const VALID_COLLECTION_RARITIES = new Set(['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY']);
 const VALID_COLLECTION_GENDERS = new Set(['FEMALE', 'MALE', 'OTHER']);
 
+export const MAX_COLLECTION_SERIES_KEYWORDS = 20;
+export const MAX_COLLECTION_SERIES_KEYWORD_LENGTH = 50;
+
+/**
+ * Normaliza um texto de série para comparação permissiva:
+ * minúsculas, sem acentos e sem pontuação (só letras/números separados por espaço).
+ */
+export function normalizeSeriesText(value: string | null | undefined): string {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Comparação permissiva entre uma série e uma palavra-chave de regra:
+ * - substring compacta (sem espaços): "dragonball" casa com "Dragon Ball Z";
+ * - todas as palavras da palavra-chave presentes na série, em qualquer ordem:
+ *   "ball dragon" casa com "Dragon Ball Z".
+ * A comparação ignora acentos e pontuação.
+ */
+export function seriesMatchesKeyword(series: string | null | undefined, keyword: string): boolean {
+  const normKeyword = normalizeSeriesText(keyword);
+  const normSeries = normalizeSeriesText(series);
+  if (!normKeyword || !normSeries) return false;
+
+  const keywordCompact = normKeyword.replace(/ /g, '');
+  const seriesCompact = normSeries.replace(/ /g, '');
+  if (keywordCompact && seriesCompact.includes(keywordCompact)) return true;
+
+  const keywordTokens = normKeyword.split(' ');
+  const seriesTokens = new Set(normSeries.split(' '));
+  return keywordTokens.every((token) => seriesTokens.has(token));
+}
+
 export class CollectionService {
   constructor(
     private prisma: PrismaClient,
@@ -186,6 +223,7 @@ export class CollectionService {
           isPrivate: col.isPrivate,
           isLocked: col.isLocked,
           position: col.position,
+          seriesKeywords: col.seriesKeywords,
           createdAt: col.createdAt,
           updatedAt: col.updatedAt,
           characterCount: col.haremEntries.length,
@@ -232,9 +270,10 @@ export class CollectionService {
   }
 
   /**
-   * Cria uma nova coleção para o usuário (limite máximo de 100)
+   * Cria uma nova coleção para o usuário (limite máximo de 100).
+   * Opcionalmente já nasce com palavras-chave de série (regra de preenchimento automático).
    */
-  async createCollection(userId: string, name: string, description?: string) {
+  async createCollection(userId: string, name: string, description?: string, seriesKeywords?: string[]) {
     const trimmedName = (name || '').trim();
     if (!trimmedName || trimmedName.length > 50) {
       throw new DomainError('INVALID_COLLECTION_NAME', 'O nome da coleção deve ter entre 1 e 50 caracteres.', 400);
@@ -274,8 +313,27 @@ export class CollectionService {
         description: description ? description.trim() : null,
         position: nextPosition,
         isPrivate: false,
+        seriesKeywords: seriesKeywords && seriesKeywords.length ? this.cleanSeriesKeywords(seriesKeywords) : [],
       },
     });
+
+    // Se a coleção já nasceu com regra de série, aplica retroativamente ao harém
+    let retroactiveAdded: { id: string; name: string }[] = [];
+    if (collection.seriesKeywords.length > 0) {
+      const candidates = await this.prisma.haremEntry.findMany({
+        where: { userId, collectionId: null },
+        include: { character: true },
+      });
+      for (const entry of candidates) {
+        if (entry.character.isMythic) continue;
+        if (!this.characterMatchesSeriesKeywords(entry.character, collection.seriesKeywords)) continue;
+        await this.prisma.haremEntry.update({
+          where: { id: entry.id },
+          data: { collectionId: collection.id },
+        });
+        retroactiveAdded.push({ id: entry.character.id, name: entry.character.name });
+      }
+    }
 
     return {
       id: collection.id,
@@ -283,6 +341,8 @@ export class CollectionService {
       description: collection.description,
       isPrivate: collection.isPrivate,
       position: collection.position,
+      seriesKeywords: collection.seriesKeywords,
+      retroactiveAdded,
       createdAt: collection.createdAt,
       totalCollections: currentCount + 1,
       message: `Coleção "${collection.name}" criada com sucesso! (${currentCount + 1}/100)`,
@@ -566,6 +626,170 @@ export class CollectionService {
       previousCollection: previousColName,
       message: `${haremEntry.character.name} foi removida da coleção "${previousColName}" e retornou ao harém geral.`,
     };
+  }
+
+  /**
+   * Verifica se o personagem casa com alguma das palavras-chave de série da regra
+   * (compara a série principal e as outras séries).
+   */
+  private characterMatchesSeriesKeywords(
+    character: { series: string; otherSeries?: string[] },
+    keywords: string[]
+  ): boolean {
+    if (!keywords.length) return false;
+    const seriesCandidates = [character.series, ...(character.otherSeries || [])].filter(Boolean);
+    return keywords.some((keyword) => seriesCandidates.some((series) => seriesMatchesKeyword(series, keyword)));
+  }
+
+  /**
+   * Valida e normaliza a lista de palavras-chave de série (trim, dedupe case-insensitive,
+   * limites de quantidade e tamanho). Lança DomainError em caso de excesso.
+   */
+  private cleanSeriesKeywords(series: string[]): string[] {
+    const cleaned: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of series) {
+      const keyword = String(raw || '').trim();
+      if (!keyword) continue;
+      if (keyword.length > MAX_COLLECTION_SERIES_KEYWORD_LENGTH) {
+        throw new DomainError(
+          'INVALID_SERIES_RULES',
+          `Cada palavra-chave deve ter no máximo ${MAX_COLLECTION_SERIES_KEYWORD_LENGTH} caracteres.`,
+          400
+        );
+      }
+      const dedupeKey = normalizeSeriesText(keyword);
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      cleaned.push(keyword);
+    }
+
+    if (cleaned.length > MAX_COLLECTION_SERIES_KEYWORDS) {
+      throw new DomainError(
+        'INVALID_SERIES_RULES',
+        `Uma coleção pode ter no máximo ${MAX_COLLECTION_SERIES_KEYWORDS} palavras-chave de série.`,
+        400
+      );
+    }
+    return cleaned;
+  }
+
+  /**
+   * Define (ou limpa, com lista vazia) as palavras-chave de série de uma coleção.
+   * A regra é aplicada retroativamente aos personagens do harém que ainda não
+   * estão em nenhuma coleção e casam com as palavras-chave.
+   */
+  async setCollectionSeriesRules(
+    userId: string,
+    collectionIdOrName: string,
+    series: string[]
+  ) {
+    return withBusinessSpan(
+      'collection rules set',
+      { 'waifu.user.id': userIdAttr(userId) },
+      async (span) => {
+        const identifier = (collectionIdOrName || '').trim();
+        if (!identifier) {
+          throw new DomainError('INVALID_IDENTIFIER', 'Informe o ID ou nome da coleção.', 400);
+        }
+        if (!Array.isArray(series)) {
+          throw new DomainError('INVALID_SERIES_RULES', 'Informe a lista de séries da regra.', 400);
+        }
+
+        const cleaned = this.cleanSeriesKeywords(series);
+
+        const collection = await this.resolveUserCollection(userId, identifier);
+        if (!collection) {
+          throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
+        }
+
+        const updated = await this.prisma.userCollection.update({
+          where: { id: collection.id },
+          data: { seriesKeywords: cleaned },
+        });
+
+        setAttrs({ 'waifu.collection.keywords_count': cleaned.length }, span);
+
+        // Aplicação retroativa: personagens do harém sem coleção que casam com a regra
+        const addedCharacters: { id: string; name: string }[] = [];
+        if (cleaned.length > 0) {
+          const candidates = await this.prisma.haremEntry.findMany({
+            where: { userId, collectionId: null },
+            include: { character: true },
+          });
+
+          for (const entry of candidates) {
+            if (entry.character.isMythic) continue;
+            if (!this.characterMatchesSeriesKeywords(entry.character, cleaned)) continue;
+            await this.prisma.haremEntry.update({
+              where: { id: entry.id },
+              data: { collectionId: collection.id },
+            });
+            addedCharacters.push({ id: entry.character.id, name: entry.character.name });
+          }
+        }
+
+        setAttrs({ 'waifu.collection.retroactive_added': addedCharacters.length }, span);
+
+        return {
+          success: true,
+          id: updated.id,
+          name: updated.name,
+          seriesKeywords: updated.seriesKeywords,
+          retroactiveAdded: addedCharacters,
+          message: cleaned.length
+            ? `Regra da coleção "${updated.name}" definida com ${cleaned.length} palavra(s)-chave de série!${
+                addedCharacters.length
+                  ? ` ${addedCharacters.length} personagem(ns) do seu harém entraram automaticamente na pasta.`
+                  : ''
+              }`
+            : `Regra de série da coleção "${updated.name}" removida. Novos casamentos não serão mais alocados automaticamente nesta pasta.`,
+        };
+      }
+    );
+  }
+
+  /**
+   * Alocação automática após casamento: se o personagem casa com alguma palavra-chave
+   * de uma coleção do usuário (e ainda não está em nenhuma pasta), entra nela.
+   * Retorna a coleção escolhida ou null. Nunca lança erro (best-effort).
+   */
+  async autoAssignCollectionForCharacter(
+    userId: string,
+    characterId: string
+  ): Promise<{ id: string; name: string } | null> {
+    return withBusinessSpan(
+      'collection auto assign',
+      { 'waifu.user.id': userIdAttr(userId) },
+      async (span) => {
+        const collections = await this.prisma.userCollection.findMany({
+          where: { userId, seriesKeywords: { isEmpty: false } },
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+        });
+        if (!collections.length) return null;
+
+        const character = await this.prisma.character.findUnique({ where: { id: characterId } });
+        if (!character || character.isMythic) return null;
+
+        const entry = await this.prisma.haremEntry.findUnique({
+          where: { userId_characterId: { userId, characterId } },
+        });
+        if (!entry || entry.collectionId) return null;
+
+        const match = collections.find((col) =>
+          this.characterMatchesSeriesKeywords(character, col.seriesKeywords)
+        );
+        if (!match) return null;
+
+        await this.prisma.haremEntry.update({
+          where: { id: entry.id },
+          data: { collectionId: match.id },
+        });
+
+        setAttrs({ 'waifu.collection.auto_assigned': true }, span);
+        return { id: match.id, name: match.name };
+      }
+    ).catch(() => null);
   }
 
   /**

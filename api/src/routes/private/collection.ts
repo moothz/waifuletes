@@ -69,13 +69,23 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           name: { type: 'string', minLength: 1, maxLength: 50 },
           description: { type: 'string', maxLength: 200 },
+          seriesKeywords: {
+            type: 'array',
+            maxItems: 20,
+            items: { type: 'string', minLength: 1, maxLength: 50 },
+          },
         },
       },
     },
     handler: async (request, reply) => {
       const { userId } = request.params as { userId: string };
-      const body = request.body as { name: string; description?: string };
-      const result = await collectionService.createCollection(userId, body.name, body.description);
+      const body = request.body as { name: string; description?: string; seriesKeywords?: string[] };
+      const result = await collectionService.createCollection(
+        userId,
+        body.name,
+        body.description,
+        body.seriesKeywords
+      );
       return reply.send({ success: true, data: result });
     },
   });
@@ -182,6 +192,47 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
     handler: async (request, reply) => {
       const { userId, characterId } = request.params as { userId: string; characterId: string };
       const result = await collectionService.removeCharacterFromCollection(userId, characterId);
+      return reply.send({ success: true, data: result });
+    },
+  });
+
+  /**
+   * Define (ou limpa) as palavras-chave de série de uma coleção.
+   * Personagens casados cuja série case com alguma palavra-chave entram
+   * automaticamente na pasta; a regra também é aplicada retroativamente
+   * aos personagens do harém que ainda não estão em nenhuma coleção.
+   */
+  fastify.patch('/user/:userId/collections/:collectionId/rules', {
+    preHandler: verifyApiKey,
+    schema: {
+      description:
+        'Define as palavras-chave de série de uma coleção (máx 20, até 50 caracteres cada). Lista vazia remove a regra. A regra é aplicada retroativamente ao harém e a novos casamentos',
+      tags: ['Coleções (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId', 'collectionId'],
+        properties: {
+          userId: { type: 'string' },
+          collectionId: { type: 'string' },
+        },
+      },
+      body: {
+        type: 'object',
+        required: ['series'],
+        additionalProperties: false,
+        properties: {
+          series: {
+            type: 'array',
+            maxItems: 20,
+            items: { type: 'string', minLength: 1, maxLength: 50 },
+          },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { userId, collectionId } = request.params as { userId: string; collectionId: string };
+      const { series } = request.body as { series: string[] };
+      const result = await collectionService.setCollectionSeriesRules(userId, collectionId, series);
       return reply.send({ success: true, data: result });
     },
   });

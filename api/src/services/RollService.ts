@@ -16,6 +16,7 @@ import {
 } from '../utils/rarityCalculator.js';
 import { config, getLegendaryChanceCap } from '../config.js';
 import { COMPETITOR_INVESTMENT_REFUND_RATE } from './MarketInvestmentService.js';
+import { CollectionService } from './CollectionService.js';
 import { withBusinessSpan, withSpan, setAttrs, addEvent, chatIdAttr, userIdAttr, recordError, withTxSpans, context, trace, type Span } from '../telemetry.js';
 
 export interface RollOptions {
@@ -887,6 +888,15 @@ export class RollService {
         }
       }
 
+      // Alocação automática em coleção por regra de série (casamento instantâneo por cota)
+      let autoCollection: { id: string; name: string } | null = null;
+      if (instantMarriage) {
+        const collectionService = new CollectionService(this.prisma, this.characterService);
+        autoCollection = await collectionService
+          .autoAssignCollectionForCharacter(userId, chosen.id)
+          .catch(() => null);
+      }
+
       return {
         success: true,
         data: {
@@ -930,6 +940,7 @@ export class RollService {
               : null,
           instantMarriage,
           instantMarriageShares: rollerShares,
+          autoCollection,
           refundedCompetitorsCount,
           keyProgress: instantMarriage ? { currentKeys: 1, requiredForSoulmate: config.SOULMATE_KEYS_REQUIRED, isSoulmate: false, becameSoulmateNow: false } : keyProgress,
           kakeraValue: kakeraCrystalValue,
