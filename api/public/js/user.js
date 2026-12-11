@@ -2958,8 +2958,8 @@ function renderPrivateHarem(harem) {
     } else {
       // Preços ainda não carregados: ordena no padrão e reordena quando chegarem
       sortHaremCards(marriedHarem);
-      loadHaremMarketPrices().then(() => {
-        if (haremFilterState.sort === haremSortMode) {
+      loadHaremMarketPrices().then((map) => {
+        if (map && haremFilterState.sort === haremSortMode) {
           renderPrivateHarem(userSessionData?.harem || []);
         }
       });
