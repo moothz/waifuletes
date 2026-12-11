@@ -8,6 +8,7 @@ import { RARITY_BASE_WEIGHTS, calculateRankMultiplier, calculateCharacterSharePr
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { withBusinessSpan, setAttrs, userIdAttr } from '../telemetry.js';
+import type { MacroStats } from './MarketInvestmentService.js';
 
 export const MAX_LIKES_PER_IP = 10;
 
@@ -656,24 +657,7 @@ export class CharacterService {
           ...values
         );
 
-        const priced = rows.map((r) => {
-          const rarityInfo = macro.rarityStats[r.baseRarity];
-          const pos = Number(r.pos);
-          const rankMultiplier = calculateRankMultiplier(pos, Number(r.total));
-          const marketPrice = rarityInfo
-            ? calculateCharacterSharePricing({
-                baseRarity: r.baseRarity,
-                baseDynamicPrice: rarityInfo.dynamicPrice,
-                scarcityMultiplier: rarityInfo.scarcityMultiplier,
-                inflationMultiplier: macro.inflationMultiplier,
-                rankMultiplier,
-                isOwner: false,
-                currentKeys: 0,
-                haremExtraKeys: 0,
-              }).dynamicPrice
-            : 0;
-          return { id: r.id, marketPrice, pos };
-        });
+        const priced = this.priceRankedRows(rows, macro);
 
         priced.sort((a, b) => {
           const diff = direction === 'asc' ? a.marketPrice - b.marketPrice : b.marketPrice - a.marketPrice;
@@ -728,6 +712,74 @@ export class CharacterService {
         };
       }
     );
+  }
+
+  /**
+   * Calcula o preço de mercado (fórmula da cotação, sem ajustes de dono/chaves) para
+   * linhas já rankeadas por raridade. Compartilhado pela ordenação por preço do
+   * catálogo e pelo mapa de preços do harém.
+   */
+  private priceRankedRows(
+    rows: { id: string; baseRarity: Rarity; pos: bigint | number; total: bigint | number }[],
+    macro: MacroStats
+  ): { id: string; marketPrice: number; pos: number }[] {
+    return rows.map((r) => {
+      const rarityInfo = macro.rarityStats[r.baseRarity];
+      const pos = Number(r.pos);
+      const rankMultiplier = calculateRankMultiplier(pos, Number(r.total));
+      const marketPrice = rarityInfo
+        ? calculateCharacterSharePricing({
+            baseRarity: r.baseRarity,
+            baseDynamicPrice: rarityInfo.dynamicPrice,
+            scarcityMultiplier: rarityInfo.scarcityMultiplier,
+            inflationMultiplier: macro.inflationMultiplier,
+            rankMultiplier,
+            isOwner: false,
+            currentKeys: 0,
+            haremExtraKeys: 0,
+          }).dynamicPrice
+        : 0;
+      return { id: r.id, marketPrice, pos };
+    });
+  }
+
+  /**
+   * Mapa de preço de mercado (cotação dinâmica) de todos os personagens ativos
+   * não míticos: characterId → preço. Mesma fórmula da ordenação por preço do
+   * catálogo e do GET /market/quote/:characterId (preço base da raridade ×
+   * inflação × escassez × multiplicador de rank), sem ajustes de dono ou chaves.
+   * Míticos ficam fora do mapa (não têm cotação de mercado).
+   */
+  async getMarketPriceMap(): Promise<Map<string, number>> {
+    return withBusinessSpan('character market price map', {}, async () => {
+      // Import dinâmico para evitar ciclo CharacterService <-> MarketInvestmentService.
+      const { MarketInvestmentService } = await import('./MarketInvestmentService.js');
+      const marketService = new MarketInvestmentService(this.prisma, this, this.redis);
+      const macro = await marketService.getMacroStats();
+
+      const rows = await this.prisma.$queryRawUnsafe<
+        { id: string; baseRarity: Rarity; pos: bigint | number; total: bigint | number }[]
+      >(
+        `WITH ranked AS (
+           SELECT c.id, c."baseRarity",
+             ROW_NUMBER() OVER (
+               PARTITION BY c."baseRarity"
+               ORDER BY (c."rank" IS NULL), c."rank", c."popularityScore" DESC, c."claimCount" DESC, c.id
+             ) AS pos,
+             COUNT(*) OVER (PARTITION BY c."baseRarity") AS total
+           FROM characters c
+           WHERE c."isActive" = true AND c.is_mythic = false
+         )
+         SELECT id, "baseRarity", pos, total FROM ranked`
+      );
+
+      const map = new Map<string, number>();
+      for (const priced of this.priceRankedRows(rows, macro)) {
+        map.set(priced.id, priced.marketPrice);
+      }
+      setAttrs({ 'waifu.character.result_count': map.size });
+      return map;
+    });
   }
 
   async getCharacterById(characterId: string, isTrusted = true) {

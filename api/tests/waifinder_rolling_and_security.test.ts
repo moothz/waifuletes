@@ -246,6 +246,8 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
   });
 
   it('GET /api/web/catalog/deck deve retornar wishlistCount, numericId e total de rolls (normais + fazenda + tickets)', async () => {
+    // Garante determinismo do estado do bônus diário (Sugestão #35: auto-resgate no modo Rollando)
+    await server.redis.del(`cooldown:daily:${userId}`);
     const res = await server.inject({
       method: 'GET',
       url: `/api/web/catalog/deck?token=${encodeURIComponent(token)}`,
@@ -261,6 +263,8 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     expect(json.data.user.rolls.availableRolls).toBe(14);
     expect(typeof json.data.user.rolls.claimLockSeconds).toBe('number');
     expect(json.data.user.rolls.claimLockSeconds).toBeGreaterThan(0);
+    // Bônus diário disponível (sem lock no Redis) para o auto-resgate ao entrar no modo Rollando
+    expect(json.data.user.dailyAvailable).toBe(true);
     expect(json.data.characters.length).toBeGreaterThan(0);
     expect(typeof json.data.characters[0].wishlistCount).toBe('number');
   });

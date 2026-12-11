@@ -199,6 +199,9 @@ const Waifinder = {
   currentY: 0,
   genderFilter: 'ALL',
   wishlistFilter: 'ALL',
+  dailyAvailable: false,
+  dailyClaimInfo: null,
+  isAutoClaimingDaily: false,
 
   async init() {
     WaifinderAudio.init();
@@ -790,6 +793,7 @@ const Waifinder = {
     this.startRollCountdownTimer();
     this.updateModeUI();
     this.renderRollingReadyState();
+    this.autoClaimDailyIfAvailable();
   },
 
   enterLookingMode() {
@@ -1112,6 +1116,12 @@ const Waifinder = {
           if (data.data.user.rolls) {
             this.updateRollsDisplay(data.data.user.rolls);
           }
+          if (typeof data.data.user.dailyAvailable === 'boolean') {
+            this.dailyAvailable = data.data.user.dailyAvailable;
+            if (this.mode === 'ROLLING' && this.dailyAvailable) {
+              this.autoClaimDailyIfAvailable();
+            }
+          }
           if (this.mode === 'LOOKING') {
             this.loadRollHistory();
           }
@@ -1152,6 +1162,7 @@ const Waifinder = {
           Clique no botão <b>🎲</b> abaixo, aperte <b>R</b> ou deslize aqui para fazer seu roll!<br>
           <span style="font-size:11.5px;">Cada personagem sorteado consome <b>1 roll</b>${avail !== null ? ` (${avail}/${maxR} disponíveis)` : ''}.</span>
         </p>
+        ${this.renderDailyClaimBannerHtml()}
         ${this.renderClaimCooldownListHtml()}
         <button type="button" class="btn-retro btn-sm btn-gold" id="btn-start-first-roll">
           <i class="fas fa-dice"></i> Roll! Iniciar
@@ -1179,6 +1190,55 @@ const Waifinder = {
         }
       });
     }
+  },
+
+  /**
+   * Sugestão #35: ao entrar no modo Rollando, resgata automaticamente o bônus
+   * diário (!mu-diario) se ele ainda não foi coletado no ciclo atual.
+   * Falha é silenciosa: o fluxo de roll não depende do resgate.
+   */
+  async autoClaimDailyIfAvailable() {
+    if (!this.dailyAvailable || this.isAutoClaimingDaily) return;
+    if (!this.isAuthenticated()) return;
+    this.isAutoClaimingDaily = true;
+    try {
+      const publicId = this.publicId || 'token-session';
+      const res = await fetch(`/api/web/user/${encodeURIComponent(publicId)}/daily`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: this.token }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.success && data.data) {
+        this.dailyAvailable = false;
+        this.dailyClaimInfo = data.data;
+        if (this.userData) this.userData.kakera = data.data.newBalance;
+        // Atualiza a tela "Pronto para os rolls!" com o banner do resgate
+        if (this.mode === 'ROLLING' && !this.activeRoll) this.renderRollingReadyState();
+      } else if (data && data.error && data.error.code === 'DAILY_COOLDOWN_ACTIVE') {
+        // Já resgatado em outra aba/comando: apenas sincroniza o estado
+        this.dailyAvailable = false;
+      }
+    } catch (_) {
+      // Silencioso de propósito
+    } finally {
+      this.isAutoClaimingDaily = false;
+    }
+  },
+
+  /** Banner do bônus diário resgatado automaticamente ao entrar no modo Rollando (Sugestão #35). */
+  renderDailyClaimBannerHtml() {
+    if (!this.dailyClaimInfo) return '';
+    const msg = this.dailyClaimInfo.message || 'Recompensa diária resgatada!';
+    return `
+      <div class="waifinder-daily-claim-banner" title="Resgate sua recompensa diária de Zinthos (reseta às 04:00 BRT)">
+        <i class="fas fa-gift"></i>
+        <div class="waifinder-daily-claim-text">
+          <b>Bônus Diário resgatado!</b>
+          <span>${Api.escapeHtml(msg)}</span>
+        </div>
+      </div>
+    `;
   },
 
   /** Lista dos cooldowns de casamento por raridade (tela "Pronto para os rolls!"). */

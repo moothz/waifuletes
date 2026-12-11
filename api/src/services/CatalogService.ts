@@ -115,7 +115,14 @@ export class CatalogService {
     wishlistSet?: Set<string> | null,
     wishlistFilter?: 'ALL' | 'IN' | 'OUT'
   ): string[] {
-    const pool = this.inMemoryPool[rarity] || [];
+    const rawPool = this.inMemoryPool[rarity] || [];
+    if (rawPool.length === 0) return [];
+
+    // Em wishlistFilter='IN', reduz o pool aos itens da wishlist antes do sorteio
+    // para evitar dezenas de milhares de tentativas aleatórias quando a wishlist é pequena.
+    const pool = wishlistFilter === 'IN' && wishlistSet
+      ? rawPool.filter((item) => wishlistSet.has(item.id))
+      : rawPool;
     if (pool.length === 0) return [];
 
     const candidates: string[] = [];
@@ -191,6 +198,9 @@ export class CatalogService {
         select: { characterId: true },
       });
       wishlistSet = new Set(wishRows.map((w) => w.characterId));
+      if (wishlistFilter === 'IN' && wishlistSet.size === 0) {
+        return { characters: [] };
+      }
     }
 
     const distribution: Array<{ rarity: Rarity; count: number }> = [
