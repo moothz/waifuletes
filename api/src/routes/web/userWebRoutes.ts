@@ -1573,23 +1573,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
    * Obtém lote de cards para o catálogo estilo Tinder (Waifinder)
    */
   // '/api/web/catalog/deck' é alias legado: JS antigo em cache (pré-rename) ainda chama essa rota.
-  fastify.route({
-    method: 'GET',
-    url: ['/api/web/waifinder/deck', '/api/web/catalog/deck'],
-    schema: {
-      description: 'Obtém deck de 15 personagens balanceados por raridade e não casados para o Waifinder',
-      tags: ['Usuário (Web)'],
-      querystring: {
-        type: 'object',
-        properties: {
-          token: { type: 'string' },
-          publicId: { type: 'string' },
-          excludeIds: { type: 'string' },
-          gender: { type: 'string', enum: ['ALL', 'FEMALE', 'MALE'] },
-        },
-      },
-    },
-    handler: async (request, reply) => {
+  const deckHandler = async (request: any, reply: any) => {
       const { token, publicId, excludeIds, gender } = request.query as {
         token?: string;
         publicId?: string;
@@ -1703,8 +1687,24 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             : null,
         },
       });
+    };
+
+  const deckSchema = {
+    description: 'Obtém deck de 15 personagens balanceados por raridade e não casados para o Waifinder',
+    tags: ['Usuário (Web)'],
+    querystring: {
+      type: 'object',
+      properties: {
+        token: { type: 'string' },
+        publicId: { type: 'string' },
+        excludeIds: { type: 'string' },
+        gender: { type: 'string', enum: ['ALL', 'FEMALE', 'MALE'] },
+      },
     },
-  });
+  };
+
+  fastify.get('/api/web/waifinder/deck', { schema: deckSchema }, deckHandler);
+  fastify.get('/api/web/catalog/deck', { schema: deckSchema }, deckHandler);
 
   /**
    * Executa um roll real no modo "Rollando" do Waifinder
