@@ -291,8 +291,13 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     const json = res.json();
     expect(json.data.maxRolls).toBe(12); // 9 base + 3 server-side (nunca 509!)
     expect(json.data.usedFarmBonus).toBeNull();
-    // Consumiu 1 roll normal (12 -> 11) em vez de obedecer `isFreeRoll: true` injetado
-    expect(json.data.rolls.baseAvailableRolls).toBe(11);
+    // Consumiu 1 roll normal (12 -> 11) em vez de obedecer `isFreeRoll: true` injetado,
+    // a menos que tenha havido estorno automático (mítico ou personagem já casado)
+    if (!json.data.isMythic && !json.data.marriedRollRefunded) {
+      expect(json.data.rolls.baseAvailableRolls).toBe(11);
+    } else {
+      expect(json.data.rolls.baseAvailableRolls).toBe(12);
+    }
 
     mockRavenaState.farmTickets = prevTickets;
     mockRavenaState.farmRolls = prevRolls;
@@ -325,8 +330,10 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
   });
 
   it('POST /waifinder/roll deve consumir bônus da fazenda antes do saldo Redis e devolver dados completos do card', async () => {
-    // Garante tempo livre do lock single-flight
+    // Garante tempo livre do lock single-flight e saldo base conhecido antes do roll com bônus
     await server.redis.del(`waifinder:roll:lock:${userId}`);
+    const beforeRedisRolls = await server.redis.get(`rolls:${userId}`);
+    const prevRefundCount = mockRavenaState.refunds.length;
 
     const res = await server.inject({
       method: 'POST',
@@ -341,14 +348,18 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     expect(typeof json.data.character.likeCount).toBe('number');
     expect(typeof json.data.character.wishlistCount).toBe('number');
 
-    // Se não sorteou mítico, o ticket (1º da prioridade) foi consumido; baseAvailableRolls permanece 11 (saldo normal intacto)
-    if (!json.data.isMythic) {
+    // Saldo normal do Redis não deve ser consumido quando o bônus da fazenda cobre o roll
+    const afterRedisRolls = await server.redis.get(`rolls:${userId}`);
+    expect(afterRedisRolls).toBe(beforeRedisRolls);
+
+    // Se não houve estorno (mítico ou casado), o ticket (1º da prioridade) foi consumido
+    if (!json.data.isMythic && !json.data.marriedRollRefunded) {
       expect(json.data.usedFarmBonus).toBe('ticket');
-      expect(json.data.rolls.baseAvailableRolls).toBe(11);
       expect(json.data.rolls.farmTickets).toBe(0);
       expect(json.data.rolls.farmRolls).toBe(1);
     } else {
-      expect(mockRavenaState.refunds.length).toBeGreaterThanOrEqual(1);
+      expect(json.data.usedFarmBonus).toBeNull();
+      expect(mockRavenaState.refunds.length).toBeGreaterThanOrEqual(prevRefundCount + 1);
     }
   });
 

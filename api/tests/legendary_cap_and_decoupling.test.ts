@@ -70,13 +70,12 @@ describe('Legendary Decoupling & Cap System', () => {
       expect(wishBeoWeight).toBeLessThan(100);
     });
 
-    it('deve manter cálculo padrão para outras raridades (ex: EPIC)', () => {
+    it('deve aplicar desacoplamento unificado também para outras raridades (ex: EPIC)', () => {
       const bonuses = {
         rarityMultipliers: { EPIC: 5.0 },
         wishlistMultiplier: 2.0,
       };
-      // EPIC base = 8
-      // 8 * 5.0 * 2.0 = 80
+      // EPIC base = 8; desacoplamento unificado: 5.0 + (2.0 - 1.0) = 6.0 -> 8 * 6.0 = 48
       const epicWeight = calculateCharacterWeight({
         baseRarity: 'EPIC',
         claimCount: 0,
@@ -84,7 +83,7 @@ describe('Legendary Decoupling & Cap System', () => {
         isWishlisted: true,
         bonuses,
       });
-      expect(epicWeight).toBe(80);
+      expect(epicWeight).toBe(48);
     });
   });
 

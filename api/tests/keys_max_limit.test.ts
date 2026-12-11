@@ -88,6 +88,7 @@ function createRollMocks(currentKeys: number, ownerId = 'user-1', rollerId = 'us
       upsert: vi.fn().mockResolvedValue({ id: 'soul-1' }),
     },
     user: {
+      findUnique: vi.fn().mockResolvedValue({ legendaryPityWeeks: 0 }),
       update: vi.fn().mockResolvedValue({ id: rollerId, kakera: 1000 }),
     },
     kakeraTransaction: {
@@ -188,6 +189,7 @@ describe('🔒 Limite máximo de 10 chaves por personagem', () => {
         findCharacter: vi.fn().mockResolvedValue(mockCharacter),
         getRandomImageUrl: vi.fn().mockReturnValue('/media/makima.jpg'),
         formatImageUrl: vi.fn().mockReturnValue('/media/makima.jpg'),
+        updateCharacterScore: vi.fn().mockResolvedValue(undefined),
       };
 
       const txKeys = opts.txKeys ?? opts.initialKeys;

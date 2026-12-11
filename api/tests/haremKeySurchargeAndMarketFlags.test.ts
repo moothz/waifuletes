@@ -80,7 +80,8 @@ describe('Sobretaxa por chaves extras no harém e flags dos classificados', () =
     const quote = await svc.getCharacterQuote('char-1', 'user-1');
 
     expect(quote.pricing.haremExtraKeys).toBe(9);
-    expect(quote.pricing.haremSurchargePercent).toBe(4.5);
+    const expectedPct = Number((9 * (config.COTA_HAREM_EXTRA_KEY_SURCHARGE_PERCENT ?? 0.5)).toFixed(4));
+    expect(quote.pricing.haremSurchargePercent).toBe(expectedPct);
   });
 
   it('listagem de investimentos (!mu-cotas) cobra a mesma próxima cota que a cotação', async () => {

@@ -314,6 +314,9 @@ describe('Features Nov/2026 — Backend Rules', () => {
           findMany: vi.fn().mockResolvedValue([]),
           findUnique: vi.fn().mockResolvedValue(mythicChar),
         },
+        user: {
+          findUnique: vi.fn().mockResolvedValue({ legendaryPityWeeks: 0 }),
+        },
         $transaction: vi.fn().mockImplementation(async (fn) => {
           return fn({
             user: {
@@ -359,6 +362,7 @@ describe('Features Nov/2026 — Backend Rules', () => {
             description: null,
             isPrivate: false,
             position: 16,
+            seriesKeywords: [],
             createdAt: new Date(),
           }),
         },

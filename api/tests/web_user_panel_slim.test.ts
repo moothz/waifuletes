@@ -7,6 +7,10 @@ import { cleanupUser, forceDivorce, cleanupTestDatabase } from './helpers/testCl
 dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
 dotenv.config();
 
+if (process.env.DATABASE_URL?.includes('postgres:5432')) {
+  process.env.DATABASE_URL = process.env.DATABASE_URL.replace('postgres:5432', '127.0.0.1:5433');
+}
+
 const BASE_URL = process.env.TEST_API_URL || 'http://127.0.0.1:3030';
 const API_KEY = process.env.API_KEY || (process.env.API_KEYS ? process.env.API_KEYS.split(',')[0].trim() : '');
 const prisma = new PrismaClient();
