@@ -131,6 +131,16 @@
             </select>
           </div>
 
+          <!-- Filtro de Wishlist (exibido apenas para usuário logado) -->
+          <div class="filter-group hidden" id="wishlist-filter-group">
+            <span><i class="fas fa-star"></i> Wishlist:</span>
+            <select id="wishlist-filter-select" class="retro-select" title="Filtrar pela sua wishlist">
+              <option value="">Todos</option>
+              <option value="in">⭐ Na minha wishlist</option>
+              <option value="out">Fora da minha wishlist</option>
+            </select>
+          </div>
+
           <!-- Ordem -->
           <div class="filter-group">
             <span><i class="fas fa-sort"></i> Ordem:</span>
@@ -309,6 +319,6 @@
   <div id="retro-toast" class="retro-toast hidden"></div>
 
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
-  <script src="/js/home.js?v=20261130-rankings-nowrap"></script>
+  <script src="/js/home.js?v=20261211-catalogo-wishlist"></script>
 </body>
 </html>

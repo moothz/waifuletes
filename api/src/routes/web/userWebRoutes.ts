@@ -1572,7 +1572,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   /**
    * Obtém lote de cards para o catálogo estilo Tinder (Waifinder)
    */
-  fastify.get('/api/web/catalog/deck', {
+  fastify.get('/api/web/waifinder/deck', {
     schema: {
       description: 'Obtém deck de 15 personagens balanceados por raridade e não casados para o Waifinder',
       tags: ['Usuário (Web)'],
@@ -1583,17 +1583,15 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           publicId: { type: 'string' },
           excludeIds: { type: 'string' },
           gender: { type: 'string', enum: ['ALL', 'FEMALE', 'MALE'] },
-          wishlistFilter: { type: 'string', enum: ['ALL', 'IN', 'OUT'], description: 'Filtro pela wishlist do usuário logado: IN (só os da wishlist) ou OUT (só os fora da wishlist)' },
         },
       },
     },
     handler: async (request, reply) => {
-      const { token, publicId, excludeIds, gender, wishlistFilter } = request.query as {
+      const { token, publicId, excludeIds, gender } = request.query as {
         token?: string;
         publicId?: string;
         excludeIds?: string;
         gender?: 'ALL' | 'FEMALE' | 'MALE';
-        wishlistFilter?: 'ALL' | 'IN' | 'OUT';
       };
 
       let sessionUserId: string | null = null;
@@ -1684,7 +1682,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         userId: sessionUserId,
         excludeIds: parsedExclude,
         gender,
-        wishlistFilter,
       });
 
       return reply.send({
@@ -1731,7 +1728,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           token: { type: 'string', maxLength: 256 },
           gender: { type: 'string', enum: ['ALL', 'FEMALE', 'MALE'] },
-          wishlistFilter: { type: 'string', enum: ['ALL', 'IN', 'OUT'] },
           excludeCharacterIds: {
             type: 'array',
             items: { type: 'string', maxLength: 256 },
@@ -1742,10 +1738,9 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
     },
     handler: async (request, reply) => {
       const { publicId } = request.params as { publicId: string };
-      const { token, gender, wishlistFilter, excludeCharacterIds } = request.body as {
+      const { token, gender, excludeCharacterIds } = request.body as {
         token: string;
         gender?: 'ALL' | 'FEMALE' | 'MALE';
-        wishlistFilter?: 'ALL' | 'IN' | 'OUT';
         excludeCharacterIds?: string[];
       };
 
@@ -1764,7 +1759,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
       return withBusinessSpan(
         'waifinder roll',
-        { 'waifu.user.id': userIdAttr(userId), 'waifu.roll.gender_filter': gender || 'ALL', 'waifu.roll.wishlist_filter': wishlistFilter || 'ALL' },
+        { 'waifu.user.id': userIdAttr(userId), 'waifu.roll.gender_filter': gender || 'ALL' },
         async () => {
           // Mutex single-flight para impedir cliques simultâneos ou scripts concorrentes
           const lockKey = `waifinder:roll:lock:${userId}`;
@@ -1802,7 +1797,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               userId,
               groupId: waifinderLockGroup,
               genderFilter,
-              wishlistFilter,
               bonuses,
               excludeCharacterIds,
             });

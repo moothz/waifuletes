@@ -40,6 +40,8 @@ export interface CharacterFilter {
   page?: number;
   limit?: number;
   maritalStatus?: 'all' | 'single' | 'married' | string;
+  wishlistFilter?: 'all' | 'in' | 'out';
+  wishlistUserId?: string;
   sort?: string;
   status?: 'all' | 'active' | 'inactive';
   isActive?: boolean;
@@ -303,6 +305,11 @@ export class CharacterService {
     } else if (filter.maritalStatus === 'single') {
       where.haremEntries = { none: {} };
     }
+    if (filter.wishlistUserId && filter.wishlistFilter === 'in') {
+      where.wishlists = { some: { userId: filter.wishlistUserId } };
+    } else if (filter.wishlistUserId && filter.wishlistFilter === 'out') {
+      where.wishlists = { none: { userId: filter.wishlistUserId } };
+    }
 
     // Ordenação por preço de mercado (cotação dinâmica): price-asc / price-desc
     if (filter.sort === 'price-asc' || filter.sort === 'price-desc') {
@@ -343,6 +350,16 @@ export class CharacterService {
         conditions.push(`NOT EXISTS (SELECT 1 FROM harem_entries h WHERE h."characterId" = characters.id)`);
       } else if (filter.maritalStatus === 'married') {
         conditions.push(`EXISTS (SELECT 1 FROM harem_entries h WHERE h."characterId" = characters.id)`);
+      }
+
+      if (filter.wishlistUserId && filter.wishlistFilter === 'in') {
+        conditions.push(`EXISTS (SELECT 1 FROM wishlist_entries w WHERE w."characterId" = characters.id AND w."userId" = $${paramIdx})`);
+        values.push(filter.wishlistUserId);
+        paramIdx++;
+      } else if (filter.wishlistUserId && filter.wishlistFilter === 'out') {
+        conditions.push(`NOT EXISTS (SELECT 1 FROM wishlist_entries w WHERE w."characterId" = characters.id AND w."userId" = $${paramIdx})`);
+        values.push(filter.wishlistUserId);
+        paramIdx++;
       }
 
       if (filter.series) {
@@ -613,6 +630,15 @@ export class CharacterService {
           conditions.push(`NOT EXISTS (SELECT 1 FROM harem_entries h WHERE h."characterId" = c.id)`);
         } else if (filter.maritalStatus === 'married') {
           conditions.push(`EXISTS (SELECT 1 FROM harem_entries h WHERE h."characterId" = c.id)`);
+        }
+        if (filter.wishlistUserId && filter.wishlistFilter === 'in') {
+          conditions.push(`EXISTS (SELECT 1 FROM wishlist_entries w WHERE w."characterId" = c.id AND w."userId" = $${paramIdx})`);
+          values.push(filter.wishlistUserId);
+          paramIdx++;
+        } else if (filter.wishlistUserId && filter.wishlistFilter === 'out') {
+          conditions.push(`NOT EXISTS (SELECT 1 FROM wishlist_entries w WHERE w."characterId" = c.id AND w."userId" = $${paramIdx})`);
+          values.push(filter.wishlistUserId);
+          paramIdx++;
         }
         if (filter.series) {
           conditions.push(`(c."series" ILIKE $${paramIdx} OR (cardinality(c."other_series") > 0 AND EXISTS (SELECT 1 FROM unnest(c."other_series") AS os WHERE os ILIKE $${paramIdx})))`);

@@ -13,6 +13,8 @@ const state = {
   gender: '',
   maritalStatus: '',
   rarity: '',
+  wishlistFilter: '',
+  sessionToken: '',
   sortBy: 'wishlist',
   page: 1,
   limit: 24,
@@ -58,7 +60,7 @@ function syncSearchToUrl() {
 }
 
 function homeRequestKey() {
-  return JSON.stringify([state.search, state.gender, state.maritalStatus, state.rarity, state.sortBy, state.page, state.limit]);
+  return JSON.stringify([state.search, state.gender, state.maritalStatus, state.rarity, state.wishlistFilter, state.sortBy, state.page, state.limit]);
 }
 
 function getCookie(name) {
@@ -85,9 +87,13 @@ function checkLoggedInUser() {
   }
 
   if (publicId && token) {
+    state.sessionToken = token;
+    const wishlistFilterGroup = document.getElementById('wishlist-filter-group');
+    if (wishlistFilterGroup) wishlistFilterGroup.classList.remove('hidden');
+
     const btnWaifinder = document.getElementById('btn-open-waifinder');
     if (btnWaifinder) {
-      btnWaifinder.href = `/catalogo?publicId=${encodeURIComponent(publicId)}&token=${encodeURIComponent(token)}`;
+      btnWaifinder.href = `/waifinder?publicId=${encodeURIComponent(publicId)}&token=${encodeURIComponent(token)}`;
     }
 
     if (!allowStay) {
@@ -204,6 +210,16 @@ function bindHomeEvents() {
     loadCharacters();
   });
 
+  // Filtro de Wishlist (usuário logado)
+  const wishlistFilterSelect = document.getElementById('wishlist-filter-select');
+  if (wishlistFilterSelect) {
+    wishlistFilterSelect.addEventListener('change', (e) => {
+      state.wishlistFilter = e.target.value;
+      state.page = 1;
+      loadCharacters();
+    });
+  }
+
   // Paginação
   btnFirst.addEventListener('click', () => {
     if (state.page > 1) {
@@ -281,6 +297,10 @@ async function loadCharacters() {
     if (state.gender) params.append('gender', state.gender);
     if (state.rarity) params.append('rarity', state.rarity);
     if (state.maritalStatus) params.append('maritalStatus', state.maritalStatus);
+    if (state.wishlistFilter && state.sessionToken) {
+      params.append('wishlistFilter', state.wishlistFilter);
+      params.append('token', state.sessionToken);
+    }
     if (state.sortBy) params.append('sort', state.sortBy);
 
     const res = await Api.get(`/characters?${params.toString()}`);

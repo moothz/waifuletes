@@ -49,7 +49,7 @@ export class WebSessionService {
       token,
       url: `${config.PUBLIC_BASE_URL}/user/${user.publicId}?token=${token}`,
       publicUrl: `${config.PUBLIC_BASE_URL}/user/${user.publicId}`,
-      waifinderUrl: `${config.PUBLIC_BASE_URL}/catalogo?token=${token}`,
+      waifinderUrl: `${config.PUBLIC_BASE_URL}/waifinder?token=${token}`,
       expiresIn: 1800,
     };
   }

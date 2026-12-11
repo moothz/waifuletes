@@ -1,10 +1,12 @@
 import { FastifyPluginAsync } from 'fastify';
 import { CharacterService } from '../../services/CharacterService.js';
+import { WebSessionService } from '../../services/WebSessionService.js';
 import { isTrustedRequest } from '../../plugins/auth.js';
 import { Rarity, Gender } from '@prisma/client';
 
 export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
   const characterService = new CharacterService(fastify.prisma, fastify.redis);
+  const webSessionService = new WebSessionService(fastify.redis, fastify.prisma);
 
   fastify.get('/characters', {
     schema: {
@@ -19,6 +21,8 @@ export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
           tag: { type: 'string' },
           search: { type: 'string' },
           maritalStatus: { type: 'string', enum: ['all', 'single', 'married'] },
+          wishlistFilter: { type: 'string', enum: ['all', 'in', 'out'] },
+          token: { type: 'string' },
           sort: {
             type: 'string',
             description:
@@ -48,9 +52,20 @@ export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
+      let wishlistUserId: string | undefined;
+      const requestedWishlistFilter: 'all' | 'in' | 'out' | undefined =
+        query.wishlistFilter === 'in' || query.wishlistFilter === 'out' ? query.wishlistFilter : undefined;
+      if (requestedWishlistFilter && query.token) {
+        const session = await webSessionService.validateTokenOnly(query.token);
+        if (session.valid && session.userId) {
+          wishlistUserId = session.userId;
+        }
+      }
+      const isPersonalized = Boolean(wishlistUserId && requestedWishlistFilter);
+
       let cacheKey: string | null = null;
       const isRandom = (!query.sort && !query.search) || query.sort === 'random';
-      if (!isTrusted && !isRandom) {
+      if (!isTrusted && !isRandom && !isPersonalized) {
         cacheKey = `cache:characters:list:${JSON.stringify(query)}`;
         const cached = await fastify.redis.get(cacheKey);
         if (cached) {
@@ -72,6 +87,8 @@ export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
           tag: query.tag,
           search: query.search,
           maritalStatus: query.maritalStatus,
+          wishlistFilter: isPersonalized ? requestedWishlistFilter : undefined,
+          wishlistUserId,
           excludeMythics: true,
           sort: query.sort || (query.search ? 'popularity' : 'random'),
           page: query.page ? Math.min(1000, Math.max(1, Number(query.page))) : 1,
@@ -81,7 +98,7 @@ export const publicCharacterRoutes: FastifyPluginAsync = async (fastify) => {
       );
 
       if (!isTrusted) {
-        if (!isRandom && cacheKey) {
+        if (!isRandom && !isPersonalized && cacheKey) {
           reply.header('Cache-Control', 'public, max-age=30');
           await fastify.redis.set(cacheKey, JSON.stringify(result), 'EX', 30);
         } else {

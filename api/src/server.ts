@@ -208,11 +208,14 @@ async function buildServer() {
   });
 
   fastify.get('/catalogo', async (req, reply) => {
-    return sendHtmlNoCache(reply, 'catalogo.html');
+    const rawUrl = req.raw.url || '';
+    const qsIndex = rawUrl.indexOf('?');
+    const qs = qsIndex >= 0 ? rawUrl.slice(qsIndex) : '';
+    return reply.redirect(302, `/waifinder${qs}`);
   });
 
   fastify.get('/waifinder', async (req, reply) => {
-    return sendHtmlNoCache(reply, 'catalogo.html');
+    return sendHtmlNoCache(reply, 'waifinder.html');
   });
 
   fastify.get('/character/:id', async (req, reply) => {

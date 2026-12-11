@@ -51,7 +51,7 @@ const VIEWPORTS = [
 
 const PAGES = [
   { name: 'home', path: '/' },
-  { name: 'catalogo', path: '/catalogo' },
+  { name: 'waifinder', path: '/waifinder' },
   { name: 'character', path: '/character/bmo' },
   { name: 'user-catalogo', path: `/user/${FIXTURE_ID}#catalogo` },
   { name: 'user-harem', path: `/user/${FIXTURE_ID}#harem` },
@@ -73,7 +73,7 @@ const MIME = {
 
 function pageFileFor(pathname) {
   if (pathname === '/') return 'index.html';
-  if (pathname === '/catalogo' || pathname === '/waifinder') return 'catalogo.html';
+  if (pathname === '/catalogo' || pathname === '/waifinder') return 'waifinder.html';
   if (/^\/(character|char)\/[^/]+$/.test(pathname)) return 'character.html';
   if (pathname === '/user' || /^\/user\/[^/]+$/.test(pathname)) return 'user.html';
   if (pathname === '/admin') return 'admin.html';

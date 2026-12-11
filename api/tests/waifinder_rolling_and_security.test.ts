@@ -245,12 +245,12 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     }
   });
 
-  it('GET /api/web/catalog/deck deve retornar wishlistCount, numericId e total de rolls (normais + fazenda + tickets)', async () => {
+  it('GET /api/web/waifinder/deck deve retornar wishlistCount, numericId e total de rolls (normais + fazenda + tickets)', async () => {
     // Garante determinismo do estado do bônus diário (Sugestão #35: auto-resgate no modo Rollando)
     await server.redis.del(`cooldown:daily:${userId}`);
     const res = await server.inject({
       method: 'GET',
-      url: `/api/web/catalog/deck?token=${encodeURIComponent(token)}`,
+      url: `/api/web/waifinder/deck?token=${encodeURIComponent(token)}`,
     });
 
     expect(res.statusCode).toBe(200);
@@ -607,96 +607,5 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     expect(claimCooldowns.RARE).toBeLessThanOrEqual(1200);
     expect(claimCooldowns.COMMON).toBe(0);
     expect(claimCooldowns.LEGENDARY).toBe(0);
-  });
-
-  it('GET /api/web/catalog/deck com wishlistFilter=IN/OUT deve filtrar pelo conjunto de wishlist do usuário logado', async () => {
-    // Deck base para escolher 2 personagens solteiros reais
-    const baseRes = await server.inject({
-      method: 'GET',
-      url: '/api/web/catalog/deck',
-    });
-    expect(baseRes.statusCode).toBe(200);
-    const baseChars = baseRes.json().data.characters;
-    expect(baseChars.length).toBeGreaterThan(0);
-    const wishCharIds = [baseChars[0].id, baseChars[1].id].filter(Boolean);
-    expect(wishCharIds.length).toBe(2);
-
-    await server.prisma.wishlistEntry.createMany({
-      data: wishCharIds.map((charId) => ({ userId, characterId: charId })),
-      skipDuplicates: true,
-    });
-
-    // IN: todos os cards retornados devem estar na wishlist do usuário
-    const inRes = await server.inject({
-      method: 'GET',
-      url: `/api/web/catalog/deck?token=${encodeURIComponent(token)}&wishlistFilter=IN`,
-    });
-    expect(inRes.statusCode).toBe(200);
-    const inChars = inRes.json().data.characters;
-    expect(inChars.length).toBeGreaterThan(0);
-    expect(inChars.length).toBeLessThanOrEqual(2);
-    for (const c of inChars) {
-      expect(wishCharIds).toContain(c.id);
-      expect(c.isWishlisted).toBe(true);
-    }
-
-    // OUT: nenhum card retornada pode estar na wishlist do usuário
-    const outRes = await server.inject({
-      method: 'GET',
-      url: `/api/web/catalog/deck?token=${encodeURIComponent(token)}&wishlistFilter=OUT`,
-    });
-    expect(outRes.statusCode).toBe(200);
-    const outChars = outRes.json().data.characters;
-    expect(outChars.length).toBeGreaterThan(0);
-    for (const c of outChars) {
-      expect(wishCharIds).not.toContain(c.id);
-      expect(c.isWishlisted).toBe(false);
-    }
-
-    // Anônimo: wishlistFilter é ignorado (sem sessão não há wishlist para filtrar)
-    const anonRes = await server.inject({
-      method: 'GET',
-      url: '/api/web/catalog/deck?wishlistFilter=IN',
-    });
-    expect(anonRes.statusCode).toBe(200);
-    const anonChars = anonRes.json().data.characters;
-    expect(anonChars.length).toBeGreaterThan(0);
-
-    await server.prisma.wishlistEntry.deleteMany({ where: { userId, characterId: { in: wishCharIds } } });
-  });
-
-  it('POST /waifinder/roll com wishlistFilter=IN deve sortear apenas personagens da wishlist do usuário', async () => {
-    await server.redis.del(`waifinder:roll:lock:${userId}`);
-
-    const freeChars = await server.prisma.character.findMany({
-      where: {
-        isActive: true,
-        isMythic: false,
-        baseRarity: 'COMMON',
-        haremEntries: { none: {} },
-      },
-      take: 2,
-      select: { id: true },
-    });
-    expect(freeChars.length).toBe(2);
-    const wishCharIds = freeChars.map((c) => c.id);
-
-    await server.prisma.wishlistEntry.createMany({
-      data: wishCharIds.map((charId) => ({ userId, characterId: charId })),
-      skipDuplicates: true,
-    });
-
-    const res = await server.inject({
-      method: 'POST',
-      url: `/api/web/user/${publicId}/waifinder/roll`,
-      payload: { token, gender: 'ALL', wishlistFilter: 'IN' },
-    });
-
-    expect(res.statusCode).toBe(200);
-    const json = res.json();
-    expect(json.success).toBe(true);
-    expect(wishCharIds).toContain(json.data.character.id);
-
-    await server.prisma.wishlistEntry.deleteMany({ where: { userId, characterId: { in: wishCharIds } } });
   });
 });

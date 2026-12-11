@@ -209,7 +209,7 @@ describe('Notificações mutadas, ranks no admin e cooldowns no deck', () => {
     await server.redis.set(`cooldown:claim:${userId}:RARE`, '1', 'EX', 1200);
     const res = await server.inject({
       method: 'GET',
-      url: `/api/web/catalog/deck?token=${encodeURIComponent(token)}&publicId=${encodeURIComponent(publicId)}`,
+      url: `/api/web/waifinder/deck?token=${encodeURIComponent(token)}&publicId=${encodeURIComponent(publicId)}`,
     });
     expect(res.statusCode).toBe(200);
     const cds = res.json().data.user.rolls.claimCooldowns;

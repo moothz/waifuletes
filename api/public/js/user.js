@@ -238,6 +238,7 @@ let catalogState = {
   gender: '',
   maritalStatus: '',
   rarity: '',
+  wishlistFilter: '',
   sort: 'wishlist',
   page: 1,
   limit: 18,
@@ -290,7 +291,7 @@ function removeSearchParamsFromUrl() {
 }
 
 function catalogRequestKey() {
-  return JSON.stringify([catalogState.search, catalogState.gender, catalogState.maritalStatus, catalogState.rarity, catalogState.sort, catalogState.page, catalogState.limit]);
+  return JSON.stringify([catalogState.search, catalogState.gender, catalogState.maritalStatus, catalogState.rarity, catalogState.wishlistFilter, catalogState.sort, catalogState.page, catalogState.limit]);
 }
 
 function handleSeriesFilterLinkClick(event, anchorEl) {
@@ -552,6 +553,15 @@ function setupEventListeners() {
   if (catalogSortSelect) {
     catalogSortSelect.addEventListener('change', () => {
       catalogState.sort = catalogSortSelect.value;
+      catalogState.page = 1;
+      loadCatalogCharacters();
+    });
+  }
+
+  const catalogWishlistSelect = document.getElementById('catalog-wishlist-select');
+  if (catalogWishlistSelect) {
+    catalogWishlistSelect.addEventListener('change', () => {
+      catalogState.wishlistFilter = catalogWishlistSelect.value;
       catalogState.page = 1;
       loadCatalogCharacters();
     });
@@ -1308,7 +1318,7 @@ async function loadUserData() {
       // Atualiza link do Waifinder com sessão ativa
       const btnWaifinder = document.getElementById('btn-open-waifinder');
       if (btnWaifinder) {
-        btnWaifinder.href = `/catalogo?publicId=${encodeURIComponent(userPublicId)}&token=${encodeURIComponent(userSessionToken)}`;
+        btnWaifinder.href = `/waifinder?publicId=${encodeURIComponent(userPublicId)}&token=${encodeURIComponent(userSessionToken)}`;
       }
 
       // Botão de bônus diário: coleta de Zinthos direto pelo painel web, sem comando no WhatsApp
@@ -4247,6 +4257,10 @@ async function loadCatalogCharacters() {
   if (catalogState.gender) params.append('gender', catalogState.gender);
   if (catalogState.maritalStatus) params.append('maritalStatus', catalogState.maritalStatus);
   if (catalogState.rarity) params.append('rarity', catalogState.rarity);
+  if (catalogState.wishlistFilter && userSessionToken) {
+    params.append('wishlistFilter', catalogState.wishlistFilter);
+    params.append('token', userSessionToken);
+  }
   if (catalogState.sort) params.append('sort', catalogState.sort);
 
   try {
