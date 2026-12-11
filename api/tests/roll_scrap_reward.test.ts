@@ -81,6 +81,7 @@ describe('Roll Scrap Reward Formula & Cap (Proposta A - 15% + Teto 150)', () => 
           count: vi.fn().mockResolvedValue(0),
         },
         user: {
+          findUnique: vi.fn().mockResolvedValue({ legendaryPityWeeks: 0 }),
           update: vi.fn().mockImplementation((args) => {
             updatedUsers.push(args);
             return Promise.resolve(args);

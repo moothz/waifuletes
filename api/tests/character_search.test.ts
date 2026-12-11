@@ -11,6 +11,7 @@ describe('🔍 CharacterService.listCharacters — busca sem agressividade de de
     let capturedFindManyArgs: any;
 
     const mockPrisma: any = {
+      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
       character: {
         count: vi.fn((args: any) => {
           capturedCountArgs = args;
@@ -40,10 +41,14 @@ describe('🔍 CharacterService.listCharacters — busca sem agressividade de de
     const res = await service.listCharacters({ search: '  persona  ', sort: 'popularity' });
 
     expect(res.data).toHaveLength(1);
-    expect(capturedCountArgs.where.OR).toEqual([
-      { id: { contains: 'persona', mode: 'insensitive' } },
-      { name: { contains: 'persona', mode: 'insensitive' } },
-      { series: { contains: 'persona', mode: 'insensitive' } },
+    expect(capturedCountArgs.where.AND).toEqual([
+      {
+        OR: [
+          { id: { contains: 'persona', mode: 'insensitive' } },
+          { name: { contains: 'persona', mode: 'insensitive' } },
+          { series: { contains: 'persona', mode: 'insensitive' } },
+        ],
+      },
     ]);
     expect(JSON.stringify(capturedFindManyArgs.where)).not.toContain('description');
   });
@@ -51,6 +56,7 @@ describe('🔍 CharacterService.listCharacters — busca sem agressividade de de
   it('busca multi-termo "persona 5" e filtro explícito series funcionam sem consultar description', async () => {
     let capturedWhere: any;
     const mockPrisma: any = {
+      $queryRawUnsafe: vi.fn().mockResolvedValue([]),
       character: {
         count: vi.fn((args: any) => {
           capturedWhere = args.where;

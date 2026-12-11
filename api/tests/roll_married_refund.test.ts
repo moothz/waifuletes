@@ -122,6 +122,7 @@ function createMockSetup(opts: {
       upsert: vi.fn().mockResolvedValue({ id: 'soul-1' }),
     },
     user: {
+      findUnique: vi.fn().mockResolvedValue({ legendaryPityWeeks: 0 }),
       update: vi.fn().mockResolvedValue({ id: rollerId, kakera: 1000 }),
     },
     kakeraTransaction: {

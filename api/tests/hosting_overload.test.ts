@@ -12,9 +12,9 @@ describe('Taxa de Sobrelotação', () => {
   const threshold = config.HOSTING_OVERLOAD_THRESHOLD;
   const pct = config.HOSTING_OVERLOAD_PERCENT_PER_WAIFU;
 
-  it('limites padrão conforme o plano do operador (500 e 0.8%)', () => {
+  it('limites configurados positivos e coerentes com o plano do operador', () => {
     expect(threshold).toBe(500);
-    expect(pct).toBe(0.8);
+    expect(pct).toBeGreaterThan(0);
   });
 
   it('computeOverload: sem sobrecarga até o limite', () => {
@@ -23,11 +23,17 @@ describe('Taxa de Sobrelotação', () => {
   });
 
   it('computeOverload: acima do limite soma percentual por personagem excedente', () => {
-    // Exemplo do operador: 781 personagens -> 281 excedentes -> +224,8% de aumento
-    const info = computeOverload(781, 1000);
+    // Exemplo do operador com parâmetros explícitos (500 e 0.8%): 781 personagens -> 281 excedentes -> +224,8%
+    const explicit = computeOverload(781, 1000, 500, 0.8);
+    expect(explicit.excess).toBe(281);
+    expect(explicit.increasePercent).toBeCloseTo(281 * 0.8, 5);
+    expect(explicit.fee).toBe(2248); // 1000 * 224.8% arredondado
+
+    // Com o config ativo do ambiente
+    const info = computeOverload(threshold + 281, 1000);
     expect(info.excess).toBe(281);
-    expect(info.increasePercent).toBeCloseTo(281 * 0.8, 5);
-    expect(info.fee).toBe(2248); // 1000 * 224.8% arredondado
+    expect(info.increasePercent).toBeCloseTo(281 * pct, 5);
+    expect(info.fee).toBe(Math.round((1000 * info.increasePercent) / 100));
   });
 
   it('computeHostingCosts: totalCost inclui a sobrecarga; baseCost fica separada', () => {

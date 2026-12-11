@@ -69,6 +69,7 @@ describe('RollService - Exclusão de Personagens em Multi-Rolls', () => {
       count: vi.fn().mockResolvedValue(0),
     },
     user: {
+      findUnique: vi.fn().mockResolvedValue({ legendaryPityWeeks: 0 }),
       update: vi.fn().mockResolvedValue({}),
     },
     kakeraTransaction: {
