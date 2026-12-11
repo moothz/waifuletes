@@ -8595,6 +8595,9 @@ function renderHaremSummary(data) {
   const mTotal = document.getElementById('summary-marriages-total');
   if (mTotal) mTotal.textContent = marriages.total ?? (userSessionData?.totalHarem || 0);
 
+  // 4.5 Pity semanal: falta de lendário e cotas de investimento sem sorte na semana
+  renderSummaryPity(data.pity);
+
   // 5. Custos de Hospedagem
   const hCost = data.hostingCost || {};
   const hTotal = document.getElementById('summary-hosting-total-cost');
@@ -8665,6 +8668,85 @@ function renderHaremSummary(data) {
   if (mRec) mRec.textContent = market.pendingOffersReceived || 0;
   const mSent = document.getElementById('summary-market-offers-sent');
   if (mSent) mSent.textContent = market.pendingOffersSent || 0;
+}
+
+// Renderiza o pity semanal no card "Casamentos & Harém":
+// - Falta de lendário: semanas sem sortear Lendário solteiro, com o bônus de roll
+//   atual (+% na chance) e a chance efetiva de Lendário (base → teto com pity);
+// - Cotas de investimento: por personagem com pity, semanas acumuladas, cotas,
+//   estado (casada/solteira) e o bônus de roll atual (+% por cota/semana).
+function renderSummaryPity(pity) {
+  const section = document.getElementById('summary-pity-section');
+  if (!section) return;
+
+  const leg = pity?.legendary || {};
+  const cotaItems = Array.isArray(pity?.cota?.items) ? pity.cota.items : [];
+  const legActive = Boolean(leg.active && (leg.weeks ?? 0) > 0);
+
+  if (!legActive && cotaItems.length === 0) {
+    section.classList.add('hidden');
+    return;
+  }
+  section.classList.remove('hidden');
+
+  const fmtPct = (n) => Number(n || 0).toFixed(2).replace('.', ',');
+
+  const legEl = document.getElementById('summary-pity-legendary');
+  if (legEl) {
+    if (!legActive) {
+      legEl.classList.add('hidden');
+      legEl.innerHTML = '';
+    } else {
+      legEl.classList.remove('hidden');
+      const weeks = leg.weeks ?? 0;
+      const maxWeeks = leg.maxWeeks ?? 4;
+      const bonusPct = Math.round(leg.bonusPercent ?? 0);
+      legEl.innerHTML = `
+        <div style="background: rgba(245, 158, 11, 0.10); border: 1px solid #d97706; border-radius: 6px; padding: 8px 10px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <span style="font-weight: 800; font-size: 12px; color: #f59e0b;">⭐ Falta de Lendário</span>
+            <span class="badge-tag" style="background: #f59e0b; color: #000; font-weight: 800; font-size: 11px;">${weeks}/${maxWeeks} semana(s)</span>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
+            Bônus de roll atual: <strong style="color: #22c55e;">+${bonusPct}% na chance de Lendário</strong>
+            (chance efetiva: ${fmtPct(leg.baseCapPercent)}% → <strong style="color: #f59e0b;">${fmtPct(leg.effectiveCapPercent)}%</strong>).
+          </div>
+        </div>`;
+    }
+  }
+
+  const cotaEl = document.getElementById('summary-pity-cota');
+  if (cotaEl) {
+    if (cotaItems.length === 0) {
+      cotaEl.classList.add('hidden');
+      cotaEl.innerHTML = '';
+    } else {
+      cotaEl.classList.remove('hidden');
+      const rarityEmoji = { LEGENDARY: '⭐', EPIC: '🟣', RARE: '🔵', UNCOMMON: '🟢', COMMON: '⚪' };
+      cotaEl.innerHTML = cotaItems.map((item) => {
+        const weeks = item.weeks ?? 0;
+        const maxWeeks = item.maxWeeks ?? 4;
+        const bonusPct = Math.round(item.bonusPercent ?? 0);
+        const emoji = rarityEmoji[item.baseRarity] || '⚪';
+        const name = escapeHtml(item.name || 'Personagem');
+        const state = item.isOwner
+          ? `<span class="badge-tag" style="background: #ec4899; color: #fff; font-weight: 700; font-size: 10px;">💍 Casada</span>`
+          : `<span class="badge-tag" style="background: #6b7280; color: #fff; font-weight: 700; font-size: 10px;">Solteira</span>`;
+        return `
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; background: rgba(168, 85, 247, 0.08); border: 1px solid #7c3aed; border-radius: 6px; padding: 6px 10px;">
+            <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+              <span style="font-size: 12px;">${emoji}</span>
+              <span style="font-weight: 700; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px;" title="${name}">${name}</span>
+              <span style="font-size: 11px; color: var(--text-muted); font-weight: 600;">${item.shares} cota(s) • ${weeks}/${maxWeeks} sem.</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              ${state}
+              <span class="badge-tag" style="background: #a855f7; color: #fff; font-weight: 800; font-size: 11px;">+${bonusPct}% roll</span>
+            </div>
+          </div>`;
+      }).join('');
+    }
+  }
 }
 
 // Renderiza o card de resgate diário (!mu-diario): valor resgatado hoje com a

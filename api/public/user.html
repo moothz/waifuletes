@@ -507,6 +507,15 @@
                   <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">Total no Harém</div>
                 </div>
               </div>
+              <!-- Pity semanal ativo (falta de lendário e cotas de investimento) — preenchido via JS -->
+              <div id="summary-pity-section" class="hidden" style="border-top: 1px dashed var(--border-color, #374151); padding-top: 10px; margin-bottom: 12px;">
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+                  <i class="fas fa-hourglass-half" style="color: #f59e0b; font-size: 14px;"></i>
+                  <span style="font-weight: 800; font-size: 13px; color: #f59e0b;">Pity de Roll Ativo</span>
+                </div>
+                <div id="summary-pity-legendary" class="hidden" style="margin-bottom: 8px;"></div>
+                <div id="summary-pity-cota" class="hidden" style="display: flex; flex-direction: column; gap: 6px;"></div>
+              </div>
               <p style="font-size: 12px; color: var(--text-muted); margin: 0;">
                 Mantenha seu harém ativo! Seus casamentos ajudam no ranking global e na valorização dos seus personagens.
               </p>
@@ -2362,7 +2371,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261210-resumo-diario"></script>
+  <script src="/js/user.js?v=20261211-pity-harem"></script>
   <script src="/js/chat.js?v=20261201-chat-agrupado"></script>
 </body>
 </html>
