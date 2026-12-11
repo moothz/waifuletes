@@ -244,21 +244,32 @@ describe('🔒 Limite máximo de 10 chaves por personagem', () => {
     }
 
     it('deve evoluir de 9 para 10 chaves ao completar 4 cotas e criar Soulmate', async () => {
-      const { service, mockPrisma } = createMarketMock({ initialKeys: 9, txKeys: 9, shares: 3 });
-      // Após updateMany incrementar 9->10, findUnique retorna 10
-      mockPrisma.haremEntry.findUnique
-        .mockResolvedValueOnce({ id: 'harem-1', userId: 'user-1', keys: 9 })
-        .mockResolvedValueOnce({ keys: 10 });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      try {
+        const { service, mockPrisma } = createMarketMock({ initialKeys: 9, txKeys: 9, shares: 3 });
+        // Após updateMany incrementar 9->10, findUnique retorna 10
+        mockPrisma.haremEntry.findUnique
+          .mockResolvedValueOnce({ id: 'harem-1', userId: 'user-1', keys: 9 })
+          .mockResolvedValueOnce({ keys: 10 });
 
-      const res = await service.invest({ userId: 'user-1', characterIdOrSlug: 'makima', shares: 1 });
+        const res = await service.invest({
+          userId: 'user-1',
+          characterIdOrSlug: 'makima',
+          shares: 1,
+          notifyRavena: false,
+        });
 
-      expect(res.keyEarned).toBe(true);
-      expect(res.currentKeys).toBe(10);
-      expect(res.becameSoulmate).toBe(true);
-      expect(mockPrisma.haremEntry.updateMany).toHaveBeenCalledWith({
-        where: { id: 'harem-1', userId: 'user-1', keys: { lt: 10, equals: 9 } },
-        data: { keys: { increment: 1 } },
-      });
+        expect(res.keyEarned).toBe(true);
+        expect(res.currentKeys).toBe(10);
+        expect(res.becameSoulmate).toBe(true);
+        expect(mockPrisma.haremEntry.updateMany).toHaveBeenCalledWith({
+          where: { id: 'harem-1', userId: 'user-1', keys: { lt: 10, equals: 9 } },
+          data: { keys: { increment: 1 } },
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
 
     it('deve abortar transação com ALREADY_SOULMATE se keys chegar a 10 por corrida antes do commit', async () => {

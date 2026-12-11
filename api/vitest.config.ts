@@ -10,6 +10,12 @@ export default defineConfig({
       // server.ts roda start() na importação quando NODE_ENV !== 'test'; o Vitest 5
       // não define NODE_ENV automaticamente, então fixamos aqui para as suítes.
       NODE_ENV: 'test',
+      // Isola integrações externas para impedir que testes disparem avisos reais na Ravena/Telegram/Jardim.
+      // Suítes que testam integração HTTP sobem mock local em 127.0.0.1:<porta> e sobrescrevem config.RAVENA_API_URL.
+      RAVENA_API_URL: 'http://127.0.0.1:9',
+      JARDIM_API_URL: 'http://127.0.0.1:9',
+      TELEGRAM_BOT_TOKEN: 'test_bot_token_000000:fake_secret_for_vitest',
+      TELEGRAM_CHAT_ID: '',
       COTA_BASE_DAILY_ZINTHOS: '21000',
       COTA_SOULMATE_TARGET_DAYS: '',
       COTA_PRICE_MULTIPLIER: '1',
