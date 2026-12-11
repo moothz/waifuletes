@@ -5906,7 +5906,14 @@ function activateSubTab(subtabsContainerId, subtabId, updateHash = true) {
 
   const tabContent = container.closest('.tab-content');
   if (tabContent) {
-    tabContent.querySelectorAll('.subtab-content').forEach(c => c.classList.add('hidden'));
+    // Esconde apenas os painéis pertencentes a este grupo de subabas (preserva subabas aninhadas, ex.: Comunidade > Chats > Privados/Público)
+    const siblingIds = Array.from(container.querySelectorAll('.retro-subtab[data-subtab]'))
+      .map(btn => btn.dataset.subtab)
+      .filter(Boolean);
+    siblingIds.forEach(id => {
+      const panel = document.getElementById(id);
+      if (panel) panel.classList.add('hidden');
+    });
     const activeSub = document.getElementById(subtabId);
     if (activeSub) activeSub.classList.remove('hidden');
 
@@ -9958,7 +9965,7 @@ async function saveLabelEdit(labelId) {
     Api.showToast('O nome não pode ficar vazio.', '🏷️');
     return;
   }
-  const res = await Api.post(`${labelsApiBase()}/${encodeURIComponent(labelId)}?token=${encodeURIComponent(userSessionToken)}&_method=PATCH`, { token: userSessionToken, name, color }, {}, { fetchOptions: { method: 'PATCH' } });
+  const res = await Api.patch(`${labelsApiBase()}/${encodeURIComponent(labelId)}?token=${encodeURIComponent(userSessionToken)}`, { token: userSessionToken, name, color });
   if (res?.success) {
     labelsEditingId = null;
     Api.showToast('Etiqueta atualizada!', '🏷️');
@@ -9970,8 +9977,21 @@ async function saveLabelEdit(labelId) {
 }
 
 async function deleteLabel(labelId) {
-  if (!userSessionToken || !userPublicId) return;
-  if (!window.confirm('Apagar esta etiqueta? Ela será removida de todos os jogadores etiquetados.')) return;
+  if (!labelId || !userSessionToken || !userPublicId) return;
+  const labelObj = (userLabelsCache.labels || []).find(l => l.id === labelId);
+  const labelTitle = labelObj?.name ? ` "${labelObj.name}"` : '';
+  const confirmed = typeof Api.showConfirm === 'function'
+    ? await Api.showConfirm({
+        icon: '🗑️',
+        title: 'Apagar Etiqueta',
+        message: `Deseja realmente apagar a etiqueta${labelTitle}?`,
+        notice: 'Ela será removida de todos os jogadores etiquetados.',
+        noticeTone: 'danger',
+        confirmText: 'Apagar',
+        confirmClass: 'btn-danger',
+      })
+    : window.confirm(`Apagar a etiqueta${labelTitle}? Ela será removida de todos os jogadores etiquetados.`);
+  if (!confirmed) return;
   const res = await Api.delete(`${labelsApiBase()}/${encodeURIComponent(labelId)}?token=${encodeURIComponent(userSessionToken)}`);
   if (res?.success) {
     if (labelsEditingId === labelId) labelsEditingId = null;
@@ -10042,7 +10062,7 @@ async function searchUsersForLabels(query) {
         ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')
         : '<option value="">sem etiquetas</option>';
       return `<div class="labels-search-result" data-target="${escapeHtml(u.publicId)}">
-        <span class="labels-search-result-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
+        <span class="labels-search-result-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}<span class="labels-harem-count">(💍${Number(u.haremCount || 0)})</span></span>
         ${current ? `<span class="labels-badge" style="background: ${escapeHtml(current.label.color)};" title="Etiqueta atual">${escapeHtml(current.label.name)}</span>` : ''}
         ${labels.length ? `
           <select class="labels-select">${optionsHtml}</select>
@@ -10097,7 +10117,10 @@ function renderUserLabels() {
       </div>`;
     }).join('');
     bindDataActions(list, {
-      'labels-edit': (e, el) => { labelsEditingId = el.dataset.labelId; renderUserLabels(); },
+      'labels-edit': (e, el) => {
+        labelsEditingId = el.dataset.labelId || el.closest('.labels-row')?.dataset.labelId || null;
+        renderUserLabels();
+      },
       'labels-cancel': () => { labelsEditingId = null; renderUserLabels(); },
       'labels-save': (e, el) => saveLabelEdit(el.dataset.labelId || el.closest('.labels-row')?.dataset.labelId),
       'labels-delete': (e, el) => deleteLabel(el.dataset.labelId || el.closest('.labels-row')?.dataset.labelId),
@@ -10107,21 +10130,24 @@ function renderUserLabels() {
   if (assignments.length === 0) {
     assigned.innerHTML = '<div class="labels-empty">Nenhum jogador etiquetado ainda.</div>';
   } else {
+    const labelColorMap = new Map(labels.map(l => [l.id, l.color]));
     assigned.innerHTML = assignments.map(a => `
       <div class="labels-row" data-target="${escapeHtml(a.targetPublicId)}">
-        <span class="labels-row-name" title="${escapeHtml(a.targetName)}">${escapeHtml(a.targetName)}</span>
-        <span class="labels-badge" style="background: ${escapeHtml(a.label.color)};" title="Etiqueta aplicada">${escapeHtml(a.label.name)}</span>
-        <select class="labels-select">
+        <span class="labels-row-name" title="${escapeHtml(a.targetName)}">${escapeHtml(a.targetName)}<span class="labels-harem-count">(💍${Number(a.targetHaremCount || 0)})</span></span>
+        <select class="labels-select labels-badge-select" style="background: ${escapeHtml(a.label.color)};" title="Trocar etiqueta aplicada">
           ${labels.map(l => `<option value="${escapeHtml(l.id)}" ${l.id === a.labelId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}
         </select>
-        <button type="button" class="btn-retro btn-sm btn-gold" data-action="labels-apply-target">Trocar</button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-remove-target" title="Remover etiqueta do jogador"><i class="fas fa-times"></i></button>
       </div>`).join('');
+    assigned.querySelectorAll('.labels-badge-select').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const row = sel.closest('.labels-row');
+        const nextColor = labelColorMap.get(sel.value);
+        if (nextColor) sel.style.background = nextColor;
+        applyLabelToUser(row?.dataset.target, sel.value);
+      });
+    });
     bindDataActions(assigned, {
-      'labels-apply-target': (e, el) => {
-        const row = el.closest('.labels-row');
-        applyLabelToUser(row.dataset.target, row.querySelector('.labels-select')?.value);
-      },
       'labels-remove-target': (e, el) => {
         const row = el.closest('.labels-row');
         removeLabelFromUser(row.dataset.target);

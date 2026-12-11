@@ -166,7 +166,8 @@ describe('Etiquetas do site: criação, limite, aplicação e visibilidade', () 
     expect(Array.isArray(data)).toBe(true);
     expect(data.some((u: any) => u.publicId === players.b.publicId && u.name === players.b.name)).toBe(true);
     for (const u of data) {
-      expect(Object.keys(u).sort()).toEqual(['name', 'publicId']);
+      expect(Object.keys(u).sort()).toEqual(['haremCount', 'name', 'publicId']);
+      expect(typeof u.haremCount).toBe('number');
     }
   });
 
