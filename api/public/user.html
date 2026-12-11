@@ -6,8 +6,8 @@
   <script src="/js/hub-bar.js?v=20261201-hub-ajustes" data-hub="https://ravena.moothz.com/hub"></script>
   <title>Harém do Usuário • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261207-desconto-cotas">
-  <link rel="stylesheet" href="/css/chat.css?v=20261201-chat-agrupado">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261211-etiquetas">
+  <link rel="stylesheet" href="/css/chat.css?v=20261211-etiquetas">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
@@ -95,7 +95,7 @@
         <button class="retro-tab" data-tab="tab-rankings"><i class="fas fa-trophy"></i> Rankings</button>
         <button class="retro-tab" data-tab="tab-harem"><i class="fas fa-ring"></i> Harém (<span id="harem-count">0</span>)</button>
         <button class="retro-tab" data-tab="tab-market"><i class="fas fa-store"></i> Classificados <span id="market-pending-badge" class="badge-tag hidden" style="background:#f59e0b;color:#000;margin-left:4px;font-weight:800;padding:3px 6px;border-radius:4px;font-size:11px;">0</span></button>
-        <button class="retro-tab" data-tab="tab-chat"><i class="fas fa-comments"></i> Chats <span id="chat-tab-badge" class="badge-tag hidden" style="background:#22c55e;color:#fff;margin-left:4px;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
+        <button class="retro-tab" data-tab="tab-chat"><i class="fas fa-users"></i> Comunidade <span id="chat-tab-badge" class="badge-tag hidden" style="background:#22c55e;color:#fff;margin-left:4px;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
         <button class="retro-tab" data-tab="tab-notifications"><i class="fas fa-bell"></i> Notificações <span id="notifications-count-badge" class="badge-tag hidden" style="background:#ef4444;color:#fff;margin-left:4px;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
         <a href="/sobre" class="retro-tab" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;"><i class="fas fa-info-circle"></i> Sobre</a>
       </div>
@@ -963,8 +963,14 @@
         </div>
       </div>
 
-      <!-- Aba 7: Chats (seção isolada; a lógica fica em js/chat.js e o estilo em css/chat.css) -->
+      <!-- Aba 7: Comunidade (subabas Chats e Etiquetas; a lógica do chat fica em js/chat.js e o estilo em css/chat.css) -->
       <div class="tab-content hidden" id="tab-chat">
+        <div class="retro-tabs retro-subtabs" id="community-subtabs">
+          <button type="button" class="retro-tab retro-subtab active" data-subtab="subtab-community-chats"><i class="fas fa-comments"></i> Chats</button>
+          <button type="button" class="retro-tab retro-subtab" data-subtab="subtab-community-labels"><i class="fas fa-tags"></i> Etiquetas</button>
+        </div>
+
+        <div class="subtab-content" id="subtab-community-chats">
         <div class="retro-tabs retro-subtabs" id="chat-subtabs">
           <button type="button" class="retro-subtab active" data-subtab="subtab-chat-private"><i class="fas fa-lock"></i> Privados <span id="chat-private-badge" class="badge-tag hidden" style="background:#22c55e;color:#fff;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
           <button type="button" class="retro-subtab" data-subtab="subtab-chat-public"><i class="fas fa-globe"></i> Público</button>
@@ -1011,6 +1017,40 @@
             </div>
             <div class="chat-messages" id="chat-public-messages"></div>
             <div class="chat-composer" id="chat-composer-public"></div>
+          </div>
+        </div>
+        </div>
+
+        <!-- Subaba Etiquetas: coleção de até 20 etiquetas próprias aplicadas a outros jogadores -->
+        <div class="subtab-content hidden" id="subtab-community-labels">
+          <div class="labels-layout">
+            <div class="labels-panel">
+              <div class="labels-panel-head">
+                <span><i class="fas fa-tags"></i> Minhas etiquetas</span>
+                <span class="labels-counter" id="labels-counter">0/20</span>
+              </div>
+              <form id="labels-create-form" class="labels-create-form" autocomplete="off">
+                <input type="text" id="labels-create-name" maxlength="15" placeholder="Nome (até 15 caracteres)">
+                <input type="color" id="labels-create-color" value="#22c55e" title="Cor da etiqueta">
+                <button type="submit" class="btn-retro btn-sm btn-gold"><i class="fas fa-plus"></i> Criar</button>
+              </form>
+              <div id="labels-list" class="labels-list">
+                <div class="labels-empty">Nenhuma etiqueta criada ainda. Crie até 20 etiquetas e aplique nos jogadores que quiser marcar como coleção.</div>
+              </div>
+            </div>
+            <div class="labels-panel">
+              <div class="labels-panel-head">
+                <span><i class="fas fa-users"></i> Jogadores etiquetados</span>
+              </div>
+              <div class="labels-search-row">
+                <input type="text" id="labels-search-input" maxlength="40" placeholder="Buscar jogador pelo nome para etiquetar...">
+                <div id="labels-search-results" class="labels-search-results hidden"></div>
+              </div>
+              <div id="labels-assigned-list" class="labels-list">
+                <div class="labels-empty">Nenhum jogador etiquetado ainda.</div>
+              </div>
+              <p class="labels-hint">Só você vê as etiquetas. O jogador etiquetado não sabe. Quando um personagem casado com alguém etiquetado aparecer no catálogo, classificados ou página do personagem, uma badge com sua cor e nome aparece na foto.</p>
+            </div>
           </div>
         </div>
       </div>
@@ -2362,7 +2402,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261210-resumo-diario"></script>
-  <script src="/js/chat.js?v=20261201-chat-agrupado"></script>
+  <script src="/js/user.js?v=20261211-etiquetas"></script>
+  <script src="/js/chat.js?v=20261211-etiquetas"></script>
 </body>
 </html>

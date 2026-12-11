@@ -392,9 +392,30 @@ function setupEventListeners() {
         loadMyListings();
       } else if (targetId === 'subtab-market-sent-offers') {
         loadMySentOffers();
+      } else if (targetId === 'subtab-community-chats') {
+        const nestedChat = document.querySelector('#chat-subtabs .retro-subtab.active')?.dataset.subtab || 'subtab-chat-private';
+        activateSubTab('chat-subtabs', nestedChat, false);
+      } else if (targetId === 'subtab-community-labels') {
+        loadUserLabels();
       }
     });
   });
+
+  // Aba Comunidade > Etiquetas: criação de etiquetas e busca de jogadores para etiquetar
+  const labelsCreateForm = document.getElementById('labels-create-form');
+  if (labelsCreateForm) {
+    labelsCreateForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      createLabelFromForm();
+    });
+  }
+  const labelsSearchInput = document.getElementById('labels-search-input');
+  if (labelsSearchInput) {
+    labelsSearchInput.addEventListener('input', () => {
+      clearTimeout(labelsSearchTimer);
+      labelsSearchTimer = setTimeout(() => searchUsersForLabels(labelsSearchInput.value), 350);
+    });
+  }
 
   // Listener para navegação por histórico/hash (F5, favoritos, botões avançar/voltar)
   window.addEventListener('hashchange', () => {
@@ -1246,6 +1267,9 @@ async function loadUserData() {
           localStorage.setItem('waifu_public_id', userPublicId);
         } catch (_) {}
       }
+
+      // Carrega as etiquetas do dono (badges de coleção na aba Comunidade)
+      loadUserLabels().catch(() => {});
 
       // Inicia contador de sessão ativa
       renderSessionTimer(userSessionData.expiresIn);
@@ -4156,6 +4180,7 @@ async function loadCatalogCharacters() {
           <img loading="lazy" decoding="async" src="${char.imageUrl || '/media/characters/default.jpg'}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)">
           ${!isMythic ? topBadgeHtml : ''}
           ${!isMythic && isMarried ? `<div class="badge-married ${spousePublicId ? 'badge-married-link' : ''}" title="${escapeHtml(marriedTooltip)}">💍</div>` : ''}
+          ${!isMythic ? labelBadgeHtml(spousePublicId) : ''}
           ${!isMythic ? `
             <div class="badge-wishes" data-char-id="${char.id}" title="${wishlistCount} pessoa(s) adicionaram à wishlist. Clique para alternar Wishlist" onclick="event.stopPropagation(); toggleWishlist('${char.id}', null, event)">
               <span>✨</span> <span>${wishlistCount}</span>
@@ -5435,11 +5460,13 @@ async function openWaifuPreview(charId, charName, charImg, series, rarity, gende
       const ownerPublicId = cOwner?.publicId || null;
       const marriedAtText = (typeof Api !== 'undefined' && Api.formatMarriedAt) ? Api.formatMarriedAt(fullChar?.marriedAt) : '';
       const marriedAtSuffix = marriedAtText ? `<div class="married-at-line" style="font-size: 12px; color: var(--text-muted); font-weight: 600; margin-top: 2px;">📅 desde ${marriedAtText}</div>` : '';
+      const ownerLabel = ownerPublicId ? labelBadgeMap.get(ownerPublicId) : null;
+      const ownerLabelHtml = ownerLabel ? ` <span class="labels-badge" style="background: ${escapeHtml(ownerLabel.color)};" title="Etiqueta: ${escapeHtml(ownerLabel.name)}">${escapeHtml(ownerLabel.name)}</span>` : '';
       if (ownerPublicId) {
         const ownerHref = typeof Api !== 'undefined' && Api.getShareUrl ? Api.getShareUrl(`/user/${encodeURIComponent(ownerPublicId)}`) : `/user/${encodeURIComponent(ownerPublicId)}`;
-        marriageLineEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>` + marriedAtSuffix;
+        marriageLineEl.innerHTML = `💍 Casada(o) com <a href="${escapeHtml(ownerHref)}" target="_blank" rel="noopener noreferrer" class="spouse-profile-link" title="Abrir perfil público de ${escapeHtml(ownerName)}" style="color: #ec4899; text-decoration: underline; font-weight: 800;">${escapeHtml(ownerName)}</a>${ownerLabelHtml}` + marriedAtSuffix;
       } else {
-        marriageLineEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>` + marriedAtSuffix;
+        marriageLineEl.innerHTML = `💍 Casada(o) com <span style="color: #ec4899; font-weight: 800;">${escapeHtml(ownerName)}</span>${ownerLabelHtml}` + marriedAtSuffix;
       }
     } else {
       marriageLineEl.innerHTML = `<span style="color: #22c55e; font-weight: 800;">💍 Solteira(o) (Livre para casamento!)</span>`;
@@ -5796,6 +5823,10 @@ function activateMainTab(tabId, updateHash = true) {
       else updateUrlHash('classificados', 'geral');
     } else if (tabId === 'tab-notifications') {
       updateUrlHash('notificacoes');
+    } else if (tabId === 'tab-chat') {
+      const activeSub = document.querySelector('#community-subtabs .retro-subtab.active')?.dataset.subtab || 'subtab-community-chats';
+      if (activeSub === 'subtab-community-labels') updateUrlHash('comunidade', 'etiquetas');
+      else updateUrlHash('comunidade', 'chats');
     }
   }
 }
@@ -5895,6 +5926,15 @@ function switchTab(tabId, subtabId = null) {
     loadMarketTab();
   } else if (tabId === 'tab-notifications') {
     loadUserNotifications();
+  } else if (tabId === 'tab-chat') {
+    const targetSub = subtabId || document.querySelector('#community-subtabs .retro-subtab.active')?.dataset.subtab || 'subtab-community-chats';
+    activateSubTab('community-subtabs', targetSub, true);
+    if (targetSub === 'subtab-community-labels') {
+      loadUserLabels();
+    } else {
+      const nestedChat = document.querySelector('#chat-subtabs .retro-subtab.active')?.dataset.subtab || 'subtab-chat-private';
+      activateSubTab('chat-subtabs', nestedChat, false);
+    }
   }
 }
 
@@ -5965,6 +6005,16 @@ function navigateToHash(hash) {
       activateSubTab('market-subtabs', 'subtab-market-browse', false);
     }
     loadMarketTab();
+  } else if (mainPart === 'comunidade' || mainPart === 'community') {
+    activateMainTab('tab-chat', false);
+    if (subPart === 'etiquetas' || subPart === 'labels') {
+      activateSubTab('community-subtabs', 'subtab-community-labels', false);
+      loadUserLabels();
+    } else {
+      activateSubTab('community-subtabs', 'subtab-community-chats', false);
+      const nestedChat = document.querySelector('#chat-subtabs .retro-subtab.active')?.dataset.subtab || 'subtab-chat-private';
+      activateSubTab('chat-subtabs', nestedChat, false);
+    }
   } else if (mainPart === 'notificacoes' || mainPart === 'notifications') {
     activateMainTab('tab-notifications', false);
     loadUserNotifications();
@@ -6676,6 +6726,7 @@ function createMarketListingCard(listing) {
       </div>
       ${keysBadgeHtml}
       ${isOwnListing ? `<div class="badge-married" style="background: #3b82f6; color: white; top: 8px; left: 8px;">SEU ANÚNCIO</div>` : ''}
+      ${labelBadgeHtml(listing.user?.publicId)}
     </div>
     <div class="card-info">
       <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')">${escapeHtml(char.name)}</div>
@@ -9681,3 +9732,256 @@ function setupHaremCollectionsNavEvents(isPublic = false) {
 
 
 
+
+/* ── Aba Comunidade > subaba Etiquetas ─────────────────────────────────────
+   Etiquetas do dono (até 20, nome + cor) aplicadas a outros jogadores como
+   uma "coleção". Quem aplica vê a badge na foto de personagens casados com
+   o alvo; o alvo não sabe. Máximo 1 etiqueta por jogador (reaplicar troca). */
+
+const LABELS_MAX = 20;
+let userLabelsCache = { labels: [], assignments: [] };
+let labelBadgeMap = new Map(); // targetPublicId -> { name, color }
+let labelsEditingId = null;
+let labelsSearchTimer = null;
+
+/** Badge da foto de um card (catálogo/classificados): só renderiza se o dono etiquetou o jogador. */
+function labelBadgeHtml(ownerPublicId) {
+  if (!ownerPublicId) return '';
+  const label = labelBadgeMap.get(ownerPublicId);
+  if (!label) return '';
+  return `<div class="badge-user-label" style="background: ${escapeHtml(label.color)};" title="Etiqueta: ${escapeHtml(label.name)}">${escapeHtml(label.name)}</div>`;
+}
+
+async function loadUserLabels() {
+  if (!userSessionToken || !userPublicId) return;
+  try {
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/labels?token=${encodeURIComponent(userSessionToken)}`);
+    if (res?.success && res.data) {
+      userLabelsCache = res.data;
+      rebuildLabelBadgeMap();
+      renderUserLabels();
+    }
+  } catch (_) {}
+}
+
+function rebuildLabelBadgeMap() {
+  labelBadgeMap = new Map();
+  for (const a of userLabelsCache.assignments || []) {
+    labelBadgeMap.set(a.targetPublicId, { name: a.label.name, color: a.label.color });
+  }
+}
+
+/** Re-renderiza as views que mostram badges de etiqueta, se a aba estiver visível. */
+function refreshLabelBadgeViews() {
+  const catalogTab = document.getElementById('tab-catalog');
+  if (catalogTab && !catalogTab.classList.contains('hidden')) loadCatalogCharacters();
+  const marketTab = document.getElementById('tab-market');
+  if (marketTab && !marketTab.classList.contains('hidden')) loadMarketTab();
+}
+
+function labelsApiBase() {
+  return `/api/web/user/${encodeURIComponent(userPublicId)}/labels`;
+}
+
+async function createLabelFromForm() {
+  const nameInput = document.getElementById('labels-create-name');
+  const colorInput = document.getElementById('labels-create-color');
+  if (!nameInput || !colorInput || !userSessionToken || !userPublicId) return;
+  const name = nameInput.value.trim();
+  const color = colorInput.value;
+  if (!name) {
+    Api.showToast('Dê um nome à etiqueta (até 15 caracteres).', '🏷️');
+    return;
+  }
+  const res = await Api.post(`${labelsApiBase()}?token=${encodeURIComponent(userSessionToken)}`, { token: userSessionToken, name, color });
+  if (res?.success) {
+    nameInput.value = '';
+    Api.showToast('Etiqueta criada!', '🏷️');
+    await loadUserLabels();
+  } else {
+    Api.showToast(res?.error?.message || 'Falha ao criar etiqueta.', '❌');
+  }
+}
+
+async function saveLabelEdit(labelId) {
+  const row = document.querySelector(`#labels-list .labels-row[data-label-id="${CSS.escape(labelId)}"]`);
+  if (!row || !userSessionToken || !userPublicId) return;
+  const nameInput = row.querySelector('.labels-edit-name');
+  const colorInput = row.querySelector('.labels-edit-color');
+  const name = nameInput?.value.trim() || '';
+  const color = colorInput?.value || '';
+  if (!name) {
+    Api.showToast('O nome não pode ficar vazio.', '🏷️');
+    return;
+  }
+  const res = await Api.post(`${labelsApiBase()}/${encodeURIComponent(labelId)}?token=${encodeURIComponent(userSessionToken)}&_method=PATCH`, { token: userSessionToken, name, color }, {}, { fetchOptions: { method: 'PATCH' } });
+  if (res?.success) {
+    labelsEditingId = null;
+    Api.showToast('Etiqueta atualizada!', '🏷️');
+    await loadUserLabels();
+    refreshLabelBadgeViews();
+  } else {
+    Api.showToast(res?.error?.message || 'Falha ao atualizar etiqueta.', '❌');
+  }
+}
+
+async function deleteLabel(labelId) {
+  if (!userSessionToken || !userPublicId) return;
+  if (!window.confirm('Apagar esta etiqueta? Ela será removida de todos os jogadores etiquetados.')) return;
+  const res = await Api.delete(`${labelsApiBase()}/${encodeURIComponent(labelId)}?token=${encodeURIComponent(userSessionToken)}`);
+  if (res?.success) {
+    if (labelsEditingId === labelId) labelsEditingId = null;
+    Api.showToast('Etiqueta apagada.', '🗑️');
+    await loadUserLabels();
+    refreshLabelBadgeViews();
+  } else {
+    Api.showToast(res?.error?.message || 'Falha ao apagar etiqueta.', '❌');
+  }
+}
+
+async function applyLabelToUser(targetPublicId, labelId) {
+  if (!targetPublicId || !labelId || !userSessionToken || !userPublicId) return;
+  const res = await Api.post(`${labelsApiBase()}/assign?token=${encodeURIComponent(userSessionToken)}`, { token: userSessionToken, targetPublicId, labelId });
+  if (res?.success) {
+    Api.showToast('Etiqueta aplicada!', '🏷️');
+    hideLabelsSearchResults();
+    const searchInput = document.getElementById('labels-search-input');
+    if (searchInput) searchInput.value = '';
+    await loadUserLabels();
+    refreshLabelBadgeViews();
+  } else {
+    Api.showToast(res?.error?.message || 'Falha ao aplicar etiqueta.', '❌');
+  }
+}
+
+async function removeLabelFromUser(targetPublicId) {
+  if (!targetPublicId || !userSessionToken || !userPublicId) return;
+  const res = await Api.delete(`${labelsApiBase()}/assign/${encodeURIComponent(targetPublicId)}?token=${encodeURIComponent(userSessionToken)}`);
+  if (res?.success) {
+    Api.showToast('Etiqueta removida do jogador.', '🏷️');
+    await loadUserLabels();
+    refreshLabelBadgeViews();
+  } else {
+    Api.showToast(res?.error?.message || 'Falha ao remover etiqueta.', '❌');
+  }
+}
+
+function hideLabelsSearchResults() {
+  const box = document.getElementById('labels-search-results');
+  if (box) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+  }
+}
+
+async function searchUsersForLabels(query) {
+  const box = document.getElementById('labels-search-results');
+  if (!box) return;
+  const q = String(query || '').trim();
+  if (!q || !userSessionToken || !userPublicId) {
+    hideLabelsSearchResults();
+    return;
+  }
+  try {
+    const res = await Api.get(`${labelsApiBase()}/users?q=${encodeURIComponent(q)}&token=${encodeURIComponent(userSessionToken)}`);
+    const users = res?.success && Array.isArray(res.data) ? res.data : [];
+    const labels = userLabelsCache.labels || [];
+    if (users.length === 0) {
+      box.innerHTML = '<div class="labels-search-result"><span class="labels-search-result-name">Nenhum jogador encontrado.</span></div>';
+      box.classList.remove('hidden');
+      return;
+    }
+    const assignedByTarget = new Map((userLabelsCache.assignments || []).map(a => [a.targetPublicId, a]));
+    box.innerHTML = users.map(u => {
+      const current = assignedByTarget.get(u.publicId);
+      const optionsHtml = labels.length
+        ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')
+        : '<option value="">sem etiquetas</option>';
+      return `<div class="labels-search-result" data-target="${escapeHtml(u.publicId)}">
+        <span class="labels-search-result-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
+        ${current ? `<span class="labels-badge" style="background: ${escapeHtml(current.label.color)};" title="Etiqueta atual">${escapeHtml(current.label.name)}</span>` : ''}
+        ${labels.length ? `
+          <select class="labels-select">${optionsHtml}</select>
+          <button type="button" class="btn-retro btn-sm btn-gold" data-action="labels-apply-search">Aplicar</button>
+        ` : '<span class="labels-empty" style="padding:0;">crie uma etiqueta primeiro</span>'}
+        ${current ? `<button type="button" class="btn-retro btn-sm" data-action="labels-remove-search" title="Remover etiqueta do jogador"><i class="fas fa-times"></i></button>` : ''}
+      </div>`;
+    }).join('');
+    box.classList.remove('hidden');
+    bindDataActions(box, {
+      'labels-apply-search': (e, el) => {
+        const row = el.closest('.labels-search-result');
+        applyLabelToUser(row.dataset.target, row.querySelector('.labels-select')?.value);
+      },
+      'labels-remove-search': (e, el) => {
+        const row = el.closest('.labels-search-result');
+        removeLabelFromUser(row.dataset.target);
+      },
+    });
+  } catch (_) {
+    hideLabelsSearchResults();
+  }
+}
+
+function renderUserLabels() {
+  const counter = document.getElementById('labels-counter');
+  const list = document.getElementById('labels-list');
+  const assigned = document.getElementById('labels-assigned-list');
+  if (!counter || !list || !assigned) return;
+
+  const labels = userLabelsCache.labels || [];
+  const assignments = userLabelsCache.assignments || [];
+  counter.textContent = `${labels.length}/${LABELS_MAX}`;
+
+  if (labels.length === 0) {
+    list.innerHTML = '<div class="labels-empty">Nenhuma etiqueta criada ainda. Crie até 20 etiquetas e aplique nos jogadores que quiser marcar como coleção.</div>';
+  } else {
+    list.innerHTML = labels.map(l => {
+      if (labelsEditingId === l.id) {
+        return `<div class="labels-row" data-label-id="${escapeHtml(l.id)}">
+          <input type="text" class="labels-edit-name" maxlength="15" value="${escapeHtml(l.name)}">
+          <input type="color" class="labels-edit-color" value="${escapeHtml(l.color)}">
+          <button type="button" class="btn-retro btn-sm btn-gold" data-action="labels-save">Salvar</button>
+          <button type="button" class="btn-retro btn-sm" data-action="labels-cancel">Cancelar</button>
+        </div>`;
+      }
+      return `<div class="labels-row" data-label-id="${escapeHtml(l.id)}">
+        <span class="labels-swatch" style="background: ${escapeHtml(l.color)};"></span>
+        <span class="labels-row-name" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>
+        <button type="button" class="btn-retro btn-sm" data-action="labels-edit" title="Renomear/recolorar"><i class="fas fa-pen"></i></button>
+        <button type="button" class="btn-retro btn-sm" data-action="labels-delete" title="Apagar etiqueta"><i class="fas fa-trash"></i></button>
+      </div>`;
+    }).join('');
+    bindDataActions(list, {
+      'labels-edit': (e, el) => { labelsEditingId = el.dataset.labelId; renderUserLabels(); },
+      'labels-cancel': () => { labelsEditingId = null; renderUserLabels(); },
+      'labels-save': (e, el) => saveLabelEdit(el.dataset.labelId || el.closest('.labels-row')?.dataset.labelId),
+      'labels-delete': (e, el) => deleteLabel(el.dataset.labelId || el.closest('.labels-row')?.dataset.labelId),
+    });
+  }
+
+  if (assignments.length === 0) {
+    assigned.innerHTML = '<div class="labels-empty">Nenhum jogador etiquetado ainda.</div>';
+  } else {
+    assigned.innerHTML = assignments.map(a => `
+      <div class="labels-row" data-target="${escapeHtml(a.targetPublicId)}">
+        <span class="labels-row-name" title="${escapeHtml(a.targetName)}">${escapeHtml(a.targetName)}</span>
+        <span class="labels-badge" style="background: ${escapeHtml(a.label.color)};" title="Etiqueta aplicada">${escapeHtml(a.label.name)}</span>
+        <select class="labels-select">
+          ${labels.map(l => `<option value="${escapeHtml(l.id)}" ${l.id === a.labelId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}
+        </select>
+        <button type="button" class="btn-retro btn-sm btn-gold" data-action="labels-apply-target">Trocar</button>
+        <button type="button" class="btn-retro btn-sm" data-action="labels-remove-target" title="Remover etiqueta do jogador"><i class="fas fa-times"></i></button>
+      </div>`).join('');
+    bindDataActions(assigned, {
+      'labels-apply-target': (e, el) => {
+        const row = el.closest('.labels-row');
+        applyLabelToUser(row.dataset.target, row.querySelector('.labels-select')?.value);
+      },
+      'labels-remove-target': (e, el) => {
+        const row = el.closest('.labels-row');
+        removeLabelFromUser(row.dataset.target);
+      },
+    });
+  }
+}
