@@ -108,12 +108,42 @@ describe('Preços de mercado do harém (GET /api/web/user/:publicId/harem/prices
     const body = JSON.parse(res.body);
     expect(body.success).toBe(true);
 
-    const byId = new Map(body.data.prices.map((p: any) => [p.characterId, p.marketPrice]));
-    expect(typeof byId.get(ids.common)).toBe('number');
-    expect(typeof byId.get(ids.epic)).toBe('number');
-    expect(typeof byId.get(ids.legendary)).toBe('number');
-    // Míticos não têm cotação de mercado e ficam fora do mapa
+    const byId = new Map(body.data.prices.map((p: any) => [p.characterId, p]));
+    expect(typeof (byId.get(ids.common) as any)?.marketPrice).toBe('number');
+    expect(typeof (byId.get(ids.epic) as any)?.marketPrice).toBe('number');
+    expect(typeof (byId.get(ids.legendary) as any)?.marketPrice).toBe('number');
+    expect(typeof (byId.get(ids.common) as any)?.divorcePrice).toBe('number');
+    expect(typeof (byId.get(ids.epic) as any)?.divorcePrice).toBe('number');
+    expect(typeof (byId.get(ids.legendary) as any)?.divorcePrice).toBe('number');
+    // Míticos não têm cotação de mercado/divórcio e ficam fora do mapa
     expect(byId.has(ids.mythic)).toBe(false);
+  });
+
+  it('divorcePrice reflete bônus de chaves/Soulmate (diferente do marketPrice)', async () => {
+    const beforeRes = await fetchPrices(`?token=${encodeURIComponent(token)}`);
+    expect(beforeRes.statusCode).toBe(200);
+    const beforeEntry = JSON.parse(beforeRes.body).data.prices.find((p: any) => p.characterId === ids.common);
+    expect(beforeEntry).toBeDefined();
+
+    await server.prisma.haremEntry.update({
+      where: { userId_characterId: { userId, characterId: ids.common } },
+      data: { keys: 10 },
+    });
+
+    try {
+      const afterRes = await fetchPrices(`?token=${encodeURIComponent(token)}`);
+      expect(afterRes.statusCode).toBe(200);
+      const afterEntry = JSON.parse(afterRes.body).data.prices.find((p: any) => p.characterId === ids.common);
+      expect(afterEntry).toBeDefined();
+      // Preço de mercado ignora chaves/Soulmate; preço de divórcio sobe bastante
+      expect(afterEntry.marketPrice).toBe(beforeEntry.marketPrice);
+      expect(afterEntry.divorcePrice).toBeGreaterThan(beforeEntry.divorcePrice);
+    } finally {
+      await server.prisma.haremEntry.update({
+        where: { userId_characterId: { userId, characterId: ids.common } },
+        data: { keys: 1 },
+      });
+    }
   });
 
   it('raridade maior custa mais (legendary > epic > common)', async () => {

@@ -606,13 +606,15 @@
                 </select>
               </div>
               <div class="filter-group">
-                <span><i class="fas fa-clock"></i> Ordem:</span>
-                <select id="harem-sort-select" class="retro-select" title="Ordenar o harém por data de casamento ou preço de mercado">
+                <span><i class="fas fa-sort"></i> Ordem:</span>
+                <select id="harem-sort-select" class="retro-select" title="Ordenar o harém por data de casamento, preço de mercado ou preço de divórcio">
                   <option value="">Padrão (recomendado)</option>
                   <option value="date-desc">💍 Casamento: mais recentes</option>
                   <option value="date-asc">💍 Casamento: mais antigos</option>
-                  <option value="price-desc">💰 Preço de mercado: maior → menor</option>
-                  <option value="price-asc">💰 Preço de mercado: menor → maior</option>
+                  <option value="price-desc">📈 Mercado: maior → menor</option>
+                  <option value="price-asc">📈 Mercado: menor → maior</option>
+                  <option value="divorce-desc">💔 Divórcio: maior → menor</option>
+                  <option value="divorce-asc">💔 Divórcio: menor → maior</option>
                 </select>
               </div>
             </div>
@@ -2413,7 +2415,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261211-labels-dr-fix"></script>
+  <script src="/js/user.js?v=20261211-divorce-col-sort"></script>
   <script src="/js/chat.js?v=20261211-comunidade-fix"></script>
 </body>
 </html>

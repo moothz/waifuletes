@@ -45,10 +45,30 @@ let haremFilterState = {
   pages: new Map(),
 };
 
-// Cache de preço de mercado (cotação dinâmica) dos personagens do harém, usado
-// pela ordenação "Preço de mercado" do Meu Harém. Carregado sob demanda.
-let haremMarketPricesCache = null; // Map<characterId, preço>
+// Cache de preços (mercado e divórcio) dos personagens do harém, usado
+// pelas ordenações de preço do Meu Harém e coleções. Carregado sob demanda.
+let haremMarketPricesCache = null; // Map<characterId, marketPrice>
+let haremDivorcePricesCache = null; // Map<characterId, divorcePrice>
 let haremMarketPricesPromise = null;
+
+function invalidateHaremPricesCache() {
+  haremMarketPricesCache = null;
+  haremDivorcePricesCache = null;
+  haremMarketPricesPromise = null;
+}
+
+function needsHaremPrices(sortMode) {
+  return sortMode === 'price-desc' || sortMode === 'price-asc' || sortMode === 'divorce-desc' || sortMode === 'divorce-asc';
+}
+
+const HAREM_SORT_OPTIONS = [
+  { value: 'date-desc', label: '💍 Casamento: mais recentes' },
+  { value: 'date-asc', label: '💍 Casamento: mais antigos' },
+  { value: 'price-desc', label: '📈 Mercado: maior → menor' },
+  { value: 'price-asc', label: '📈 Mercado: menor → maior' },
+  { value: 'divorce-desc', label: '💔 Divórcio: maior → menor' },
+  { value: 'divorce-asc', label: '💔 Divórcio: menor → maior' },
+];
 
 let publicHaremFilterState = {
   search: '',
@@ -57,11 +77,11 @@ let publicHaremFilterState = {
   pages: new Map(),
 };
 
-// Filtro local (busca + raridade) por pasta de coleção, aplicado só dentro da sanfona
+// Filtro local (busca + raridade + ordem) por pasta de coleção, aplicado só dentro da sanfona
 const collectionLocalFilters = new Map();
 
 function getCollectionLocalFilter(colId) {
-  if (!collectionLocalFilters.has(colId)) collectionLocalFilters.set(colId, { search: '', rarity: '' });
+  if (!collectionLocalFilters.has(colId)) collectionLocalFilters.set(colId, { search: '', rarity: '', sort: '' });
   return collectionLocalFilters.get(colId);
 }
 
@@ -665,7 +685,7 @@ function setupEventListeners() {
     haremSortSelect.addEventListener('change', async () => {
       haremFilterState.sort = haremSortSelect.value;
       haremFilterState.pages.clear();
-      if ((haremFilterState.sort === 'price-desc' || haremFilterState.sort === 'price-asc') && !haremMarketPricesCache) {
+      if (needsHaremPrices(haremFilterState.sort) && !haremMarketPricesCache) {
         await loadHaremMarketPrices();
       }
       renderPrivateHarem(userSessionData?.harem || []);
@@ -1532,9 +1552,9 @@ function isHaremSoulmate(entry) {
 }
 
 /**
- * Carrega (uma vez por página) o mapa de preço de mercado do harém do dono via
- * GET /api/web/user/:publicId/harem/prices. Resolvendo para null em falha de rede
- * para que a próxima renderização possa tentar de novo.
+ * Carrega (uma vez por página) os mapas de preço de mercado e preço líquido de divórcio
+ * do harém do dono via GET /api/web/user/:publicId/harem/prices. Resolvendo para null em
+ * falha de rede para que a próxima renderização possa tentar de novo.
  */
 function loadHaremMarketPrices() {
   if (!haremMarketPricesPromise) {
@@ -1542,12 +1562,21 @@ function loadHaremMarketPrices() {
       `/api/web/user/${encodeURIComponent(userPublicId)}/harem/prices?token=${encodeURIComponent(userSessionToken)}`
     )
       .then((res) => {
-        const map = new Map();
+        const marketMap = new Map();
+        const divorceMap = new Map();
         if (res?.success && Array.isArray(res.data?.prices)) {
-          for (const p of res.data.prices) map.set(p.characterId, Number(p.marketPrice));
+          for (const p of res.data.prices) {
+            if (p.marketPrice !== undefined && p.marketPrice !== null) {
+              marketMap.set(p.characterId, Number(p.marketPrice));
+            }
+            if (p.divorcePrice !== undefined && p.divorcePrice !== null) {
+              divorceMap.set(p.characterId, Number(p.divorcePrice));
+            }
+          }
         }
-        haremMarketPricesCache = map;
-        return map;
+        haremMarketPricesCache = marketMap;
+        haremDivorcePricesCache = divorceMap;
+        return { marketMap, divorceMap };
       })
       .catch(() => {
         haremMarketPricesPromise = null; // permite tentar de novo na próxima renderização
@@ -1557,12 +1586,11 @@ function loadHaremMarketPrices() {
   return haremMarketPricesPromise;
 }
 
-/** Ordena o harém pelo preço de mercado (cotação dinâmica). Sem preço (mítico/ausente) vai para o fim. */
-function sortHaremByMarketPrice(harem, direction) {
-  const asc = direction === 'price-asc';
+/** Ordena uma lista de entries por um mapa characterId -> preço. Sem preço (mítico/ausente) vai para o fim. */
+function sortHaremByPriceMap(harem, priceMap, asc) {
   const dir = asc ? 1 : -1;
   const priceOf = (e) => {
-    const p = haremMarketPricesCache ? haremMarketPricesCache.get(e.character.id) : undefined;
+    const p = priceMap ? priceMap.get(e.character.id) : undefined;
     return Number.isFinite(p) ? p : (asc ? Infinity : -Infinity);
   };
   return harem.sort((a, b) => {
@@ -1571,6 +1599,27 @@ function sortHaremByMarketPrice(harem, direction) {
     if (pa !== pb) return (pa - pb) * dir;
     return (a.character?.name || '').localeCompare(b.character?.name || '');
   });
+}
+
+function sortHaremByMarketPrice(harem, direction) {
+  return sortHaremByPriceMap(harem, haremMarketPricesCache, direction === 'price-asc');
+}
+
+function sortHaremByDivorcePrice(harem, direction) {
+  return sortHaremByPriceMap(harem, haremDivorcePricesCache, direction === 'divorce-asc');
+}
+
+function applyHaremSort(entries, sortMode) {
+  if (sortMode === 'date-desc' || sortMode === 'date-asc') {
+    return sortHaremByMarriageDate(entries, sortMode);
+  }
+  if (sortMode === 'price-desc' || sortMode === 'price-asc') {
+    return haremMarketPricesCache ? sortHaremByMarketPrice(entries, sortMode) : sortHaremCards(entries);
+  }
+  if (sortMode === 'divorce-desc' || sortMode === 'divorce-asc') {
+    return haremDivorcePricesCache ? sortHaremByDivorcePrice(entries, sortMode) : sortHaremCards(entries);
+  }
+  return sortHaremCards(entries);
 }
 
 function sortHaremByMarriageDate(harem, direction) {
@@ -2494,6 +2543,7 @@ async function toggleCollectionLock(collectionId) {
     });
     if (res?.success) {
       divorcePreviewCache.clear();
+      invalidateHaremPricesCache();
       Api.showToast(res.data?.message || 'Bloqueio da coleção atualizado!', res.data?.isLocked ? '🔒' : '🔓');
       loadUserData();
     } else {
@@ -2795,8 +2845,21 @@ function createHaremCollectionAccordion({ domId, col, total, entries, filter, ha
     const renderGrid = () => {
       const searchText = (local?.search || '').trim();
       const rarityFilter = (local?.rarity || '').trim();
+      const localSort = (local?.sort || '').trim();
       const active = Boolean(searchText || rarityFilter);
-      const list = active ? entries.filter(e => matchesHaremCard(e, searchText, rarityFilter)) : entries;
+      let list = active ? entries.filter(e => matchesHaremCard(e, searchText, rarityFilter)) : [...entries];
+      if (localSort) {
+        if (needsHaremPrices(localSort) && !haremMarketPricesCache) {
+          applyHaremSort(list, '');
+          loadHaremMarketPrices().then((loaded) => {
+            if (loaded && local && local.sort === localSort && details.open) {
+              renderGrid();
+            }
+          });
+        } else {
+          applyHaremSort(list, localSort);
+        }
+      }
       renderHaremPagedGrid({
         grid,
         pager,
@@ -2812,6 +2875,14 @@ function createHaremCollectionAccordion({ domId, col, total, entries, filter, ha
       body.appendChild(buildCollectionLocalFilterBar(local, {
         onSearch: (value) => { local.search = value; filter.pages.delete(col.id); renderGrid(); },
         onRarity: (value) => { local.rarity = value; filter.pages.delete(col.id); renderGrid(); },
+        onSort: async (value) => {
+          local.sort = value;
+          filter.pages.delete(col.id);
+          if (needsHaremPrices(value) && !haremMarketPricesCache) {
+            await loadHaremMarketPrices();
+          }
+          renderGrid();
+        },
       }));
     }
     if (col.description) {
@@ -2872,7 +2943,7 @@ const COLLECTION_LOCAL_RARITY_OPTIONS = [
   { value: 'COMMON', label: '⚪ Comum' },
 ];
 
-function buildCollectionLocalFilterBar(local, { onSearch, onRarity }) {
+function buildCollectionLocalFilterBar(local, { onSearch, onRarity, onSort }) {
   const bar = document.createElement('div');
   bar.className = 'collection-local-filter';
   bar.innerHTML = `
@@ -2887,6 +2958,13 @@ function buildCollectionLocalFilterBar(local, { onSearch, onRarity }) {
         ${COLLECTION_LOCAL_RARITY_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
       </select>
     </div>
+    <div class="filter-group collection-local-rarity collection-local-sort">
+      <span><i class="fas fa-sort"></i> Ordem:</span>
+      <select class="retro-select" data-role="collection-sort" title="Ordenar personagens desta coleção individualmente">
+        <option value="">Seguir ordem geral</option>
+        ${HAREM_SORT_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
+      </select>
+    </div>
   `;
   const input = bar.querySelector('[data-role="collection-search"]');
   let timer = null;
@@ -2897,6 +2975,9 @@ function buildCollectionLocalFilterBar(local, { onSearch, onRarity }) {
   const select = bar.querySelector('[data-role="collection-rarity"]');
   select.value = local.rarity || '';
   select.addEventListener('change', () => onRarity(select.value));
+  const sortSelect = bar.querySelector('[data-role="collection-sort"]');
+  sortSelect.value = local.sort || '';
+  if (onSort) sortSelect.addEventListener('change', () => onSort(sortSelect.value));
   return bar;
 }
 
@@ -2974,22 +3055,16 @@ function renderPrivateHarem(harem) {
   }
 
   const haremSortMode = haremFilterState.sort;
-  if (haremSortMode === 'date-desc' || haremSortMode === 'date-asc') {
-    sortHaremByMarriageDate(marriedHarem, haremSortMode);
-  } else if (haremSortMode === 'price-desc' || haremSortMode === 'price-asc') {
-    if (haremMarketPricesCache) {
-      sortHaremByMarketPrice(marriedHarem, haremSortMode);
-    } else {
-      // Preços ainda não carregados: ordena no padrão e reordena quando chegarem
-      sortHaremCards(marriedHarem);
-      loadHaremMarketPrices().then((map) => {
-        if (map && haremFilterState.sort === haremSortMode) {
-          renderPrivateHarem(userSessionData?.harem || []);
-        }
-      });
-    }
-  } else {
+  if (needsHaremPrices(haremSortMode) && !haremMarketPricesCache) {
+    // Preços ainda não carregados: ordena no padrão e reordena quando chegarem
     sortHaremCards(marriedHarem);
+    loadHaremMarketPrices().then((loaded) => {
+      if (loaded && haremFilterState.sort === haremSortMode) {
+        renderPrivateHarem(userSessionData?.harem || []);
+      }
+    });
+  } else {
+    applyHaremSort(marriedHarem, haremSortMode);
   }
 
   const searchText = (haremFilterState.search || '').trim();
@@ -4486,6 +4561,8 @@ async function executeDivorce() {
     }
 
     closeModal('modal-divorce');
+    invalidateHaremPricesCache();
+    divorcePreviewCache.clear();
     const refundedMsg = res.data?.refundedKakera
       ? ` Você recebeu +${Number(res.data.refundedKakera).toLocaleString('pt-BR')} Zinthos!`
       : '';

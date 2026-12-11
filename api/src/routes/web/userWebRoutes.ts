@@ -34,6 +34,7 @@ import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/image
 import { config, activeHostingRates, inactiveHostingRates, ravenaMarketHeaders, getLegendaryChanceCap } from '../../config.js';
 import { calculateInactiveMultiplier, computeHostingCosts } from '../../services/HostingFeeService.js';
 import {
+  calculateDivorceRefund,
   getDailyDivorceRate,
   calculateWeeklyLegendaryMultiplier,
   calculateLegendaryPityMultiplier,
@@ -687,16 +688,50 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         'panel harem prices',
         { 'waifu.user.id': userIdAttr(session.userId) },
         async (span) => {
-          const [entries, priceMap] = await Promise.all([
+          const rarities: Rarity[] = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'];
+          const [entries, soulmates, pricingMeta, dailyCountPairs] = await Promise.all([
             fastify.prisma.haremEntry.findMany({
+              where: { userId: user.id },
+              select: {
+                characterId: true,
+                keys: true,
+                character: { select: { baseRarity: true, isMythic: true } },
+              },
+            }),
+            fastify.prisma.soulmate.findMany({
               where: { userId: user.id },
               select: { characterId: true },
             }),
-            characterService.getMarketPriceMap(),
+            characterService.getMarketPricingMetaMap(),
+            Promise.all(
+              rarities.map(async (r) => [r, await divorceService.getDailyDivorceCount(user.id, r)] as const)
+            ),
           ]);
-          const prices = entries
-            .map((e) => ({ characterId: e.characterId, marketPrice: priceMap.get(e.characterId) ?? null }))
-            .filter((p) => p.marketPrice !== null);
+
+          const soulmateSet = new Set(soulmates.map((s) => s.characterId));
+          const dailyRates = new Map<Rarity, number>(
+            dailyCountPairs.map(([r, count]) => [r, getDailyDivorceRate(count + 1)])
+          );
+          const soulmateKeysRequired = config.SOULMATE_KEYS_REQUIRED ?? 10;
+
+          const prices = entries.flatMap((e) => {
+            if (e.character.isMythic) return [];
+            const meta = pricingMeta.byId.get(e.characterId);
+            if (!meta) return [];
+            const isSoulmate = e.keys >= soulmateKeysRequired || soulmateSet.has(e.characterId);
+            const refund = calculateDivorceRefund(e.character.baseRarity, e.keys, {
+              isSoulmate,
+              inflationMultiplier: pricingMeta.inflationMultiplier,
+              dailyDivorceRate: dailyRates.get(e.character.baseRarity) ?? 1,
+              rankMultiplier: meta.rankMultiplier,
+              payoutMultiplier: config.DIVORCE_PAYOUT_MULTIPLIER,
+            });
+            return [{
+              characterId: e.characterId,
+              marketPrice: meta.marketPrice,
+              divorcePrice: refund.netKakera,
+            }];
+          });
           setAttrs(
             { 'waifu.harem.total': entries.length, 'waifu.harem.priced_count': prices.length },
             span

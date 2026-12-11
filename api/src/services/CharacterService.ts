@@ -722,7 +722,7 @@ export class CharacterService {
   private priceRankedRows(
     rows: { id: string; baseRarity: Rarity; pos: bigint | number; total: bigint | number }[],
     macro: MacroStats
-  ): { id: string; marketPrice: number; pos: number }[] {
+  ): { id: string; marketPrice: number; rankMultiplier: number; pos: number }[] {
     return rows.map((r) => {
       const rarityInfo = macro.rarityStats[r.baseRarity];
       const pos = Number(r.pos);
@@ -739,18 +739,19 @@ export class CharacterService {
             haremExtraKeys: 0,
           }).dynamicPrice
         : 0;
-      return { id: r.id, marketPrice, pos };
+      return { id: r.id, marketPrice, rankMultiplier, pos };
     });
   }
 
   /**
-   * Mapa de preço de mercado (cotação dinâmica) de todos os personagens ativos
-   * não míticos: characterId → preço. Mesma fórmula da ordenação por preço do
-   * catálogo e do GET /market/quote/:characterId (preço base da raridade ×
-   * inflação × escassez × multiplicador de rank), sem ajustes de dono ou chaves.
-   * Míticos ficam fora do mapa (não têm cotação de mercado).
+   * Mapa de cotação de mercado + rankMultiplier + inflação de todos os personagens
+   * ativos não míticos. Usado por getMarketPriceMap() e pela rota de preços do harém
+   * (que também calcula o valor líquido de divórcio de cada personagem do dono).
    */
-  async getMarketPriceMap(): Promise<Map<string, number>> {
+  async getMarketPricingMetaMap(): Promise<{
+    inflationMultiplier: number;
+    byId: Map<string, { marketPrice: number; rankMultiplier: number }>;
+  }> {
     return withBusinessSpan('character market price map', {}, async () => {
       // Import dinâmico para evitar ciclo CharacterService <-> MarketInvestmentService.
       const { MarketInvestmentService } = await import('./MarketInvestmentService.js');
@@ -773,13 +774,29 @@ export class CharacterService {
          SELECT id, "baseRarity", pos, total FROM ranked`
       );
 
-      const map = new Map<string, number>();
+      const byId = new Map<string, { marketPrice: number; rankMultiplier: number }>();
       for (const priced of this.priceRankedRows(rows, macro)) {
-        map.set(priced.id, priced.marketPrice);
+        byId.set(priced.id, { marketPrice: priced.marketPrice, rankMultiplier: priced.rankMultiplier });
       }
-      setAttrs({ 'waifu.character.result_count': map.size });
-      return map;
+      setAttrs({ 'waifu.character.result_count': byId.size });
+      return { inflationMultiplier: macro.inflationMultiplier, byId };
     });
+  }
+
+  /**
+   * Mapa de preço de mercado (cotação dinâmica) de todos os personagens ativos
+   * não míticos: characterId → preço. Mesma fórmula da ordenação por preço do
+   * catálogo e do GET /market/quote/:characterId (preço base da raridade ×
+   * inflação × escassez × multiplicador de rank), sem ajustes de dono ou chaves.
+   * Míticos ficam fora do mapa (não têm cotação de mercado).
+   */
+  async getMarketPriceMap(): Promise<Map<string, number>> {
+    const { byId } = await this.getMarketPricingMetaMap();
+    const map = new Map<string, number>();
+    for (const [id, meta] of byId) {
+      map.set(id, meta.marketPrice);
+    }
+    return map;
   }
 
   async getCharacterById(characterId: string, isTrusted = true) {
