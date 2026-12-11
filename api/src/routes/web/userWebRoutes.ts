@@ -1574,6 +1574,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         claimLockSeconds: number;
         claimCooldowns: Record<Rarity, number> | null;
       } | null = null;
+      let userDailyAvailable = false;
 
       if (token) {
         const session = publicId
@@ -1601,7 +1602,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           const extraMaxRolls = ravenaCtx?.extraMaxRolls ?? 0;
           const farmRolls = ravenaCtx?.farmRolls ?? 0;
           const farmTickets = ravenaCtx?.farmTickets ?? 0;
-          const [rollsState, claimCooldowns] = await Promise.all([
+          const [rollsState, claimCooldowns, dailyAvailable] = await Promise.all([
             cooldownService.getUserRolls(sessionUserId, extraMaxRolls),
             // Informativo (tela "Pronto para os rolls!"): falha de Redis aqui não derruba o deck
             cooldownService
@@ -1612,7 +1613,14 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
                 ) as Record<Rarity, number>
               )
               .catch(() => null),
+            // Estado do bônus diário para o auto-resgate ao entrar no modo Rollando (Sugestão #35).
+            // Em falha de Redis assume disponível: o claim é atômico e responde DAILY_COOLDOWN_ACTIVE se já resgatado.
+            cooldownService
+              .getDailyCooldown(sessionUserId)
+              .then((cd) => !cd.active)
+              .catch(() => true),
           ]);
+          userDailyAvailable = dailyAvailable;
 
           userRollsInfo = {
             availableRolls: rollsState.availableRolls + farmRolls + farmTickets,
@@ -1652,6 +1660,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
                 publicId: sessionPublicId,
                 kakera: userKakera,
                 rolls: userRollsInfo,
+                dailyAvailable: userDailyAvailable,
               }
             : null,
         },
