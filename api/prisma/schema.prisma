@@ -84,6 +84,9 @@ model User {
   chatBlocksTaken ChatBlock[]          @relation("ChatBlocked")
   chatReportsGiven ChatReport[]        @relation("ChatReporter")
   chatReportsOn    ChatReport[]        @relation("ChatReportedAuthor")
+  labels           UserLabel[]
+  labelsGiven      UserLabelAssignment[] @relation("UserLabelOwner")
+  labelsReceived   UserLabelAssignment[] @relation("UserLabelTarget")
 
   @@index([lastActiveAt])
   @@index([kakera(sort: Desc)])
@@ -208,6 +211,8 @@ model UserCollection {
   isPrivate   Boolean      @default(false) @map("is_private")
   isLocked    Boolean      @default(false) @map("is_locked")
   position    Int          @default(0)
+  /// Palavras-chave de série que adicionam personagens casados automaticamente nesta coleção
+  seriesKeywords String[]  @default([]) @map("series_keywords")
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
@@ -571,6 +576,37 @@ model ChatBlock {
   @@id([blockerId, blockedId])
   @@index([blockedId])
   @@map("chat_blocks")
+}
+
+model UserLabel {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  name      String   @db.VarChar(15)
+  color     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignments UserLabelAssignment[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("user_labels")
+}
+
+model UserLabelAssignment {
+  id           String   @id @default(cuid())
+  ownerUserId  String   @map("owner_user_id")
+  targetUserId String   @map("target_user_id")
+  labelId      String   @map("label_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  owner  User      @relation("UserLabelOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  target User      @relation("UserLabelTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  label  UserLabel @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerUserId, targetUserId])
+  @@index([targetUserId])
+  @@map("user_label_assignments")
 }
 
 model ChatReport {

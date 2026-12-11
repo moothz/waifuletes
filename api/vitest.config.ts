@@ -7,6 +7,9 @@ export default defineConfig({
     testTimeout: 30000,
     hookTimeout: 30000,
     env: {
+      // server.ts roda start() na importação quando NODE_ENV !== 'test'; o Vitest 5
+      // não define NODE_ENV automaticamente, então fixamos aqui para as suítes.
+      NODE_ENV: 'test',
       COTA_BASE_DAILY_ZINTHOS: '21000',
       COTA_SOULMATE_TARGET_DAYS: '',
       COTA_PRICE_MULTIPLIER: '1',

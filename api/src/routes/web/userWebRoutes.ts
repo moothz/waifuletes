@@ -638,6 +638,76 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Preços de mercado (cotação dinâmica) dos personagens do harém do dono, para o
+   * painel ordenar "Meu Harém" por preço sem embutir o mapa na resposta de perfil.
+   */
+  fastify.get('/api/web/user/:publicId/harem/prices', {
+    schema: {
+      description: 'Mapa characterId → preço de mercado dos personagens do harém do dono (exige token do dono). Míticos ficam fora (sem cotação).',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+        additionalProperties: false,
+      },
+      querystring: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token } = request.query as { token: string };
+
+      const user = await fastify.prisma.user.findUnique({
+        where: { publicId },
+        select: { id: true },
+      });
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' },
+        });
+      }
+
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || session.userId !== user.id) {
+        return reply.status(403).send({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Apenas o dono pode ver os preços do harém.' },
+        });
+      }
+
+      return withBusinessSpan(
+        'panel harem prices',
+        { 'waifu.user.id': userIdAttr(session.userId) },
+        async (span) => {
+          const [entries, priceMap] = await Promise.all([
+            fastify.prisma.haremEntry.findMany({
+              where: { userId: user.id },
+              select: { characterId: true },
+            }),
+            characterService.getMarketPriceMap(),
+          ]);
+          const prices = entries
+            .map((e) => ({ characterId: e.characterId, marketPrice: priceMap.get(e.characterId) ?? null }))
+            .filter((p) => p.marketPrice !== null);
+          setAttrs(
+            { 'waifu.harem.total': entries.length, 'waifu.harem.priced_count': prices.length },
+            span
+          );
+          return reply.send({ success: true, data: { prices } });
+        }
+      );
+    },
+  });
+
+  /**
    * Wishlist paginada do próprio usuário (dono). Mesma ideia do /harem: o painel
    * baixa sob demanda em vez de embutir os 1000 itens em toda resposta de perfil.
    */

@@ -1,6 +1,7 @@
 import { Prisma, PrismaClient, Rarity } from '@prisma/client';
 import { CooldownService } from './CooldownService.js';
 import { CharacterService } from './CharacterService.js';
+import { CollectionService } from './CollectionService.js';
 import { UserService } from './UserService.js';
 import { config } from '../config.js';
 import { COMPETITOR_INVESTMENT_REFUND_RATE } from './MarketInvestmentService.js';
@@ -267,6 +268,13 @@ export class MarryService {
     const { entry: haremEntry, character: claimedCharacter } = transactionResult;
     addEvent('tx.commit');
 
+    // 5b. Alocação automática em coleção por regra de série (best-effort, não bloqueia o casamento)
+    const collectionService = new CollectionService(this.prisma, this.characterService);
+    const autoCollection = await collectionService
+      .autoAssignCollectionForCharacter(userId, targetCharId)
+      .catch(() => null);
+    if (autoCollection) addEvent('collection.auto_assigned');
+
     // 6. Liberar lock do grupo
     await this.cooldownService.releaseClaimLock(matchedLockGroupId, targetCharId);
     if (characterId !== targetCharId) {
@@ -294,7 +302,9 @@ export class MarryService {
     return {
       success: true,
       data: {
-        message: `Parabéns! Você se casou com ${claimedCharacter.name}! 💍`,
+        message: `Parabéns! Você se casou com ${claimedCharacter.name}! 💍${
+          autoCollection ? `\n📂 ${claimedCharacter.name} entrou automaticamente na coleção "${autoCollection.name}"!` : ''
+        }`,
         character: {
           id: claimedCharacter.id,
           numericId: (claimedCharacter as any).numericId ?? null,
@@ -306,6 +316,7 @@ export class MarryService {
         },
         keys: haremEntry.keys,
         isSoulmate: false,
+        autoCollection,
         kakeraBalance: user?.kakera ?? 0,
         nextClaimAt,
         rarityCooldown: {
@@ -480,6 +491,12 @@ export class MarryService {
     }
     this.characterService.updateCharacterScore(claimedCharacter.id).catch(() => {});
 
+    // Alocação automática em coleção por regra de série (best-effort)
+    const collectionService = new CollectionService(this.prisma, this.characterService);
+    const autoCollection = await collectionService
+      .autoAssignCollectionForCharacter(userId, targetCharId)
+      .catch(() => null);
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { kakera: true, name: true },
@@ -488,7 +505,9 @@ export class MarryService {
     return {
       success: true,
       data: {
-        message: `Casamento administrativo realizado com sucesso com ${claimedCharacter.name}! 💍`,
+        message: `Casamento administrativo realizado com sucesso com ${claimedCharacter.name}! 💍${
+          autoCollection ? `\n📂 ${claimedCharacter.name} entrou automaticamente na coleção "${autoCollection.name}"!` : ''
+        }`,
         character: {
           id: claimedCharacter.id,
           name: claimedCharacter.name,
@@ -498,6 +517,7 @@ export class MarryService {
           imageUrls: claimedCharacter.imageUrls.map((img) => this.characterService.formatImageUrl(claimedCharacter.id, img)),
         },
         keys: haremEntry.keys,
+        autoCollection,
         user: { id: userId, name: user?.name || params.name || userId },
       },
     };

@@ -867,7 +867,9 @@
         initChat();
         syncPolling();
         if (typeof window.updateUrlHash === 'function') {
-          window.updateUrlHash('chats', currentSub === 'subtab-chat-public' ? 'publico' : 'privados');
+          const communitySub = document.querySelector('#community-subtabs .retro-subtab.active')?.dataset.subtab;
+          if (communitySub === 'subtab-community-labels') window.updateUrlHash('comunidade', 'etiquetas');
+          else window.updateUrlHash('comunidade', 'chats');
         }
       });
     }
