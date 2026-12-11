@@ -23,6 +23,7 @@ export interface RollOptions {
   userId: string;
   groupId: string;
   genderFilter?: Gender;
+  wishlistFilter?: 'ALL' | 'IN' | 'OUT';
   bonuses?: RollBonuses;
   excludeCharacterIds?: string[];
 }
@@ -174,6 +175,7 @@ export class RollService {
         'waifu.group.id': chatIdAttr(options.groupId),
         'waifu.roll.free': Boolean(options.bonuses?.isFreeRoll),
         'waifu.roll.gender_filter': options.genderFilter,
+        'waifu.roll.wishlist_filter': options.wishlistFilter || 'ALL',
       },
       () => this.rollImpl(options)
     );
@@ -306,6 +308,14 @@ export class RollService {
         }
         if (disabledIds.size > 0) {
           candidates = candidates.filter((c) => !disabledIds.has(c.id));
+        }
+        // Filtro de wishlist do usuário (Waifinder): IN só da wishlist, OUT só fora dela.
+        // Em IN, se a wishlist não gerar candidatos (ex: vazia), relaxa para o pool completo.
+        if (options.wishlistFilter === 'IN') {
+          const inWishlist = candidates.filter((c) => wishMap.has(c.id));
+          if (inWishlist.length > 0) candidates = inWishlist;
+        } else if (options.wishlistFilter === 'OUT') {
+          candidates = candidates.filter((c) => !wishMap.has(c.id));
         }
         if (excludedIds.size > 0) {
           const nonExcluded = candidates.filter((c) => !excludedIds.has(c.id));

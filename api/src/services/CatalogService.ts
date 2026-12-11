@@ -111,9 +111,18 @@ export class CatalogService {
     marriedSet: Set<string>,
     excludeSet: Set<string>,
     selectedSet: Set<string>,
-    genderFilter?: 'ALL' | 'FEMALE' | 'MALE'
+    genderFilter?: 'ALL' | 'FEMALE' | 'MALE',
+    wishlistSet?: Set<string> | null,
+    wishlistFilter?: 'ALL' | 'IN' | 'OUT'
   ): string[] {
-    const pool = this.inMemoryPool[rarity] || [];
+    const rawPool = this.inMemoryPool[rarity] || [];
+    if (rawPool.length === 0) return [];
+
+    // Em wishlistFilter='IN', reduz o pool aos itens da wishlist antes do sorteio
+    // para evitar dezenas de milhares de tentativas aleatórias quando a wishlist é pequena.
+    const pool = wishlistFilter === 'IN' && wishlistSet
+      ? rawPool.filter((item) => wishlistSet.has(item.id))
+      : rawPool;
     if (pool.length === 0) return [];
 
     const candidates: string[] = [];
@@ -126,12 +135,17 @@ export class CatalogService {
       return itemGender === genderFilter;
     };
 
+    const matchesWishlist = (itemId: string) => {
+      if (!wishlistFilter || wishlistFilter === 'ALL' || !wishlistSet) return true;
+      return wishlistFilter === 'IN' ? wishlistSet.has(itemId) : !wishlistSet.has(itemId);
+    };
+
     while (candidates.length < count && attempts < maxAttempts) {
       attempts++;
       const randIdx = Math.floor(Math.random() * pool.length);
       const item = pool[randIdx];
 
-      if (!item || !matchesGender(item.gender) || marriedSet.has(item.id) || excludeSet.has(item.id) || selectedSet.has(item.id)) {
+      if (!item || !matchesGender(item.gender) || !matchesWishlist(item.id) || marriedSet.has(item.id) || excludeSet.has(item.id) || selectedSet.has(item.id)) {
         continue;
       }
 
@@ -139,7 +153,7 @@ export class CatalogService {
       selectedSet.add(item.id);
     }
 
-    // Se pool específico esgotou por exclusões, relaxa excludeSet (mantém estrito marriedSet e gender)
+    // Se pool específico esgotou por exclusões, relaxa excludeSet (mantém estrito marriedSet, gender e wishlist)
     if (candidates.length < count) {
       attempts = 0;
       while (candidates.length < count && attempts < maxAttempts) {
@@ -147,7 +161,7 @@ export class CatalogService {
         const randIdx = Math.floor(Math.random() * pool.length);
         const item = pool[randIdx];
 
-        if (!item || !matchesGender(item.gender) || marriedSet.has(item.id) || selectedSet.has(item.id)) {
+        if (!item || !matchesGender(item.gender) || !matchesWishlist(item.id) || marriedSet.has(item.id) || selectedSet.has(item.id)) {
           continue;
         }
 
@@ -167,12 +181,27 @@ export class CatalogService {
     userId?: string | null;
     excludeIds?: string[];
     gender?: 'ALL' | 'FEMALE' | 'MALE';
+    wishlistFilter?: 'ALL' | 'IN' | 'OUT';
   }): Promise<{ characters: CatalogCardItem[] }> {
     await this.refreshPoolIfNeeded();
     const marriedSet = await this.refreshMarriedSetIfNeeded();
     const excludeSet = new Set(options.excludeIds || []);
     const selectedSet = new Set<string>();
     const genderFilter = options.gender || 'ALL';
+    const wishlistFilter = options.wishlistFilter || 'ALL';
+
+    // Filtro de wishlist só tem efeito para usuário logado: carrega o conjunto completo da wishlist
+    let wishlistSet: Set<string> | null = null;
+    if (options.userId && (wishlistFilter === 'IN' || wishlistFilter === 'OUT')) {
+      const wishRows = await this.prisma.wishlistEntry.findMany({
+        where: { userId: options.userId },
+        select: { characterId: true },
+      });
+      wishlistSet = new Set(wishRows.map((w) => w.characterId));
+      if (wishlistFilter === 'IN' && wishlistSet.size === 0) {
+        return { characters: [] };
+      }
+    }
 
     const distribution: Array<{ rarity: Rarity; count: number }> = [
       { rarity: 'LEGENDARY', count: 1 },
@@ -185,7 +214,7 @@ export class CatalogService {
     const chosenIds: string[] = [];
 
     for (const item of distribution) {
-      const sampled = this.sampleRarityIds(item.rarity, item.count, marriedSet, excludeSet, selectedSet, genderFilter);
+      const sampled = this.sampleRarityIds(item.rarity, item.count, marriedSet, excludeSet, selectedSet, genderFilter, wishlistSet, wishlistFilter);
       chosenIds.push(...sampled);
 
       // Fallback em caso de falta de itens solteiros na categoria
@@ -194,7 +223,7 @@ export class CatalogService {
         const fallbackRarities: Rarity[] = ['EPIC', 'RARE', 'UNCOMMON', 'COMMON'];
         for (const fb of fallbackRarities) {
           if (sampled.length >= item.count) break;
-          const fbSampled = this.sampleRarityIds(fb, missing, marriedSet, excludeSet, selectedSet, genderFilter);
+          const fbSampled = this.sampleRarityIds(fb, missing, marriedSet, excludeSet, selectedSet, genderFilter, wishlistSet, wishlistFilter);
           chosenIds.push(...fbSampled);
         }
       }
