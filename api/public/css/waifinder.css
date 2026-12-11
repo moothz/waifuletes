@@ -1133,6 +1133,54 @@ body.dark-mode .btn-gender-action.filter-husbandos {
   box-shadow: 0 0 10px rgba(59, 130, 246, 0.45), 2px 2px 0px #000 !important;
 }
 
+/* Botão de Alternância de Filtro de Wishlist (Todos / Na Wishlist / Fora da Wishlist) */
+.btn-wishlist-filter-action {
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 800;
+}
+
+/* 1. Filtro desligado (Todos os personagens) */
+.btn-wishlist-filter-action.filter-all {
+  border-color: #64748b;
+  background: #f1f5f9;
+  color: #334155;
+}
+body.dark-mode .btn-wishlist-filter-action.filter-all {
+  background: #1e1333;
+  color: #e2e8f0;
+  border-color: #9333ea;
+}
+
+/* 2. Na Wishlist (Dourado) */
+.btn-wishlist-filter-action.filter-in {
+  border-color: #eab308 !important;
+  background: #fefce8 !important;
+  color: #854d0e !important;
+  box-shadow: 0 0 8px rgba(234, 179, 8, 0.4), 2px 2px 0px #000 !important;
+}
+body.dark-mode .btn-wishlist-filter-action.filter-in {
+  background: #2b1f0b !important;
+  color: #fde047 !important;
+  border-color: #eab308 !important;
+  box-shadow: 0 0 10px rgba(234, 179, 8, 0.5), 2px 2px 0px #000 !important;
+}
+
+/* 3. Fora da Wishlist (Roxo) */
+.btn-wishlist-filter-action.filter-out {
+  border-color: #8b5cf6 !important;
+  background: #f5f3ff !important;
+  color: #6d28d9 !important;
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.35), 2px 2px 0px #000 !important;
+}
+body.dark-mode .btn-wishlist-filter-action.filter-out {
+  background: #1e1333 !important;
+  color: #c4b5fd !important;
+  border-color: #8b5cf6 !important;
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.45), 2px 2px 0px #000 !important;
+}
+
 /* Botões Centrais Circulares (Passar e Curtir) */
 .btn-circle-action {
   width: 52px;

@@ -198,12 +198,15 @@ const Waifinder = {
   currentX: 0,
   currentY: 0,
   genderFilter: 'ALL',
+  wishlistFilter: 'ALL',
 
   async init() {
     WaifinderAudio.init();
     this.initSession();
     this.genderFilter = localStorage.getItem('waifinder_gender') || 'ALL';
+    this.wishlistFilter = localStorage.getItem('waifinder_wishlist_filter') || 'ALL';
     this.updateGenderButton();
+    this.updateWishlistFilterButton();
     this.updateModeUI();
     this.setupEventListeners();
     await this.fetchNextBatch();
@@ -314,6 +317,7 @@ const Waifinder = {
       }
     });
     document.getElementById('btn-action-gender')?.addEventListener('click', () => this.toggleGenderFilter());
+    document.getElementById('btn-action-wishlist-filter')?.addEventListener('click', () => this.toggleWishlistFilter());
 
     // Atalhos de Teclado Desktop
     window.addEventListener('keydown', (e) => {
@@ -341,6 +345,9 @@ const Waifinder = {
         } else if (key === 'g' || key === 's') {
           e.preventDefault();
           this.toggleGenderFilter();
+        } else if (key === 'f') {
+          e.preventDefault();
+          this.toggleWishlistFilter();
         }
         return;
       }
@@ -358,6 +365,9 @@ const Waifinder = {
       } else if (key === 'g' || key === 's') {
         e.preventDefault();
         this.toggleGenderFilter();
+      } else if (key === 'f') {
+        e.preventDefault();
+        this.toggleWishlistFilter();
       }
     });
   },
@@ -995,6 +1005,79 @@ const Waifinder = {
     this.fetchNextBatch();
   },
 
+  updateWishlistFilterButton() {
+    const btn = document.getElementById('btn-action-wishlist-filter');
+    const label = document.getElementById('label-wishlist-filter');
+    const icon = document.getElementById('icon-wishlist-filter');
+    if (!btn || !label || !icon) return;
+
+    // Em telas estreitas a barra inferior tem 5 botões: usa rótulos curtos para não estourar o layout
+    const compact = Boolean(window.matchMedia && window.matchMedia('(max-width: 480px)').matches);
+
+    btn.classList.remove('filter-all', 'filter-in', 'filter-out');
+
+    if (this.wishlistFilter === 'IN') {
+      btn.classList.add('filter-in');
+      label.textContent = compact ? 'Na Wish' : 'Na Wishlist';
+      icon.className = 'fas fa-star';
+      btn.title = 'Filtro atual: Só personagens da sua Wishlist. Clique para alternar para Fora da Wishlist.';
+    } else if (this.wishlistFilter === 'OUT') {
+      btn.classList.add('filter-out');
+      label.textContent = compact ? 'Fora' : 'Fora da Wishlist';
+      icon.className = 'fas fa-star-half-stroke';
+      btn.title = 'Filtro atual: Só personagens FORA da sua Wishlist. Clique para ver todos.';
+    } else {
+      btn.classList.add('filter-all');
+      label.textContent = 'Wishlist';
+      icon.className = 'fas fa-star';
+      btn.title = 'Filtro de Wishlist: Todos. Clique para filtrar só os da sua Wishlist (Atalho: F).';
+    }
+  },
+
+  toggleWishlistFilter() {
+    if (!this.isAuthenticated()) {
+      WaifinderAudio.playPop();
+      this.showAuthPrompt('Para filtrar o catálogo pela sua Wishlist, conecte sua conta!');
+      return;
+    }
+
+    WaifinderAudio.playPop();
+
+    if (this.wishlistFilter === 'ALL') {
+      this.wishlistFilter = 'IN';
+      this.showToast('Filtrando: Só da Wishlist ⭐', '⭐');
+    } else if (this.wishlistFilter === 'IN') {
+      this.wishlistFilter = 'OUT';
+      this.showToast('Filtrando: Fora da Wishlist 🚫⭐', '🚫');
+    } else {
+      this.wishlistFilter = 'ALL';
+      this.showToast('Filtro de Wishlist desligado ✨', '✨');
+    }
+
+    localStorage.setItem('waifinder_wishlist_filter', this.wishlistFilter);
+    this.updateWishlistFilterButton();
+
+    if (this.mode === 'ROLLING') {
+      this.showToast('Filtro aplicado para o próximo roll!', '🎲');
+      return;
+    }
+
+    this.cards = [];
+    this.currentIndex = 0;
+    const deckEl = document.getElementById('waifinder-deck');
+    if (deckEl) {
+      const desc = this.wishlistFilter === 'IN' ? 'da sua Wishlist' : (this.wishlistFilter === 'OUT' ? 'fora da sua Wishlist' : 'do catálogo');
+      deckEl.innerHTML = `
+        <div class="waifinder-empty-state">
+          <div class="empty-icon">⭐</div>
+          <h3 style="font-weight:800;font-size:17px;margin-bottom:6px;">Buscando personagens ${desc}...</h3>
+          <p style="font-size:12px;color:var(--text-muted);">Embaralhando catálogo com nova seleção...</p>
+        </div>
+      `;
+    }
+    this.fetchNextBatch();
+  },
+
   async fetchNextBatch() {
     if (this.isLoading) return;
     this.isLoading = true;
@@ -1004,6 +1087,7 @@ const Waifinder = {
       if (this.token) queryParams.set('token', this.token);
       if (this.publicId) queryParams.set('publicId', this.publicId);
       if (this.genderFilter) queryParams.set('gender', this.genderFilter);
+      if (this.wishlistFilter !== 'ALL' && this.token) queryParams.set('wishlistFilter', this.wishlistFilter);
       if (this.seenIds.length > 0) {
         queryParams.set('excludeIds', this.seenIds.slice(-40).join(','));
       }
@@ -1207,6 +1291,7 @@ const Waifinder = {
         body: JSON.stringify({
           token: this.token,
           gender: this.genderFilter,
+          ...(this.wishlistFilter !== 'ALL' ? { wishlistFilter: this.wishlistFilter } : {}),
           ...(recentExcludeIds.length > 0 ? { excludeCharacterIds: recentExcludeIds } : {}),
         }),
       });
