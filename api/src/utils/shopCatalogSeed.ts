@@ -77,9 +77,11 @@ export const SHOP_BORDER_GLOW_PRICES: Record<ShopBorderGlowMode, number> = {
 export const SHOP_CONSUMABLE_DEFAULTS = {
   DICE_PACK_PRICE: 100_000,
   DICE_PACK_WEEKLY_LIMIT: 10,
+  DICE_PACK_MAX_OWNED: 50,
   DICE_PACK_ROLLS: 9,
   SANDS_OF_TIME_PRICE: 500_000,
   SANDS_OF_TIME_WEEKLY_LIMIT: 2,
+  SANDS_OF_TIME_MAX_OWNED: 10,
   MEDAL_BRONZE_PRICE: 1_000_000,
   MEDAL_BRONZE_WEEKLY_LIMIT: 1,
   MEDAL_SILVER_PRICE: 3_000_000,
@@ -88,6 +90,7 @@ export const SHOP_CONSUMABLE_DEFAULTS = {
   MEDAL_GOLD_WEEKLY_LIMIT: 1,
   TROPHY_GOLD_PRICE: 30_000_000,
   TROPHY_GOLD_WEEKLY_LIMIT: 1,
+  EXTERNAL_OVERFLOW_ZINTHOS_RATE: 0.5,
 } as const;
 
 export const ALLOWED_BORDER_STYLES: readonly ShopBorderStyle[] = [
@@ -439,7 +442,7 @@ function buildConsumableItems(): SeedShopItem[] {
       category: ShopItemCategory.CONSUMABLE,
       price: SHOP_CONSUMABLE_DEFAULTS.DICE_PACK_PRICE,
       weeklyLimit: SHOP_CONSUMABLE_DEFAULTS.DICE_PACK_WEEKLY_LIMIT,
-      maxOwned: null,
+      maxOwned: SHOP_CONSUMABLE_DEFAULTS.DICE_PACK_MAX_OWNED,
       cooldownSeconds: null,
       imageUrl: '/assets/shop/dice_pack.png',
       config: {
@@ -456,7 +459,7 @@ function buildConsumableItems(): SeedShopItem[] {
       category: ShopItemCategory.CONSUMABLE,
       price: SHOP_CONSUMABLE_DEFAULTS.SANDS_OF_TIME_PRICE,
       weeklyLimit: SHOP_CONSUMABLE_DEFAULTS.SANDS_OF_TIME_WEEKLY_LIMIT,
-      maxOwned: null,
+      maxOwned: SHOP_CONSUMABLE_DEFAULTS.SANDS_OF_TIME_MAX_OWNED,
       cooldownSeconds: null,
       imageUrl: '/assets/shop/sands_of_time.png',
       config: {

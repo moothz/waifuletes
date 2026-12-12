@@ -6,6 +6,8 @@
     items: [],
     page: 1,
     pageSize: 30,
+    sortKey: null,
+    sortDir: 'desc',
   };
 
   function getAdminHeaders() {
@@ -72,12 +74,59 @@
       next.dataset.bound = '1';
       next.addEventListener('click', () => { state.page++; renderTable(); });
     }
+
+    document.querySelectorAll('#admin-shop-table th[data-shop-sort]').forEach((th) => {
+      if (th.dataset.bound) return;
+      th.dataset.bound = '1';
+      th.addEventListener('click', () => {
+        const key = th.dataset.shopSort;
+        if (state.sortKey === key) {
+          state.sortDir = state.sortDir === 'desc' ? 'asc' : 'desc';
+        } else {
+          state.sortKey = key;
+          state.sortDir = 'desc';
+        }
+        state.page = 1;
+        renderTable();
+      });
+    });
+  }
+
+  function getSortedItems() {
+    if (!state.sortKey) return state.items;
+    const key = state.sortKey;
+    const dir = state.sortDir === 'asc' ? 1 : -1;
+    return [...state.items].sort((a, b) => {
+      const av = a[key];
+      const bv = b[key];
+      const aNull = av === null || av === undefined;
+      const bNull = bv === null || bv === undefined;
+      if (aNull && bNull) return String(a.name || '').localeCompare(String(b.name || ''));
+      if (aNull) return 1;
+      if (bNull) return -1;
+      if (Number(av) !== Number(bv)) return (Number(av) - Number(bv)) * dir;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }
+
+  function updateSortIndicators() {
+    document.querySelectorAll('#admin-shop-table th[data-shop-sort]').forEach((th) => {
+      const ind = th.querySelector('.sort-ind');
+      if (!ind) return;
+      if (th.dataset.shopSort === state.sortKey) {
+        ind.textContent = state.sortDir === 'asc' ? '▲' : '▼';
+        th.classList.add('sort-active');
+      } else {
+        ind.textContent = '⇅';
+        th.classList.remove('sort-active');
+      }
+    });
   }
 
   async function loadAdminShopItems() {
     bindControls();
     const tbody = document.getElementById('admin-shop-tbody');
-    if (tbody) tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:20px;">Carregando itens da Loja...</td></tr>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:20px;">Carregando itens da Loja...</td></tr>';
 
     const params = new URLSearchParams();
     const q = document.getElementById('admin-shop-search')?.value?.trim();
@@ -98,7 +147,7 @@
       state.items = json.data.items || [];
       renderTable();
     } catch (err) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:#ef4444;padding:20px;">❌ ${esc(err.message)}</td></tr>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;color:#ef4444;padding:20px;">❌ ${esc(err.message)}</td></tr>`;
     }
   }
 
@@ -110,18 +159,21 @@
     const next = document.getElementById('admin-shop-btn-next');
     if (!tbody) return;
 
-    const totalPages = Math.max(1, Math.ceil(state.items.length / state.pageSize));
+    const sortedItems = getSortedItems();
+    updateSortIndicators();
+
+    const totalPages = Math.max(1, Math.ceil(sortedItems.length / state.pageSize));
     if (state.page > totalPages) state.page = totalPages;
     const start = (state.page - 1) * state.pageSize;
-    const slice = state.items.slice(start, start + state.pageSize);
+    const slice = sortedItems.slice(start, start + state.pageSize);
 
-    if (totalEl) totalEl.textContent = `${state.items.length} item(ns)`;
+    if (totalEl) totalEl.textContent = `${sortedItems.length} item(ns)`;
     if (indEl) indEl.textContent = `${state.page} / ${totalPages}`;
     if (prev) prev.disabled = state.page <= 1;
     if (next) next.disabled = state.page >= totalPages;
 
     if (slice.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-muted);">Nenhum item encontrado.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:20px;color:var(--text-muted);">Nenhum item encontrado.</td></tr>';
       return;
     }
 
@@ -129,13 +181,17 @@
     slice.forEach((item) => {
       const tr = document.createElement('tr');
       const catBadge = item.category === 'CONSUMABLE' ? '🧪 Consumível' : item.category === 'BACKGROUND' ? '🖼️ Background' : '✨ Borda';
+      const shortId = item.id && item.id.length > 5 ? `${item.id.slice(0, 5)}...` : (item.id || '');
+      const totalPurchased = Number(item.totalPurchased || 0);
       tr.innerHTML = `
-        <td style="font-family:monospace;font-size:11px;">${esc(item.id)}</td>
+        <td style="width:74px;max-width:74px;font-family:monospace;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help;" title="${esc(item.id)}">${esc(shortId)}</td>
         <td style="font-weight:700;">${esc(item.name)}</td>
         <td>${catBadge}</td>
         <td style="font-weight:800;color:#7c3aed;">${Number(item.price || 0).toLocaleString('pt-BR')}</td>
-        <td>${item.weeklyLimit ?? '—'}</td>
-        <td>${item.cooldownSeconds ?? '—'}</td>
+        <td style="text-align:center;">${item.weeklyLimit ?? '—'}</td>
+        <td style="text-align:center;">${item.maxOwned ?? '∞'}</td>
+        <td style="text-align:center;font-weight:800;color:${totalPurchased > 0 ? '#0ea5e9' : 'var(--text-muted)'};">${totalPurchased.toLocaleString('pt-BR')}</td>
+        <td style="text-align:center;">${item.cooldownSeconds ?? '—'}</td>
         <td><span style="font-weight:800;color:${item.isActive ? '#10b981' : '#ef4444'};">${item.isActive ? 'Ativo' : 'Inativo'}</span></td>
         <td style="white-space:nowrap;">
           <button type="button" class="btn-retro btn-sm btn-gold" data-edit="${esc(item.id)}"><i class="fas fa-edit"></i> Editar</button>

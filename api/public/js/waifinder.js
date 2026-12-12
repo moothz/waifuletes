@@ -528,14 +528,23 @@ const Waifinder = {
       const count = this.pendingRollsCount();
       if (count <= 0) return;
 
+      e.preventDefault();
       const msg = count === 1
-        ? 'Você tem 1 roll pendente que ainda pode casar. Se sair da página, ele será perdido.\n\nDeseja sair mesmo assim?'
-        : `Você tem ${count} rolls pendentes que ainda pode casar. Se sair da página, eles serão perdidos.\n\nDeseja sair mesmo assim?`;
-      if (window.confirm(msg)) {
-        this._leaveConfirmed = true;
-      } else {
-        e.preventDefault();
-      }
+        ? 'Você tem 1 roll pendente que ainda pode casar. Se sair da página, ele será perdido.'
+        : `Você tem ${count} rolls pendentes que ainda pode casar. Se sair da página, eles serão perdidos.`;
+      Api.showConfirm({
+        icon: '⚠️',
+        title: 'Sair do Waifinder?',
+        message: msg,
+        confirmText: 'Sair mesmo assim',
+        cancelText: 'Ficar',
+        confirmClass: 'btn-danger',
+      }).then((ok) => {
+        if (ok) {
+          this._leaveConfirmed = true;
+          window.location.href = href;
+        }
+      });
     }, true);
 
     // Voltando pelo cache do navegador (bfcache), o aviso precisa valer de novo

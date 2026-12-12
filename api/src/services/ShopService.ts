@@ -12,7 +12,7 @@ import { Redis } from 'ioredis';
 import { DomainError } from '../errors/DomainError.js';
 import { CooldownService } from './CooldownService.js';
 import { CatalogService } from './CatalogService.js';
-import { ShopConsumableConfig } from '../utils/shopCatalogSeed.js';
+import { SHOP_CONSUMABLE_DEFAULTS, ShopConsumableConfig } from '../utils/shopCatalogSeed.js';
 import { setAttrs, userIdAttr, withBusinessSpan, withTxSpans } from '../telemetry.js';
 
 const RARITY_LABELS_PT: Record<Rarity, string> = {
@@ -335,8 +335,9 @@ export class ShopService {
               if (invUpdated.count === 0) {
                 throw new DomainError(
                   'SHOP_MAX_OWNED_REACHED',
-                  `Você já possui o limite máximo de "${item.name}".`,
-                  409
+                  `Você atingiu o limite máximo de ${item.maxOwned} unidade(s) de "${item.name}" no inventário.`,
+                  409,
+                  { maxOwned: item.maxOwned }
                 );
               }
 
@@ -866,7 +867,8 @@ export class ShopService {
     itemId: string,
     amount: number,
     source: string,
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown>,
+    options?: { convertOverflowToZinthos?: boolean }
   ) {
     return withBusinessSpan(
       'shop grant_external',
@@ -895,6 +897,7 @@ export class ShopService {
         }
 
         const cleanSource = String(source || 'external_api').slice(0, 64);
+        const convertOverflow = Boolean(options?.convertOverflowToZinthos);
 
         const result = await withTxSpans('shop grant_external tx', (inTx) =>
           this.prisma.$transaction((tx) =>
@@ -914,43 +917,89 @@ export class ShopService {
               if (item.maxOwned !== null) {
                 granted = Math.max(0, Math.min(amount, item.maxOwned - currentQty));
               }
+              const overflow = Math.max(0, amount - granted);
+              const convertedZinthos =
+                overflow > 0 && convertOverflow && item.price > 0
+                  ? Math.floor(item.price * SHOP_CONSUMABLE_DEFAULTS.EXTERNAL_OVERFLOW_ZINTHOS_RATE) * overflow
+                  : 0;
 
-              if (granted === 0) {
-                return { granted: 0, alreadyOwned: true, newQuantity: currentQty };
+              let newQuantity = currentQty;
+              if (granted > 0) {
+                const updated = await tx.userInventory.update({
+                  where: { userId_itemId: { userId: user.id, itemId } },
+                  data: { quantity: { increment: granted } },
+                  select: { quantity: true },
+                });
+                newQuantity = updated.quantity;
               }
 
-              const updated = await tx.userInventory.update({
-                where: { userId_itemId: { userId: user.id, itemId } },
-                data: { quantity: { increment: granted } },
-                select: { quantity: true },
-              });
+              if (convertedZinthos > 0) {
+                await tx.user.update({
+                  where: { id: user.id },
+                  data: { kakera: { increment: convertedZinthos } },
+                });
+                await tx.kakeraTransaction.create({
+                  data: {
+                    userId: user.id,
+                    amount: convertedZinthos,
+                    reason: KakeraReason.EVENT_REWARD,
+                    metadata: {
+                      type: 'shop_overflow_conversion',
+                      source: cleanSource,
+                      itemId: item.id,
+                      itemName: item.name,
+                      overflow,
+                      unitPrice: item.price,
+                      conversionRate: SHOP_CONSUMABLE_DEFAULTS.EXTERNAL_OVERFLOW_ZINTHOS_RATE,
+                    } as Prisma.InputJsonValue,
+                  },
+                });
+              }
 
-              await tx.shopAuditEvent.create({
-                data: {
-                  userId: user.id,
-                  itemId: item.id,
-                  action: ShopAuditAction.GRANT,
-                  quantity: granted,
-                  kakeraCost: 0,
-                  source: cleanSource,
-                  metadata: {
-                    itemName: item.name,
-                    category: item.category,
-                    ...(metadata || {}),
-                  } as Prisma.InputJsonValue,
-                },
-              });
+              if (granted > 0 || convertedZinthos > 0) {
+                await tx.shopAuditEvent.create({
+                  data: {
+                    userId: user.id,
+                    itemId: item.id,
+                    action: ShopAuditAction.GRANT,
+                    quantity: granted,
+                    kakeraCost: 0,
+                    source: cleanSource,
+                    metadata: {
+                      itemName: item.name,
+                      category: item.category,
+                      ...(overflow > 0 ? { overflow, convertedZinthos } : {}),
+                      ...(metadata || {}),
+                    } as Prisma.InputJsonValue,
+                  },
+                });
+              }
 
-              return { granted, alreadyOwned: false, newQuantity: updated.quantity };
+              return {
+                granted,
+                overflow,
+                convertedZinthos,
+                alreadyOwned: granted === 0,
+                newQuantity,
+              };
             })
           )
         );
+
+        if (result.convertedZinthos > 0) {
+          setAttrs({
+            'waifu.shop.overflow': result.overflow,
+            'waifu.shop.converted_zinthos': result.convertedZinthos,
+          });
+        }
 
         return {
           userId: user.id,
           itemId: item.id,
           itemName: item.name,
           category: item.category,
+          maxOwned: item.maxOwned,
+          itemPrice: item.price,
           source: cleanSource,
           ...result,
         };

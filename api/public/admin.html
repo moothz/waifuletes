@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
-<body>
+<body class="admin-page">
 
   <div class="container">
     <!-- Header Retrô do Admin -->
@@ -337,12 +337,19 @@
         </div>
       </div>
 
-      <!-- Aba 4: Gestão de Negociações dos Classificados -->
+      <!-- Aba 4: Gestão de Negociações (Classificados + Lojinha) -->
       <div class="tab-content hidden" id="tab-trades">
         <div class="search-panel" style="margin-bottom: 20px;">
-          <div class="search-input-group" style="margin-bottom: 0;">
-            <i class="fas fa-search"></i>
-            <input type="text" id="admin-trades-search-input" class="retro-input" placeholder="Pesquisar por personagem, vendedor ou comprador...">
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+            <div class="search-input-group" style="margin-bottom: 0; flex: 1; min-width: 240px;">
+              <i class="fas fa-search"></i>
+              <input type="text" id="admin-trades-search-input" class="retro-input" placeholder="Pesquisar por personagem, item da loja, vendedor ou comprador...">
+            </div>
+            <select id="admin-trades-type-filter" class="retro-select" style="min-width: 170px;">
+              <option value="all">Todos os Tipos</option>
+              <option value="MARKET">🏷️ Classificados</option>
+              <option value="SHOP">🛒 Lojinha</option>
+            </select>
           </div>
         </div>
 
@@ -351,17 +358,18 @@
             <thead>
               <tr style="background: #fef08a;">
                 <th style="min-width: 140px;">Data / Horário</th>
-                <th style="min-width: 220px;">Personagem Anunciado</th>
-                <th style="min-width: 180px;">Vendedor</th>
-                <th style="min-width: 180px;">Comprador</th>
-                <th style="min-width: 220px;">Itens Oferecidos (Pagamento)</th>
+                <th style="min-width: 120px; text-align: center;">Tipo</th>
+                <th style="min-width: 220px;">Item / Personagem</th>
+                <th style="min-width: 170px;">Vendedor</th>
+                <th style="min-width: 170px;">Comprador</th>
+                <th style="min-width: 210px;">Pagamento / Itens</th>
                 <th style="text-align: center; min-width: 110px;">Status</th>
-                <th style="text-align: center; min-width: 130px;">Ações</th>
+                <th style="text-align: center; min-width: 120px;">Ações</th>
               </tr>
             </thead>
             <tbody id="admin-trades-tbody">
               <tr>
-                <td colspan="7" style="text-align: center; padding: 24px;">Carregando negociações...</td>
+                <td colspan="8" style="text-align: center; padding: 24px;">Carregando negociações...</td>
               </tr>
             </tbody>
           </table>
@@ -518,21 +526,23 @@
         </div>
 
         <div style="overflow-x:auto;background:var(--bg-card);border:var(--border-retro);border-radius:var(--radius-retro);box-shadow:var(--shadow-retro-sm);">
-          <table class="retro-table" style="width:100%;">
+          <table class="retro-table" id="admin-shop-table" style="width:100%;">
             <thead>
               <tr>
-                <th>ID</th>
+                <th style="width:74px;max-width:74px;">ID</th>
                 <th>Nome</th>
                 <th>Categoria</th>
-                <th>Preço (💜)</th>
-                <th>Lim. Semanal</th>
+                <th class="sortable-th" data-shop-sort="price" title="Clique para ordenar por preço">Preço (💜) <span class="sort-ind"></span></th>
+                <th class="sortable-th" data-shop-sort="weeklyLimit" title="Clique para ordenar por limite semanal">Lim. Semanal <span class="sort-ind"></span></th>
+                <th class="sortable-th" data-shop-sort="maxOwned" title="Clique para ordenar por limite total no inventário">Lim. Total <span class="sort-ind"></span></th>
+                <th class="sortable-th" data-shop-sort="totalPurchased" title="Clique para ordenar por total comprado">Total Comprado <span class="sort-ind"></span></th>
                 <th>Cooldown (s)</th>
                 <th>Status</th>
                 <th>Ações</th>
               </tr>
             </thead>
             <tbody id="admin-shop-tbody">
-              <tr><td colspan="8" style="text-align:center;padding:24px;">Clique na aba Loja para carregar os itens...</td></tr>
+              <tr><td colspan="10" style="text-align:center;padding:24px;">Clique na aba Loja para carregar os itens...</td></tr>
             </tbody>
           </table>
         </div>
@@ -977,7 +987,7 @@
   <div id="retro-toast" class="retro-toast hidden"></div>
 
   <script src="/vendor/cropper.min.js"></script>
-  <script src="/js/api.js?v=20261129-chat-casamento"></script>
+  <script src="/js/api.js?v=20261212-col-bg"></script>
   <script src="/js/admin.js?v=20261212-col-bg"></script>
   <script src="/js/admin-shop.js?v=20261212-col-bg"></script>
 </body>

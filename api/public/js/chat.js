@@ -161,7 +161,15 @@
     });
     fresh('.chat-del-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!window.confirm('Apagar esta mensagem da sala pública?')) return;
+        const ok = await Api.showConfirm({
+          icon: '🗑️',
+          title: 'Apagar Mensagem',
+          message: 'Apagar esta mensagem da sala pública?',
+          confirmText: 'Apagar',
+          cancelText: 'Cancelar',
+          confirmClass: 'btn-danger',
+        });
+        if (!ok) return;
         const res = await Api.delete(withQuery(`/public/messages/${encodeURIComponent(btn.dataset.msg)}`));
         if (!res.success) toast(res);
         else loadPublicRoom(true);
@@ -522,7 +530,16 @@
     });
     document.querySelectorAll('.chat-unblock-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!window.confirm(`Desbloquear ${btn.closest('.chat-person-row').querySelector('.chat-person-name').textContent}? Vocês poderão trocar novas solicitações.`)) return;
+        const name = btn.closest('.chat-person-row').querySelector('.chat-person-name').textContent;
+        const ok = await Api.showConfirm({
+          icon: '🔓',
+          title: 'Desbloquear Jogador',
+          message: `Desbloquear ${name}? Vocês poderão trocar novas solicitações.`,
+          confirmText: 'Desbloquear',
+          cancelText: 'Cancelar',
+          confirmClass: 'btn-primary',
+        });
+        if (!ok) return;
         const res = await Api.delete(withQuery(`/with/${encodeURIComponent(btn.dataset.peer)}/block`));
         if (!res.success) toast(res);
         else loadList();
@@ -578,8 +595,32 @@
       btn.addEventListener('click', async () => {
         const act = btn.dataset.act;
         const path = `/with/${encodeURIComponent(peer)}`;
-        if (act === 'block' && !window.confirm(`Bloquear ${document.getElementById('chat-conv-peer').textContent}? A conversa será apagada e nenhum dos dois poderá mandar mensagem até você desbloquear.`)) return;
-        if ((act === 'cancel' || act === 'refuse') && !window.confirm(act === 'refuse' ? 'Recusar esta solicitação de mensagem?' : 'Cancelar o chat? A conversa some para os dois lados e será preciso nova solicitação para voltar.')) return;
+        if (act === 'block') {
+          const ok = await Api.showConfirm({
+            icon: '🚫',
+            title: 'Bloquear Jogador',
+            message: `Bloquear ${document.getElementById('chat-conv-peer').textContent}?`,
+            notice: 'A conversa será apagada e nenhum dos dois poderá mandar mensagem até você desbloquear.',
+            noticeTone: 'danger',
+            confirmText: 'Bloquear',
+            cancelText: 'Cancelar',
+            confirmClass: 'btn-danger',
+          });
+          if (!ok) return;
+        }
+        if (act === 'cancel' || act === 'refuse') {
+          const ok = await Api.showConfirm({
+            icon: act === 'refuse' ? '❌' : '🧹',
+            title: act === 'refuse' ? 'Recusar Solicitação' : 'Cancelar Chat',
+            message: act === 'refuse'
+              ? 'Recusar esta solicitação de mensagem?'
+              : 'Cancelar o chat? A conversa some para os dois lados e será preciso nova solicitação para voltar.',
+            confirmText: act === 'refuse' ? 'Recusar' : 'Cancelar chat',
+            cancelText: 'Voltar',
+            confirmClass: 'btn-danger',
+          });
+          if (!ok) return;
+        }
         let res;
         if (act === 'accept') res = await Api.post(withQuery(`${path}/accept`), { token: ownerToken() });
         else if (act === 'block') res = await Api.post(withQuery(`${path}/block`), { token: ownerToken() });
