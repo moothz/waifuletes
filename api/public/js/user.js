@@ -2839,12 +2839,16 @@ function createHaremCollectionAccordion({ domId, col, total, entries, filter, ha
       <i class="fas fa-chevron-right harem-collection-chevron" aria-hidden="true"></i>
       <span class="harem-collection-name">📂 ${escapeHtml(col.name)}</span>
       <span class="badge-tag harem-collection-count">${total}</span>
+      ${col.equippedBackground ? `<span class="badge-tag harem-collection-flag" title="Fundo: ${escapeHtml(col.equippedBackground.name || 'Personalizado')}"><i class="fas fa-palette"></i></span>` : ''}
       ${badgesHtml}
       ${hasFilter ? `<span class="badge-tag harem-collection-match">🔎 ${entries.length} ${entries.length === 1 ? 'encontrado' : 'encontrados'}</span>` : ''}
     </summary>
     <div class="harem-collection-body"></div>
   `;
   const body = details.querySelector('.harem-collection-body');
+  if (typeof window.applyCollectionBackground === 'function') {
+    window.applyCollectionBackground(body, col.equippedBackground || null);
+  }
 
   let shown = false;
   const sync = () => {
@@ -2932,6 +2936,9 @@ function buildPrivateCollectionActions(col) {
     <button class="btn-retro btn-sm" data-action="edit-collection" title="Editar nome da pasta">
       <i class="fas fa-edit"></i> Editar Nome
     </button>
+    <button class="btn-retro btn-sm ${col.equippedBackgroundId ? 'btn-gold' : ''}" data-action="edit-collection-bg" title="Escolher fundo exclusivo da Lojinha para esta coleção">
+      <i class="fas fa-palette"></i> Editar Fundo
+    </button>
     <button class="btn-retro btn-sm ${col.isLocked ? 'btn-danger' : ''}" data-action="toggle-lock" title="${col.isLocked ? 'Bloqueada contra divórcio e anúncios' : 'Desbloqueada'}">
       <i class="fas ${col.isLocked ? 'fa-lock' : 'fa-lock-open'}"></i> ${col.isLocked ? 'Bloqueada' : 'Bloquear'}
     </button>
@@ -2945,6 +2952,11 @@ function buildPrivateCollectionActions(col) {
   bindDataActions(bar, {
     'batch-add-collection': () => openBatchAddCharactersModal(col.id, col.name),
     'edit-collection': () => openEditCollectionModal(col.id, col.name),
+    'edit-collection-bg': () => {
+      if (typeof window.openCollectionBackgroundModal === 'function') {
+        window.openCollectionBackgroundModal(col);
+      }
+    },
     'toggle-lock': () => toggleCollectionLock(col.id),
     'toggle-privacy': () => toggleCollectionPrivacy(col.id),
     'delete-collection': () => confirmDeleteCollection(col.id, col.name),
@@ -3034,6 +3046,10 @@ function goToHaremSection({ target, collectionId, subtab }, isPublic) {
 
 function renderPrivateHarem(harem) {
   clearAllCardSlideshows();
+
+  if (typeof window.applyPublicHaremBackground === 'function') {
+    window.applyPublicHaremBackground(userSessionData?.equippedBackground || null);
+  }
 
   const grid = document.getElementById('harem-grid');
   const favSection = document.getElementById('private-favorites-section');

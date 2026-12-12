@@ -132,12 +132,10 @@
   }
 
   /**
-   * Aplica o plano de fundo equipado no container #public-tab-harem.
+   * Aplica (ou remove) as classes de plano de fundo em qualquer container alvo.
    */
-  function applyPublicHaremBackground(bgObj) {
-    const el = document.getElementById('public-tab-harem');
+  function applyBackgroundClasses(el, bgObj) {
     if (!el) return;
-
     Array.from(el.classList).forEach((cls) => {
       if (cls.startsWith('harem-bg-')) el.classList.remove(cls);
     });
@@ -147,6 +145,19 @@
     if (cssClass && typeof cssClass === 'string' && cssClass.startsWith('harem-bg-')) {
       el.classList.add('has-custom-bg', cssClass);
     }
+  }
+
+  /**
+   * Aplica o plano de fundo equipado do harém tanto no público (#public-tab-harem)
+   * quanto no privado (#subtab-harem-married) para o dono visualizar sem aba anônima.
+   */
+  function applyPublicHaremBackground(bgObj) {
+    applyBackgroundClasses(document.getElementById('public-tab-harem'), bgObj);
+    applyBackgroundClasses(document.getElementById('subtab-harem-married'), bgObj);
+  }
+
+  function applyCollectionBackground(el, bgObj) {
+    applyBackgroundClasses(el, bgObj);
   }
 
   function updateNavbarBalance(newKakera) {
@@ -885,10 +896,137 @@
     }
   }
 
+  // ==================== MODAL EDITAR FUNDO DA COLEÇÃO ====================
+
+  let activeCollectionBgTarget = null;
+
+  async function openCollectionBackgroundModal(col) {
+    if (!col || !col.id) return;
+    activeCollectionBgTarget = col;
+    const titleEl = document.getElementById('collection-bg-modal-title');
+    const grid = document.getElementById('collection-bg-grid');
+    const removeBtn = document.getElementById('btn-remove-collection-bg');
+
+    if (titleEl) titleEl.textContent = `🎨 Editar Fundo — ${col.name || 'Coleção'}`;
+    if (removeBtn) {
+      removeBtn.classList.toggle('hidden', !col.equippedBackgroundId);
+      removeBtn.onclick = () => equipBackgroundOnCollection(col.id, null);
+    }
+    if (grid) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:20px;"><i class="fas fa-spinner fa-spin"></i> Carregando seus planos de fundo...</div>';
+    }
+    if (typeof openModal === 'function') openModal('modal-collection-bg');
+
+    const token = getToken();
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/web/user/inventory?token=${encodeURIComponent(token)}`);
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Erro ao carregar inventário.');
+      }
+      const ownedBgs = (json.data.items || []).filter((e) => e.item?.category === 'BACKGROUND' && e.quantity > 0);
+      renderCollectionBgGrid(ownedBgs, col.equippedBackgroundId || null);
+    } catch (err) {
+      if (grid) grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#ef4444;padding:20px;">❌ ${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderCollectionBgGrid(ownedBgs, currentBgId) {
+    const grid = document.getElementById('collection-bg-grid');
+    if (!grid) return;
+    if (!ownedBgs || ownedBgs.length === 0) {
+      grid.innerHTML = `
+        <div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--text-muted);">
+          <div style="font-size:32px;margin-bottom:8px;">🎨</div>
+          <div style="font-weight:700;margin-bottom:8px;">Você ainda não possui planos de fundo no inventário.</div>
+          <div style="font-size:12px;">Visite <strong>Shopping → Lojinha</strong> para adquirir backgrounds exclusivos!</div>
+        </div>
+      `;
+      return;
+    }
+
+    grid.innerHTML = '';
+    ownedBgs.forEach((entry) => {
+      const item = entry.item;
+      const cfg = item.config || {};
+      const isCurrent = currentBgId === item.id;
+      const bgType = cfg.bgType || 'solid';
+      const tierLabel = bgType === 'solid' ? 'Sólido' : bgType === 'gradient' ? 'Gradiente' : bgType === 'textured' ? 'Texturizado' : 'Animado';
+
+      const card = document.createElement('div');
+      card.className = 'waifu-card shop-card';
+      card.innerHTML = `
+        <div class="shop-visual-box">
+          <span class="shop-badge-top-left">${tierLabel}</span>
+          ${isCurrent ? '<span class="shop-badge-top-right is-owned">✅ Equipado</span>' : ''}
+          <div class="shop-bg-preview ${esc(cfg.cssClass || '')}"></div>
+        </div>
+        <div class="card-info">
+          <div class="card-name" title="${esc(item.name)}">${esc(item.name)}</div>
+          <div class="card-actions" style="margin-top:6px;">
+            <button type="button" class="btn-retro btn-sm ${isCurrent ? 'btn-danger' : 'btn-gold'}" style="width:100%;font-weight:800;">
+              ${isCurrent ? '❌ Remover desta Coleção' : '✅ Usar nesta Coleção'}
+            </button>
+          </div>
+        </div>
+      `;
+      card.querySelector('button')?.addEventListener('click', () => {
+        if (!activeCollectionBgTarget) return;
+        equipBackgroundOnCollection(activeCollectionBgTarget.id, isCurrent ? null : item.id);
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  async function equipBackgroundOnCollection(collectionId, itemId) {
+    const token = getToken();
+    if (!token || !collectionId) return;
+    try {
+      const res = await fetch(`/api/web/user/collections/${encodeURIComponent(collectionId)}/background`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, itemId }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Erro ao atualizar fundo da coleção.');
+      }
+
+      // Atualiza estado da coleção em memória + aplica ao vivo no DOM
+      if (typeof userSessionData !== 'undefined' && Array.isArray(userSessionData?.collections)) {
+        const target = userSessionData.collections.find((c) => c.id === collectionId);
+        if (target) {
+          target.equippedBackgroundId = json.data.equippedBackgroundId;
+          target.equippedBackground = json.data.equippedBackground;
+        }
+      }
+
+      const colDom = document.getElementById(`private-col-${collectionId}`);
+      if (colDom) {
+        const bodyEl = colDom.querySelector('.harem-collection-body');
+        if (bodyEl) applyCollectionBackground(bodyEl, json.data.equippedBackground);
+      }
+
+      Api.showToast(
+        itemId ? '🎨 Fundo da coleção atualizado com sucesso!' : 'Fundo específico removido da coleção.',
+        '✨'
+      );
+      if (typeof closeModal === 'function') closeModal('modal-collection-bg');
+      if (typeof renderPrivateHarem === 'function' && typeof userSessionData !== 'undefined') {
+        renderPrivateHarem(userSessionData?.harem || []);
+      }
+    } catch (err) {
+      Api.showToast(err.message || 'Erro ao atualizar fundo da coleção.', '❌');
+    }
+  }
+
   // Exporta helpers globais consumidos pelo user.js
   window.loadShopTab = loadShopTab;
   window.loadInventoryTab = loadInventoryTab;
   window.openChooseBorderModal = openChooseBorderModal;
+  window.openCollectionBackgroundModal = openCollectionBackgroundModal;
   window.applyCardShopBorder = applyCardShopBorder;
   window.applyPublicHaremBackground = applyPublicHaremBackground;
+  window.applyCollectionBackground = applyCollectionBackground;
 })();
