@@ -13,10 +13,12 @@ import { UserService } from '../../services/UserService.js';
 import { MarketService } from '../../services/MarketService.js';
 import { ChatService, CHAT_BLOCK_DURATIONS } from '../../services/ChatService.js';
 import { DivorceService } from '../../services/DivorceService.js';
+import { ShopService } from '../../services/ShopService.js';
+import { DomainError } from '../../errors/DomainError.js';
 import { simulateInactiveLoss, haremValueWithDiscount, DEFAULT_MAX_SIMULATION_DAYS } from '../../services/InactiveProjectionService.js';
 import { withBusinessSpan, setAttrs } from '../../telemetry.js';
 import { computeHostingCosts, withSoulmateHostingRate } from '../../services/HostingFeeService.js';
-import { Prisma, Rarity, Gender, SuggestionStatus, SuggestionType } from '@prisma/client';
+import { Prisma, Rarity, Gender, SuggestionStatus, SuggestionType, ShopItemCategory } from '@prisma/client';
 
 export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   const webSessionService = new WebSessionService(fastify.redis, fastify.prisma);
@@ -25,6 +27,8 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   const userService = new UserService(fastify.prisma, fastify.redis);
   const marketService = new MarketService(fastify.prisma, characterService);
   const chatService = new ChatService(fastify.prisma, fastify.redis, characterService);
+  const cooldownService = new CooldownService(fastify.redis);
+  const shopService = new ShopService(fastify.prisma, fastify.redis, cooldownService);
 
   /**
    * Middleware para checar autenticação de administrador
@@ -1401,6 +1405,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
               'ROLL_CRYSTALS',
               'TRANSACTIONS',
               'ASCENSIONS',
+              'SHOP',
             ],
             default: 'ALL',
           },
@@ -1427,7 +1432,8 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           | 'ADMIN_GRANTS'
           | 'ROLL_CRYSTALS'
           | 'TRANSACTIONS'
-          | 'ASCENSIONS';
+          | 'ASCENSIONS'
+          | 'SHOP';
         page?: number;
         limit?: number;
         includeRollCrystals?: boolean;
@@ -1482,6 +1488,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         salesCount,
         offersReceivedCount,
         ascensionsCount,
+        shopEventsCount,
       ] = await Promise.all([
         fastify.prisma.haremEntry.count({
           where: { userId: user.id, claimedAt: { gte: startDate } },
@@ -1506,6 +1513,9 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           where: { sellerId: user.id, createdAt: { gte: startDate } },
         }),
         fastify.prisma.mythicAscension.count({
+          where: { userId: user.id, createdAt: { gte: startDate } },
+        }),
+        fastify.prisma.shopAuditEvent.count({
           where: { userId: user.id, createdAt: { gte: startDate } },
         }),
       ]);
@@ -2005,6 +2015,76 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
+      if (type === 'ALL' || type === 'SHOP') {
+        const shopOptions: any = {
+          where: { userId: user.id, createdAt: { gte: startDate } },
+          include: {
+            item: { select: { id: true, name: true, category: true } },
+            targetCharacter: { select: { id: true, name: true, baseRarity: true, series: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+        };
+        if (type === 'SHOP') {
+          shopOptions.skip = skip;
+          shopOptions.take = limit;
+        }
+        const shopEvents = await fastify.prisma.shopAuditEvent.findMany(shopOptions);
+
+        const mappedShop = shopEvents.map((ev: any) => {
+          const meta = (ev.metadata || {}) as Record<string, any>;
+          const itemName = ev.item?.name || meta.itemName || ev.itemId;
+          let badge = { label: 'Loja', color: '#8b5cf6', icon: 'fas fa-store' };
+          let details = `${ev.quantity}x ${itemName}`;
+          let currency: any = undefined;
+
+          if (ev.action === 'BUY') {
+            badge = { label: 'Compra na Loja', color: '#8b5cf6', icon: 'fas fa-shopping-bag' };
+            details = `Comprou ${ev.quantity}x ${itemName}`;
+            currency = {
+              amount: -ev.kakeraCost,
+              formatted: `-${Number(ev.kakeraCost || 0).toLocaleString('pt-BR')} Zinthos`,
+            };
+          } else if (ev.action === 'USE') {
+            badge = { label: 'Uso de Item', color: '#06b6d4', icon: 'fas fa-flask' };
+            if (meta.fromRarity && meta.toRarity) {
+              details = `Usou ${itemName} em ${ev.targetCharacter?.name || meta.characterName || 'personagem'} (${meta.fromRarity} → ${meta.toRarity})`;
+            } else if (meta.addedRolls) {
+              details = `Usou ${itemName} (+${meta.addedRolls} rolls)`;
+            } else {
+              details = `Usou ${ev.quantity}x ${itemName}`;
+            }
+          } else if (ev.action === 'GRANT') {
+            badge = { label: 'Item Recebido', color: '#10b981', icon: 'fas fa-gift' };
+            details = `Recebeu ${ev.quantity}x ${itemName} (origem: ${ev.source || 'externa'})`;
+          }
+
+          return {
+            id: `shop_${ev.id}`,
+            timestamp: ev.createdAt.toISOString(),
+            category: 'SHOP',
+            badge,
+            character: ev.targetCharacter
+              ? {
+                  id: ev.targetCharacter.id,
+                  name: ev.targetCharacter.name,
+                  rarity: ev.targetCharacter.baseRarity,
+                  series: ev.targetCharacter.series,
+                }
+              : undefined,
+            currency,
+            details,
+            status: 'COMPLETED',
+          };
+        });
+
+        if (type === 'SHOP') {
+          allItems = mappedShop;
+          totalCount = shopEventsCount;
+        } else {
+          allItems.push(...mappedShop);
+        }
+      }
+
       // Ordenar e paginar quando type === 'ALL'
       let paginatedItems = allItems;
       if (type === 'ALL') {
@@ -2033,6 +2113,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
             salesCount,
             offersReceivedCount,
             ascensionsCount,
+            shopEventsCount,
           },
           items: paginatedItems,
           pagination: {
@@ -2955,6 +3036,220 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           message: `Limpeza concluída: ${deletedUsers} usuários removidos, ${freedMarriages} casamentos desfeitos, ${deletedSuggestions} sugestões, ${deletedGroups} grupos e ${deletedCharacters} personagens de teste apagados.`,
         },
       });
+    },
+  });
+
+  // ==================== ADMIN LOJA (GESTÃO DE ITENS) ====================
+
+  fastify.get('/api/admin/shop/items', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Lista todos os itens da Loja (ativos e inativos) para gerenciamento no painel Admin',
+      tags: ['Admin (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          category: { type: 'string', enum: ['BACKGROUND', 'BORDER', 'CONSUMABLE'] },
+          search: { type: 'string' },
+          isActive: { type: 'string', enum: ['true', 'false', 'all'] },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { category, search, isActive } = request.query as {
+        category?: ShopItemCategory;
+        search?: string;
+        isActive?: string;
+      };
+
+      const where: Prisma.ShopItemWhereInput = {};
+      if (category) where.category = category;
+      if (isActive === 'true') where.isActive = true;
+      if (isActive === 'false') where.isActive = false;
+      if (search && search.trim()) {
+        const q = search.trim();
+        where.OR = [
+          { id: { contains: q, mode: 'insensitive' } },
+          { name: { contains: q, mode: 'insensitive' } },
+          { description: { contains: q, mode: 'insensitive' } },
+        ];
+      }
+
+      const items = await fastify.prisma.shopItem.findMany({
+        where,
+        orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+      });
+
+      return reply.send({ success: true, data: { items, total: items.length } });
+    },
+  });
+
+  fastify.post('/api/admin/shop/items', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Cria um novo item na Loja pelo painel Admin',
+      tags: ['Admin (Web)'],
+      body: {
+        type: 'object',
+        required: ['id', 'name', 'category', 'price', 'config'],
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', minLength: 2, maxLength: 100, pattern: '^[a-z0-9_-]+$' },
+          name: { type: 'string', minLength: 2, maxLength: 120 },
+          description: { type: ['string', 'null'], maxLength: 500 },
+          category: { type: 'string', enum: ['BACKGROUND', 'BORDER', 'CONSUMABLE'] },
+          price: { type: 'integer', minimum: 0 },
+          weeklyLimit: { type: ['integer', 'null'], minimum: 1 },
+          maxOwned: { type: ['integer', 'null'], minimum: 1 },
+          cooldownSeconds: { type: ['integer', 'null'], minimum: 0 },
+          imageUrl: { type: ['string', 'null'], maxLength: 500 },
+          config: { type: 'object', additionalProperties: true },
+          sortOrder: { type: 'integer', default: 500 },
+          isActive: { type: 'boolean', default: true },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const body = request.body as any;
+      try {
+        const created = await fastify.prisma.shopItem.create({
+          data: {
+            id: body.id.trim(),
+            name: body.name.trim(),
+            description: body.description ?? null,
+            category: body.category,
+            price: body.price,
+            weeklyLimit: body.weeklyLimit ?? null,
+            maxOwned: body.maxOwned ?? (body.category === 'BACKGROUND' ? 1 : null),
+            cooldownSeconds: body.cooldownSeconds ?? null,
+            imageUrl: body.imageUrl ?? null,
+            config: body.config,
+            sortOrder: body.sortOrder ?? 500,
+            isActive: body.isActive ?? true,
+          },
+        });
+        return reply.status(201).send({ success: true, data: created });
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          return reply.status(409).send({
+            success: false,
+            error: { code: 'ITEM_ID_EXISTS', message: 'Já existe um item com este ID na Loja.' },
+          });
+        }
+        throw err;
+      }
+    },
+  });
+
+  fastify.patch('/api/admin/shop/items/:itemId', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Edita um item existente da Loja pelo painel Admin',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: { itemId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', minLength: 2, maxLength: 120 },
+          description: { type: ['string', 'null'], maxLength: 500 },
+          price: { type: 'integer', minimum: 0 },
+          weeklyLimit: { type: ['integer', 'null'], minimum: 1 },
+          maxOwned: { type: ['integer', 'null'], minimum: 1 },
+          cooldownSeconds: { type: ['integer', 'null'], minimum: 0 },
+          imageUrl: { type: ['string', 'null'], maxLength: 500 },
+          config: { type: 'object', additionalProperties: true },
+          sortOrder: { type: 'integer' },
+          isActive: { type: 'boolean' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { itemId } = request.params as { itemId: string };
+      const body = request.body as Record<string, any>;
+
+      const existing = await fastify.prisma.shopItem.findUnique({ where: { id: itemId } });
+      if (!existing) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'SHOP_ITEM_NOT_FOUND', message: 'Item não encontrado.' },
+        });
+      }
+
+      const data: Prisma.ShopItemUpdateInput = {};
+      if (body.name !== undefined) data.name = body.name.trim();
+      if (body.description !== undefined) data.description = body.description;
+      if (body.price !== undefined) data.price = body.price;
+      if (body.weeklyLimit !== undefined) data.weeklyLimit = body.weeklyLimit;
+      if (body.maxOwned !== undefined) data.maxOwned = body.maxOwned;
+      if (body.cooldownSeconds !== undefined) data.cooldownSeconds = body.cooldownSeconds;
+      if (body.imageUrl !== undefined) data.imageUrl = body.imageUrl;
+      if (body.config !== undefined) data.config = body.config;
+      if (body.sortOrder !== undefined) data.sortOrder = body.sortOrder;
+      if (body.isActive !== undefined) data.isActive = body.isActive;
+
+      const updated = await fastify.prisma.shopItem.update({
+        where: { id: itemId },
+        data,
+      });
+
+      return reply.send({ success: true, data: updated });
+    },
+  });
+
+  fastify.post('/api/admin/users/:userId/shop/grant', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Concede um item da Loja diretamente para um usuário pelo painel Admin',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        additionalProperties: false,
+        properties: { userId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          itemId: { type: 'string', minLength: 1, maxLength: 100 },
+          amount: { type: 'integer', minimum: 1, maximum: 100, default: 1 },
+          reason: { type: 'string', maxLength: 120 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { userId } = request.params as { userId: string };
+      const { itemId, amount = 1, reason } = request.body as {
+        itemId: string;
+        amount?: number;
+        reason?: string;
+      };
+      try {
+        const result = await shopService.grantItemExternal(
+          userId,
+          itemId,
+          amount,
+          'admin_panel',
+          reason ? { reason } : undefined
+        );
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
     },
   });
 };

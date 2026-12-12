@@ -1,12 +1,15 @@
 import { FastifyPluginAsync } from 'fastify';
 import { UserService } from '../../services/UserService.js';
 import { CooldownService } from '../../services/CooldownService.js';
+import { ShopService } from '../../services/ShopService.js';
+import { DomainError } from '../../errors/DomainError.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 import { Platform } from '@prisma/client';
 
 export const privateUserRoutes: FastifyPluginAsync = async (fastify) => {
   const userService = new UserService(fastify.prisma);
   const cooldownService = new CooldownService(fastify.redis);
+  const shopService = new ShopService(fastify.prisma, fastify.redis, cooldownService);
 
   fastify.post('/user/ensure', {
     preHandler: verifyApiKey,
@@ -519,6 +522,98 @@ export const privateUserRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post('/user/:userId/daily-marry/reduce', reduceDailyMarryRoute);
   fastify.post('/api/private/users/:userId/daily-marry/reduce', reduceDailyMarryRoute);
+
+  const grantShopItemRoute = {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Concede item da Loja (estético ou consumível) para o usuário via API externa (ravena-ai, jardim-das-sombras, eventos)',
+      tags: ['Usuários (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        additionalProperties: false,
+        properties: { userId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          itemId: { type: 'string', minLength: 1, maxLength: 100 },
+          amount: { type: 'integer', minimum: 1, maximum: 100, default: 1 },
+          source: { type: 'string', minLength: 1, maxLength: 64, default: 'external_api' },
+          metadata: { type: 'object', additionalProperties: true },
+        },
+      },
+    },
+    handler: async (request: any, reply: any) => {
+      const { userId } = request.params as { userId: string };
+      const { itemId, amount = 1, source = 'external_api', metadata } = request.body as {
+        itemId: string;
+        amount?: number;
+        source?: string;
+        metadata?: Record<string, unknown>;
+      };
+
+      try {
+        const result = await shopService.grantItemExternal(userId, itemId, amount, source, metadata);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    },
+  };
+
+  fastify.post('/user/:userId/items/grant', grantShopItemRoute);
+  fastify.post('/api/private/users/:userId/items/grant', grantShopItemRoute);
+
+  fastify.get('/api/private/shop/items', {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Lista os itens cadastrados na Loja para validação de drops por serviços externos (ravena-ai / jardim-das-sombras)',
+      tags: ['Usuários (Privado)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          category: { type: 'string', enum: ['BACKGROUND', 'BORDER', 'CONSUMABLE'] },
+          activeOnly: { type: 'boolean', default: false },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { category, activeOnly } = request.query as {
+        category?: 'BACKGROUND' | 'BORDER' | 'CONSUMABLE';
+        activeOnly?: boolean;
+      };
+      const items = await fastify.prisma.shopItem.findMany({
+        where: {
+          ...(category ? { category } : {}),
+          ...(activeOnly ? { isActive: true } : {}),
+        },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          category: true,
+          price: true,
+          weeklyLimit: true,
+          maxOwned: true,
+          cooldownSeconds: true,
+          imageUrl: true,
+          isActive: true,
+        },
+      });
+      return reply.send({ success: true, data: { items } });
+    },
+  });
 
   fastify.get('/user/:userId/mythic-slots', {
     preHandler: verifyApiKey,
