@@ -1,0 +1,905 @@
+import {
+  KakeraReason,
+  OfferStatus,
+  Prisma,
+  PrismaClient,
+  Rarity,
+  ShopAuditAction,
+  ShopItem,
+  ShopItemCategory,
+} from '@prisma/client';
+import { Redis } from 'ioredis';
+import { DomainError } from '../errors/DomainError.js';
+import { CooldownService } from './CooldownService.js';
+import { CatalogService } from './CatalogService.js';
+import { ShopConsumableConfig } from '../utils/shopCatalogSeed.js';
+import { setAttrs, userIdAttr, withBusinessSpan, withTxSpans } from '../telemetry.js';
+
+const RARITY_LABELS_PT: Record<Rarity, string> = {
+  COMMON: 'Comum',
+  UNCOMMON: 'Incomum',
+  RARE: 'Raro',
+  EPIC: 'Épico',
+  LEGENDARY: 'Lendário',
+};
+
+export interface ShopListResult {
+  items: Array<
+    ShopItem & {
+      ownedQuantity: number;
+      equippedCount: number;
+      weeklyPurchased: number;
+      remainingThisWeek: number | null;
+      cooldownRemainingSeconds: number;
+      isEquippedBackground: boolean;
+    }
+  >;
+  weeklyCycleStart: string;
+  nextWeeklyResetAt: string;
+  secondsUntilWeeklyReset: number;
+  userKakera: number | null;
+  equippedBackgroundId: string | null;
+}
+
+export class ShopService {
+  constructor(
+    private prisma: PrismaClient,
+    private redis: Redis,
+    private cooldownService: CooldownService,
+    private catalogService?: CatalogService
+  ) {}
+
+  async listShopForUser(userId?: string): Promise<ShopListResult> {
+    return withBusinessSpan(
+      'shop list',
+      { 'waifu.user.id': userIdAttr(userId) },
+      async () => {
+        const now = new Date();
+        const cycle = this.cooldownService.getWeeklyCycleInfo(now);
+
+        const items = await this.prisma.shopItem.findMany({
+          where: { isActive: true },
+          orderBy: [{ sortOrder: 'asc' }, { price: 'asc' }, { name: 'asc' }],
+        });
+
+        let userKakera: number | null = null;
+        let equippedBackgroundId: string | null = null;
+        const ownedMap = new Map<string, { quantity: number; lastPurchasedAt: Date | null }>();
+        const weeklyMap = new Map<string, number>();
+        const equippedBorderMap = new Map<string, number>();
+
+        if (userId) {
+          const [user, inventories, weeklyRows, borderGroups] = await Promise.all([
+            this.prisma.user.findUnique({
+              where: { id: userId },
+              select: { kakera: true, equippedBackgroundId: true },
+            }),
+            this.prisma.userInventory.findMany({
+              where: { userId },
+              select: { itemId: true, quantity: true, lastPurchasedAt: true },
+            }),
+            this.prisma.shopWeeklyPurchase.findMany({
+              where: { userId, cycleStart: cycle.currentCycleStart },
+              select: { itemId: true, quantity: true },
+            }),
+            this.prisma.haremEntry.groupBy({
+              by: ['equippedBorderId'],
+              where: { userId, equippedBorderId: { not: null } },
+              _count: { _all: true },
+            }),
+          ]);
+
+          userKakera = user?.kakera ?? 0;
+          equippedBackgroundId = user?.equippedBackgroundId ?? null;
+
+          for (const inv of inventories) {
+            ownedMap.set(inv.itemId, { quantity: inv.quantity, lastPurchasedAt: inv.lastPurchasedAt });
+          }
+          for (const w of weeklyRows) {
+            weeklyMap.set(w.itemId, w.quantity);
+          }
+          for (const g of borderGroups) {
+            if (g.equippedBorderId) {
+              equippedBorderMap.set(g.equippedBorderId, g._count._all);
+            }
+          }
+        }
+
+        const mapped = items.map((item) => {
+          const inv = ownedMap.get(item.id);
+          const ownedQuantity = inv?.quantity ?? 0;
+          const equippedCount = equippedBorderMap.get(item.id) ?? 0;
+          const weeklyPurchased = weeklyMap.get(item.id) ?? 0;
+          const remainingThisWeek =
+            item.weeklyLimit !== null ? Math.max(0, item.weeklyLimit - weeklyPurchased) : null;
+
+          let cooldownRemainingSeconds = 0;
+          if (item.cooldownSeconds && item.cooldownSeconds > 0 && inv?.lastPurchasedAt) {
+            const elapsedSec = Math.floor((now.getTime() - inv.lastPurchasedAt.getTime()) / 1000);
+            cooldownRemainingSeconds = Math.max(0, item.cooldownSeconds - elapsedSec);
+          }
+
+          return {
+            ...item,
+            ownedQuantity,
+            equippedCount,
+            weeklyPurchased,
+            remainingThisWeek,
+            cooldownRemainingSeconds,
+            isEquippedBackground: item.category === ShopItemCategory.BACKGROUND && equippedBackgroundId === item.id,
+          };
+        });
+
+        setAttrs({ 'waifu.shop.items_count': mapped.length });
+
+        return {
+          items: mapped,
+          weeklyCycleStart: cycle.currentCycleStart.toISOString(),
+          nextWeeklyResetAt: cycle.nextReset.toISOString(),
+          secondsUntilWeeklyReset: cycle.secondsUntilReset,
+          userKakera,
+          equippedBackgroundId,
+        };
+      }
+    );
+  }
+
+  async getUserInventory(userId: string) {
+    return withBusinessSpan(
+      'shop inventory',
+      { 'waifu.user.id': userIdAttr(userId) },
+      async () => {
+        const now = new Date();
+        const [user, inventories, equippedEntries] = await Promise.all([
+          this.prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+              equippedBackgroundId: true,
+              equippedBackground: true,
+            },
+          }),
+          this.prisma.userInventory.findMany({
+            where: { userId, quantity: { gt: 0 } },
+            include: { item: true },
+            orderBy: [{ item: { sortOrder: 'asc' } }, { item: { name: 'asc' } }],
+          }),
+          this.prisma.haremEntry.findMany({
+            where: { userId, equippedBorderId: { not: null } },
+            select: {
+              characterId: true,
+              equippedBorderId: true,
+              character: { select: { id: true, name: true, series: true, baseRarity: true } },
+            },
+          }),
+        ]);
+
+        const equippedByBorder = new Map<string, Array<{ id: string; name: string; series: string; baseRarity: Rarity }>>();
+        for (const entry of equippedEntries) {
+          if (!entry.equippedBorderId) continue;
+          const list = equippedByBorder.get(entry.equippedBorderId) ?? [];
+          list.push(entry.character);
+          equippedByBorder.set(entry.equippedBorderId, list);
+        }
+
+        const items = inventories.map((inv) => {
+          const equippedCharacters = equippedByBorder.get(inv.itemId) ?? [];
+          const equippedCount = equippedCharacters.length;
+          const availableCount =
+            inv.item.category === ShopItemCategory.BORDER
+              ? Math.max(0, inv.quantity - equippedCount)
+              : inv.quantity;
+
+          let useCooldownRemainingSeconds = 0;
+          if (inv.item.cooldownSeconds && inv.item.cooldownSeconds > 0 && inv.lastUsedAt) {
+            const elapsedSec = Math.floor((now.getTime() - inv.lastUsedAt.getTime()) / 1000);
+            useCooldownRemainingSeconds = Math.max(0, inv.item.cooldownSeconds - elapsedSec);
+          }
+
+          return {
+            itemId: inv.itemId,
+            quantity: inv.quantity,
+            equippedCount,
+            availableCount,
+            equippedCharacters,
+            isEquippedBackground: user?.equippedBackgroundId === inv.itemId,
+            useCooldownRemainingSeconds,
+            lastPurchasedAt: inv.lastPurchasedAt?.toISOString() ?? null,
+            lastUsedAt: inv.lastUsedAt?.toISOString() ?? null,
+            item: inv.item,
+          };
+        });
+
+        setAttrs({ 'waifu.shop.inventory_items': items.length });
+
+        return {
+          equippedBackgroundId: user?.equippedBackgroundId ?? null,
+          equippedBackground: user?.equippedBackground ?? null,
+          items,
+        };
+      }
+    );
+  }
+
+  async buyItem(userId: string, itemId: string, quantity: number = 1) {
+    return withBusinessSpan(
+      'shop buy',
+      {
+        'waifu.user.id': userIdAttr(userId),
+        'waifu.shop.item_id': itemId,
+        'waifu.shop.quantity': quantity,
+      },
+      async () => {
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
+          throw new DomainError('INVALID_QUANTITY', 'A quantidade deve ser um número inteiro entre 1 e 50.', 400);
+        }
+
+        const item = await this.prisma.shopItem.findUnique({ where: { id: itemId } });
+        if (!item) {
+          throw new DomainError('SHOP_ITEM_NOT_FOUND', 'Item não encontrado na loja.', 404);
+        }
+        if (!item.isActive || item.price < 0) {
+          throw new DomainError('SHOP_ITEM_INACTIVE', 'Este item não está disponível para compra no momento.', 400);
+        }
+        if (item.maxOwned !== null && quantity > item.maxOwned) {
+          throw new DomainError(
+            'SHOP_MAX_OWNED_REACHED',
+            `Você pode possuir no máximo ${item.maxOwned} unidade(s) de "${item.name}".`,
+            409
+          );
+        }
+
+        const totalCost = item.price * quantity;
+        const now = new Date();
+        const cycle = this.cooldownService.getWeeklyCycleInfo(now);
+
+        setAttrs({
+          'waifu.shop.category': item.category,
+          'waifu.shop.cost': totalCost,
+        });
+
+        const txResult = await withTxSpans('shop buy tx', (inTx) =>
+          this.prisma.$transaction((tx) =>
+            inTx(async () => {
+              // 1. Garante linha de inventário para trava atômica de maxOwned e checagem de cooldown
+              await tx.userInventory.createMany({
+                data: [{ userId, itemId, quantity: 0 }],
+                skipDuplicates: true,
+              });
+
+              const existingInv = await tx.userInventory.findUnique({
+                where: { userId_itemId: { userId, itemId } },
+              });
+
+              if (item.cooldownSeconds && item.cooldownSeconds > 0 && existingInv?.lastPurchasedAt) {
+                const elapsedSec = Math.floor((now.getTime() - existingInv.lastPurchasedAt.getTime()) / 1000);
+                if (elapsedSec < item.cooldownSeconds) {
+                  const remaining = item.cooldownSeconds - elapsedSec;
+                  throw new DomainError(
+                    'SHOP_COOLDOWN_ACTIVE',
+                    `Aguarde ${remaining}s para comprar "${item.name}" novamente.`,
+                    429,
+                    { remainingSeconds: remaining }
+                  );
+                }
+              }
+
+              // 2. Limite semanal atômico (reset segunda-feira 07:00 UTC)
+              let weeklyPurchased = 0;
+              if (item.weeklyLimit !== null) {
+                await tx.shopWeeklyPurchase.createMany({
+                  data: [{ userId, itemId, cycleStart: cycle.currentCycleStart, quantity: 0 }],
+                  skipDuplicates: true,
+                });
+
+                const weeklyUpdated = await tx.shopWeeklyPurchase.updateMany({
+                  where: {
+                    userId,
+                    itemId,
+                    cycleStart: cycle.currentCycleStart,
+                    quantity: { lte: item.weeklyLimit - quantity },
+                  },
+                  data: {
+                    quantity: { increment: quantity },
+                  },
+                });
+
+                if (weeklyUpdated.count === 0) {
+                  throw new DomainError(
+                    'SHOP_WEEKLY_LIMIT_EXCEEDED',
+                    `Limite semanal de "${item.name}" (${item.weeklyLimit}/semana) atingido. Renova na segunda-feira!`,
+                    409,
+                    { weeklyLimit: item.weeklyLimit, nextResetAt: cycle.nextReset.toISOString() }
+                  );
+                }
+
+                const weeklyRow = await tx.shopWeeklyPurchase.findUnique({
+                  where: { userId_itemId_cycleStart: { userId, itemId, cycleStart: cycle.currentCycleStart } },
+                  select: { quantity: true },
+                });
+                weeklyPurchased = weeklyRow?.quantity ?? quantity;
+              }
+
+              // 3. Guarda atômica de maxOwned + incremento no inventário
+              const invUpdated = await tx.userInventory.updateMany({
+                where: {
+                  userId,
+                  itemId,
+                  ...(item.maxOwned !== null ? { quantity: { lte: item.maxOwned - quantity } } : {}),
+                },
+                data: {
+                  quantity: { increment: quantity },
+                  lastPurchasedAt: now,
+                },
+              });
+
+              if (invUpdated.count === 0) {
+                throw new DomainError(
+                  'SHOP_MAX_OWNED_REACHED',
+                  `Você já possui o limite máximo de "${item.name}".`,
+                  409
+                );
+              }
+
+              // 4. Débito atômico de Zinthos
+              if (totalCost > 0) {
+                const debited = await tx.user.updateMany({
+                  where: { id: userId, kakera: { gte: totalCost } },
+                  data: { kakera: { decrement: totalCost } },
+                });
+                if (debited.count === 0) {
+                  throw new DomainError(
+                    'INSUFFICIENT_KAKERA',
+                    `Saldo insuficiente. Necessário: ${totalCost.toLocaleString('pt-BR')} Zinthos.`,
+                    400
+                  );
+                }
+
+                await tx.kakeraTransaction.create({
+                  data: {
+                    userId,
+                    amount: -totalCost,
+                    reason: KakeraReason.SHOP_BUY,
+                    metadata: {
+                      itemId: item.id,
+                      itemName: item.name,
+                      category: item.category,
+                      quantity,
+                    },
+                  },
+                });
+              }
+
+              // 5. Registro de auditoria da loja
+              await tx.shopAuditEvent.create({
+                data: {
+                  userId,
+                  itemId: item.id,
+                  action: ShopAuditAction.BUY,
+                  quantity,
+                  kakeraCost: totalCost,
+                  source: 'shop',
+                  metadata: {
+                    itemName: item.name,
+                    category: item.category,
+                  },
+                },
+              });
+
+              const [updatedUser, updatedInv] = await Promise.all([
+                tx.user.findUnique({ where: { id: userId }, select: { kakera: true } }),
+                tx.userInventory.findUnique({ where: { userId_itemId: { userId, itemId } }, select: { quantity: true } }),
+              ]);
+
+              return {
+                newKakera: updatedUser?.kakera ?? 0,
+                newQuantity: updatedInv?.quantity ?? quantity,
+                weeklyPurchased,
+              };
+            })
+          )
+        );
+
+        return {
+          item,
+          quantity,
+          totalCost,
+          newKakera: txResult.newKakera,
+          newQuantity: txResult.newQuantity,
+          weeklyPurchased: txResult.weeklyPurchased,
+          remainingThisWeek:
+            item.weeklyLimit !== null ? Math.max(0, item.weeklyLimit - txResult.weeklyPurchased) : null,
+        };
+      }
+    );
+  }
+
+  async useConsumable(userId: string, itemId: string, options?: { characterId?: string }) {
+    return withBusinessSpan(
+      'shop use_consumable',
+      {
+        'waifu.user.id': userIdAttr(userId),
+        'waifu.shop.item_id': itemId,
+      },
+      async () => {
+        const item = await this.prisma.shopItem.findUnique({ where: { id: itemId } });
+        if (!item) {
+          throw new DomainError('SHOP_ITEM_NOT_FOUND', 'Item não encontrado.', 404);
+        }
+        if (item.category !== ShopItemCategory.CONSUMABLE) {
+          throw new DomainError('ITEM_NOT_CONSUMABLE', 'Este item não é um consumível utilizável.', 400);
+        }
+
+        const cfg = (item.config || {}) as unknown as ShopConsumableConfig;
+        const now = new Date();
+
+        if (item.cooldownSeconds && item.cooldownSeconds > 0) {
+          const invCheck = await this.prisma.userInventory.findUnique({
+            where: { userId_itemId: { userId, itemId } },
+            select: { lastUsedAt: true },
+          });
+          if (invCheck?.lastUsedAt) {
+            const elapsedSec = Math.floor((now.getTime() - invCheck.lastUsedAt.getTime()) / 1000);
+            if (elapsedSec < item.cooldownSeconds) {
+              const remaining = item.cooldownSeconds - elapsedSec;
+              throw new DomainError(
+                'SHOP_COOLDOWN_ACTIVE',
+                `Aguarde ${remaining}s para usar "${item.name}" novamente.`,
+                429,
+                { remainingSeconds: remaining }
+              );
+            }
+          }
+        }
+
+        if (cfg.effect === 'ADD_ROLLS') {
+          const rollsToAdd = Math.max(1, Number(cfg.rollsAmount || 9));
+
+          const auditId = await withTxSpans('shop use_rolls tx', (inTx) =>
+            this.prisma.$transaction((tx) =>
+              inTx(async () => {
+                const dec = await tx.userInventory.updateMany({
+                  where: { userId, itemId, quantity: { gte: 1 } },
+                  data: { quantity: { decrement: 1 }, lastUsedAt: now },
+                });
+                if (dec.count === 0) {
+                  throw new DomainError('INSUFFICIENT_ITEM_QUANTITY', `Você não possui "${item.name}" no inventário.`, 400);
+                }
+                const ev = await tx.shopAuditEvent.create({
+                  data: {
+                    userId,
+                    itemId,
+                    action: ShopAuditAction.USE,
+                    quantity: 1,
+                    source: 'inventory',
+                    metadata: { itemName: item.name, effect: cfg.effect, addedRolls: rollsToAdd },
+                  },
+                });
+                return ev.id;
+              })
+            )
+          );
+
+          try {
+            const rollsState = await this.cooldownService.addRolls(userId, rollsToAdd, 0);
+            setAttrs({ 'waifu.shop.rolls_added': rollsToAdd });
+            return {
+              effect: cfg.effect,
+              item,
+              addedRolls: rollsToAdd,
+              availableRolls: rollsState.availableRolls,
+              maxRolls: rollsState.maxRolls,
+              message: `🎲 Você usou ${item.name} e recebeu +${rollsToAdd} rolls!`,
+            };
+          } catch (redisErr) {
+            // Estorna o item atomicamente se o Redis falhar
+            await this.prisma.$transaction([
+              this.prisma.userInventory.updateMany({
+                where: { userId, itemId },
+                data: { quantity: { increment: 1 } },
+              }),
+              this.prisma.shopAuditEvent.delete({ where: { id: auditId } }),
+            ]).catch(() => {});
+            throw redisErr;
+          }
+        }
+
+        if (cfg.effect === 'RESET_CLAIM_COOLDOWNS') {
+          const currentCooldowns = await this.cooldownService.getAllClaimCooldowns(userId);
+          const hasAnyActive = Object.values(currentCooldowns.byRarity).some((entry) => entry.active);
+          if (!hasAnyActive) {
+            throw new DomainError(
+              'NO_ACTIVE_COOLDOWNS',
+              'Você não possui nenhum cooldown de casamento ativo no momento. O item não foi consumido.',
+              409
+            );
+          }
+
+          const auditId = await withTxSpans('shop use_sands tx', (inTx) =>
+            this.prisma.$transaction((tx) =>
+              inTx(async () => {
+                const dec = await tx.userInventory.updateMany({
+                  where: { userId, itemId, quantity: { gte: 1 } },
+                  data: { quantity: { decrement: 1 }, lastUsedAt: now },
+                });
+                if (dec.count === 0) {
+                  throw new DomainError('INSUFFICIENT_ITEM_QUANTITY', `Você não possui "${item.name}" no inventário.`, 400);
+                }
+                const ev = await tx.shopAuditEvent.create({
+                  data: {
+                    userId,
+                    itemId,
+                    action: ShopAuditAction.USE,
+                    quantity: 1,
+                    source: 'inventory',
+                    metadata: { itemName: item.name, effect: cfg.effect },
+                  },
+                });
+                return ev.id;
+              })
+            )
+          );
+
+          try {
+            await this.cooldownService.resetClaimCooldowns(userId);
+            return {
+              effect: cfg.effect,
+              item,
+              message: `⏳ Você usou ${item.name}! Todos os seus cooldowns de casamento foram zerados.`,
+            };
+          } catch (redisErr) {
+            await this.prisma.$transaction([
+              this.prisma.userInventory.updateMany({
+                where: { userId, itemId },
+                data: { quantity: { increment: 1 } },
+              }),
+              this.prisma.shopAuditEvent.delete({ where: { id: auditId } }),
+            ]).catch(() => {});
+            throw redisErr;
+          }
+        }
+
+        if (cfg.effect === 'UPGRADE_RARITY') {
+          const characterId = options?.characterId;
+          const fromRarity = cfg.fromRarity;
+          const toRarity = cfg.toRarity;
+
+          if (!characterId) {
+            throw new DomainError('CHARACTER_REQUIRED', 'Selecione um personagem do seu harém para usar este item.', 400);
+          }
+          if (!fromRarity || !toRarity) {
+            throw new DomainError('INVALID_ITEM_CONFIG', 'Configuração de raridade do item inválida.', 500);
+          }
+
+          setAttrs({
+            'waifu.character.from_rarity': fromRarity,
+            'waifu.character.to_rarity': toRarity,
+          });
+
+          const upgraded = await withTxSpans('shop use_upgrade_rarity tx', (inTx) =>
+            this.prisma.$transaction((tx) =>
+              inTx(async () => {
+                const entry = await tx.haremEntry.findFirst({
+                  where: { userId, characterId },
+                  include: { character: true },
+                });
+
+                if (!entry) {
+                  throw new DomainError(
+                    'HAREM_CHARACTER_NOT_FOUND',
+                    'Você só pode usar este item em um personagem que está no seu harém.',
+                    404
+                  );
+                }
+
+                const char = entry.character;
+                if (char.isMythic) {
+                  throw new DomainError('MYTHIC_NOT_ALLOWED', 'Personagens Míticos não podem receber medalhas ou troféus.', 409);
+                }
+                if (char.baseRarity !== fromRarity) {
+                  throw new DomainError(
+                    'INVALID_CHARACTER_RARITY',
+                    `${item.name} só pode ser usado em personagens de raridade ${RARITY_LABELS_PT[fromRarity]} (atual: ${RARITY_LABELS_PT[char.baseRarity]}).`,
+                    409
+                  );
+                }
+
+                // Garante que o personagem não está em uma negociação em andamento nos Classificados
+                const processingOffer = await tx.marketOffer.findFirst({
+                  where: {
+                    status: OfferStatus.PROCESSING,
+                    listing: { characterId },
+                  },
+                  select: { id: true },
+                });
+                if (processingOffer) {
+                  throw new DomainError(
+                    'CHARACTER_IN_PROCESSING_TRADE',
+                    'Este personagem está em uma negociação em processamento nos Classificados.',
+                    409
+                  );
+                }
+
+                const dec = await tx.userInventory.updateMany({
+                  where: { userId, itemId, quantity: { gte: 1 } },
+                  data: { quantity: { decrement: 1 }, lastUsedAt: now },
+                });
+                if (dec.count === 0) {
+                  throw new DomainError('INSUFFICIENT_ITEM_QUANTITY', `Você não possui "${item.name}" no inventário.`, 400);
+                }
+
+                // Atualização atômica com guarda de raridade + reset de rarityRank (anti-exploit) + floor contra downgrade
+                const updatedChar = await tx.character.updateMany({
+                  where: { id: characterId, isMythic: false, baseRarity: fromRarity },
+                  data: {
+                    baseRarity: toRarity,
+                    promotedRarityFloor: toRarity,
+                    rarityRank: null,
+                  },
+                });
+                if (updatedChar.count === 0) {
+                  throw new DomainError(
+                    'INVALID_CHARACTER_RARITY',
+                    'A raridade do personagem mudou durante o processamento. Tente novamente.',
+                    409
+                  );
+                }
+
+                await tx.shopAuditEvent.create({
+                  data: {
+                    userId,
+                    itemId,
+                    action: ShopAuditAction.USE,
+                    quantity: 1,
+                    source: 'inventory',
+                    targetCharacterId: characterId,
+                    metadata: {
+                      itemName: item.name,
+                      effect: cfg.effect,
+                      characterName: char.name,
+                      fromRarity,
+                      toRarity,
+                    },
+                  },
+                });
+
+                return {
+                  characterId: char.id,
+                  characterName: char.name,
+                  fromRarity,
+                  toRarity,
+                };
+              })
+            )
+          );
+
+          // Invalida caches dependentes de contagem por raridade e recarrega o pool de rolls
+          await Promise.all([
+            this.redis.del(`rarity:total:${fromRarity}`, `rarity:total:${toRarity}`, 'cache:character_stats').catch(() => {}),
+            this.catalogService ? this.catalogService.reloadPool().catch(() => {}) : Promise.resolve(),
+          ]);
+
+          return {
+            effect: cfg.effect,
+            item,
+            ...upgraded,
+            message: `🏆 ${upgraded.characterName} foi promovida de ${RARITY_LABELS_PT[fromRarity]} para ${RARITY_LABELS_PT[toRarity]}!`,
+          };
+        }
+
+        throw new DomainError('UNSUPPORTED_CONSUMABLE_EFFECT', 'Efeito de consumível não suportado.', 400);
+      }
+    );
+  }
+
+  async equipBackground(userId: string, itemId: string | null) {
+    return withBusinessSpan(
+      'shop equip_background',
+      {
+        'waifu.user.id': userIdAttr(userId),
+        'waifu.shop.item_id': itemId ?? 'none',
+      },
+      async () => {
+        if (itemId === null) {
+          await this.prisma.user.update({
+            where: { id: userId },
+            data: { equippedBackgroundId: null },
+          });
+          return { equippedBackgroundId: null, equippedBackground: null };
+        }
+
+        const item = await this.prisma.shopItem.findUnique({ where: { id: itemId } });
+        if (!item || item.category !== ShopItemCategory.BACKGROUND) {
+          throw new DomainError('INVALID_BACKGROUND_ITEM', 'Background inválido ou não encontrado.', 404);
+        }
+
+        const inv = await this.prisma.userInventory.findUnique({
+          where: { userId_itemId: { userId, itemId } },
+          select: { quantity: true },
+        });
+        if (!inv || inv.quantity < 1) {
+          throw new DomainError('ITEM_NOT_OWNED', 'Você precisa adquirir este plano de fundo antes de equipá-lo.', 403);
+        }
+
+        await this.prisma.user.update({
+          where: { id: userId },
+          data: { equippedBackgroundId: itemId },
+        });
+
+        return { equippedBackgroundId: item.id, equippedBackground: item };
+      }
+    );
+  }
+
+  async equipBorder(userId: string, characterId: string, itemId: string | null) {
+    return withBusinessSpan(
+      'shop equip_border',
+      {
+        'waifu.user.id': userIdAttr(userId),
+        'waifu.shop.item_id': itemId ?? 'none',
+      },
+      async () => {
+        const entry = await this.prisma.haremEntry.findFirst({
+          where: { userId, characterId },
+          include: { character: { select: { id: true, name: true, isMythic: true } } },
+        });
+        if (!entry) {
+          throw new DomainError('HAREM_CHARACTER_NOT_FOUND', 'Personagem não encontrado no seu harém.', 404);
+        }
+        if (entry.character.isMythic) {
+          throw new DomainError(
+            'MYTHIC_BORDER_NOT_ALLOWED',
+            'Personagens Míticos usam personalização própria de borda no Editor Mítico.',
+            409
+          );
+        }
+
+        if (itemId === null) {
+          await this.prisma.haremEntry.update({
+            where: { id: entry.id },
+            data: { equippedBorderId: null },
+          });
+          return { characterId, equippedBorderId: null, equippedBorder: null };
+        }
+
+        const item = await this.prisma.shopItem.findUnique({ where: { id: itemId } });
+        if (!item || item.category !== ShopItemCategory.BORDER) {
+          throw new DomainError('INVALID_BORDER_ITEM', 'Borda inválida ou não encontrada.', 404);
+        }
+
+        await withTxSpans('shop equip_border tx', (inTx) =>
+          this.prisma.$transaction((tx) =>
+            inTx(async () => {
+              const inv = await tx.userInventory.findUnique({
+                where: { userId_itemId: { userId, itemId } },
+                select: { quantity: true },
+              });
+              if (!inv || inv.quantity < 1) {
+                throw new DomainError('ITEM_NOT_OWNED', 'Você não possui esta borda no seu inventário.', 403);
+              }
+
+              const equippedElsewhere = await tx.haremEntry.count({
+                where: {
+                  userId,
+                  equippedBorderId: itemId,
+                  characterId: { not: characterId },
+                },
+              });
+
+              if (equippedElsewhere >= inv.quantity) {
+                throw new DomainError(
+                  'BORDER_ALL_COPIES_EQUIPPED',
+                  `Todas as suas ${inv.quantity} cópia(s) desta borda já estão equipadas em outros personagens. Desequipe uma ou compre outra unidade.`,
+                  409
+                );
+              }
+
+              await tx.haremEntry.update({
+                where: { id: entry.id },
+                data: { equippedBorderId: itemId },
+              });
+            })
+          )
+        );
+
+        return { characterId, equippedBorderId: item.id, equippedBorder: item };
+      }
+    );
+  }
+
+  async grantItemExternal(
+    userIdOrPublicId: string,
+    itemId: string,
+    amount: number,
+    source: string,
+    metadata?: Record<string, unknown>
+  ) {
+    return withBusinessSpan(
+      'shop grant_external',
+      {
+        'waifu.user.id': userIdAttr(userIdOrPublicId),
+        'waifu.shop.item_id': itemId,
+        'waifu.shop.quantity': amount,
+        'waifu.shop.source': source,
+      },
+      async () => {
+        if (!Number.isInteger(amount) || amount < 1 || amount > 100) {
+          throw new DomainError('INVALID_AMOUNT', 'A quantidade deve ser um inteiro entre 1 e 100.', 400);
+        }
+
+        const user = await this.prisma.user.findFirst({
+          where: { OR: [{ id: userIdOrPublicId }, { publicId: userIdOrPublicId }] },
+          select: { id: true, publicId: true, name: true },
+        });
+        if (!user) {
+          throw new DomainError('USER_NOT_FOUND', 'Usuário não encontrado.', 404);
+        }
+
+        const item = await this.prisma.shopItem.findUnique({ where: { id: itemId } });
+        if (!item) {
+          throw new DomainError('SHOP_ITEM_NOT_FOUND', 'Item da loja não encontrado.', 404);
+        }
+
+        const cleanSource = String(source || 'external_api').slice(0, 64);
+
+        const result = await withTxSpans('shop grant_external tx', (inTx) =>
+          this.prisma.$transaction((tx) =>
+            inTx(async () => {
+              await tx.userInventory.createMany({
+                data: [{ userId: user.id, itemId, quantity: 0 }],
+                skipDuplicates: true,
+              });
+
+              const current = await tx.userInventory.findUnique({
+                where: { userId_itemId: { userId: user.id, itemId } },
+                select: { quantity: true },
+              });
+              const currentQty = current?.quantity ?? 0;
+
+              let granted = amount;
+              if (item.maxOwned !== null) {
+                granted = Math.max(0, Math.min(amount, item.maxOwned - currentQty));
+              }
+
+              if (granted === 0) {
+                return { granted: 0, alreadyOwned: true, newQuantity: currentQty };
+              }
+
+              const updated = await tx.userInventory.update({
+                where: { userId_itemId: { userId: user.id, itemId } },
+                data: { quantity: { increment: granted } },
+                select: { quantity: true },
+              });
+
+              await tx.shopAuditEvent.create({
+                data: {
+                  userId: user.id,
+                  itemId: item.id,
+                  action: ShopAuditAction.GRANT,
+                  quantity: granted,
+                  kakeraCost: 0,
+                  source: cleanSource,
+                  metadata: {
+                    itemName: item.name,
+                    category: item.category,
+                    ...(metadata || {}),
+                  } as Prisma.InputJsonValue,
+                },
+              });
+
+              return { granted, alreadyOwned: false, newQuantity: updated.quantity };
+            })
+          )
+        );
+
+        return {
+          userId: user.id,
+          itemId: item.id,
+          itemName: item.name,
+          category: item.category,
+          source: cleanSource,
+          ...result,
+        };
+      }
+    );
+  }
+}

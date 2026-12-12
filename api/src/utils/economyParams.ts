@@ -36,6 +36,13 @@ import {
   DAILY_HOSTING_BONUS_PERCENT,
   DAILY_STREAK_MISS_PENALTY,
 } from '../services/KakeraService.js';
+import {
+  SHOP_BACKGROUND_PRICES,
+  SHOP_BORDER_STYLE_PRICES,
+  SHOP_BORDER_COLOR_PRICES,
+  SHOP_BORDER_GLOW_PRICES,
+  SHOP_CONSUMABLE_DEFAULTS,
+} from './shopCatalogSeed.js';
 
 /**
  * Parâmetros de balanceamento da economia de Zinthos para o painel da Ravena (GET /internal/economy/params).
@@ -159,6 +166,13 @@ const GROUPS: Record<string, Record<string, Source>> = {
     // Taxas efetivas (CSV do env já convertido; CSV inválido cai no padrão de config.ts).
     HOSTING_TAXAS_ATIVAS: activeHostingRates,
     HOSTING_TAXAS_INATIVAS: inactiveHostingRates,
+  },
+  shop: {
+    SHOP_BACKGROUND_PRICES,
+    SHOP_BORDER_STYLE_PRICES,
+    SHOP_BORDER_COLOR_PRICES,
+    SHOP_BORDER_GLOW_PRICES,
+    SHOP_CONSUMABLE_DEFAULTS,
   },
 };
 

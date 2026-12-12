@@ -56,6 +56,7 @@ import { privateMarketRoutes } from './routes/private/market.js';
 import { privateCovetRoutes } from './routes/private/covet.js';
 import { privateCollectionRoutes } from './routes/private/collection.js';
 import { privateEconomyRoutes } from './routes/private/economy.js';
+import { ensureDefaultShopItems } from './utils/shopCatalogSeed.js';
 
 // Rotas do Acervo Externo / Storage Remoto (Hub)
 import { externalCatalogRoutes } from './routes/external/externalCatalogRoutes.js';
@@ -417,6 +418,13 @@ async function buildServer() {
 
   // Registro de rotas de catálogo e mídias do Storage Remoto (Hub)
   await fastify.register(externalCatalogRoutes, { prefix: '/api/v1/external' });
+
+  // Garante catálogo inicial da Loja (idempotente, sem sobrescrever edições do Admin)
+  try {
+    await ensureDefaultShopItems(fastify.prisma);
+  } catch (shopSeedErr: any) {
+    fastify.log.warn({ err: shopSeedErr?.message }, 'Falha ao garantir catálogo padrão da Loja no boot');
+  }
 
   return fastify;
 }

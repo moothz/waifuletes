@@ -1318,6 +1318,7 @@ export class MarketService {
           data: {
             userId: offer.buyerId,
             collectionId: null,
+            equippedBorderId: null,
             isFavorite: false,
             keys: 1,
             marriedAt: new Date(),
@@ -1350,6 +1351,7 @@ export class MarketService {
             data: {
               userId: sellerId,
               collectionId: null,
+              equippedBorderId: null,
               isFavorite: false,
               keys: 1,
               marriedAt: new Date(),
@@ -1945,6 +1947,7 @@ export class MarketService {
         data: {
           userId: offer.sellerId,
           collectionId: null,
+          equippedBorderId: null,
           isFavorite: false,
           keys: 1,
         },
@@ -1966,6 +1969,7 @@ export class MarketService {
           data: {
             userId: offer.buyerId,
             collectionId: null,
+            equippedBorderId: null,
             isFavorite: false,
             keys: 1,
           },
