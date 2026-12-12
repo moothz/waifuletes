@@ -224,16 +224,20 @@
 
     consumables.forEach((item) => {
       const exhausted = item.remainingThisWeek !== null && item.remainingThisWeek <= 0;
+      const inventoryFull = item.maxOwned !== null && item.maxOwned !== undefined && item.ownedQuantity >= item.maxOwned;
       const inCooldown = item.cooldownRemainingSeconds > 0;
       const canAfford = shopState.userKakera === null || shopState.userKakera >= item.price;
-      const disabled = !isLoggedIn || exhausted || inCooldown || !canAfford;
+      const disabled = !isLoggedIn || exhausted || inventoryFull || inCooldown || !canAfford;
 
       const card = document.createElement('div');
       card.className = 'waifu-card shop-card';
+      const ownedBadgeText = item.maxOwned !== null && item.maxOwned !== undefined
+        ? `🎒 ${item.ownedQuantity}/${item.maxOwned}`
+        : (item.ownedQuantity > 0 ? `🎒 ${item.ownedQuantity}x` : '');
       card.innerHTML = `
         <div class="shop-visual-box">
           <span class="shop-badge-top-left">🧪 Consumível</span>
-          ${item.ownedQuantity > 0 ? `<span class="shop-badge-top-right">🎒 ${item.ownedQuantity}x</span>` : ''}
+          ${ownedBadgeText ? `<span class="shop-badge-top-right">${ownedBadgeText}</span>` : ''}
           <img class="shop-consumable-img" src="${esc(item.imageUrl || '/assets/shop/dice_pack.png')}" alt="${esc(item.name)}" loading="lazy">
         </div>
         <div class="card-info">
@@ -243,9 +247,12 @@
           ${item.weeklyLimit !== null
             ? `<div class="shop-meta-pill ${exhausted ? 'is-exhausted' : ''}">Semana: ${item.weeklyPurchased}/${item.weeklyLimit}</div>`
             : ''}
+          ${item.maxOwned !== null && item.maxOwned !== undefined
+            ? `<div class="shop-meta-pill ${inventoryFull ? 'is-exhausted' : ''}">Inventário: ${item.ownedQuantity}/${item.maxOwned}</div>`
+            : ''}
           <div class="card-actions" style="margin-top:6px;">
             <button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${disabled ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
-              ${!isLoggedIn ? '🔒 Faça login' : exhausted ? '⏳ Limite Semanal' : inCooldown ? `⏱️ ${item.cooldownRemainingSeconds}s` : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
+              ${!isLoggedIn ? '🔒 Faça login' : inventoryFull ? '🎒 Inventário Cheio' : exhausted ? '⏳ Limite Semanal' : inCooldown ? `⏱️ ${item.cooldownRemainingSeconds}s` : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
             </button>
           </div>
         </div>
@@ -471,9 +478,14 @@
     }
 
     if (item.price >= 1000000) {
-      const ok = window.confirm(
-        `Confirmar compra de "${item.name}" por ${Number(item.price).toLocaleString('pt-BR')} Zinthos?`
-      );
+      const ok = await Api.showConfirm({
+        icon: '🛒',
+        title: 'Confirmar Compra',
+        message: `Confirmar compra de "${item.name}" por ${Number(item.price).toLocaleString('pt-BR')} Zinthos?`,
+        confirmText: 'Comprar',
+        cancelText: 'Cancelar',
+        confirmClass: 'btn-gold',
+      });
       if (!ok) return;
     }
 
@@ -685,7 +697,15 @@
     const msg = cfg.effect === 'ADD_ROLLS'
       ? `Usar "${item.name}" para receber +${cfg.rollsAmount || 9} rolls agora?`
       : `Usar "${item.name}" para resetar todos os seus cooldowns de casamento agora?`;
-    if (!window.confirm(msg)) return;
+    const ok = await Api.showConfirm({
+      icon: cfg.effect === 'ADD_ROLLS' ? '🎲' : '⏳',
+      title: `Usar ${item.name}`,
+      message: msg,
+      confirmText: 'Usar agora',
+      cancelText: 'Cancelar',
+      confirmClass: 'btn-gold',
+    });
+    if (!ok) return;
 
     await executeUseConsumable(item.id, null);
   }
@@ -777,10 +797,17 @@
         </div>
         <button type="button" class="btn-retro btn-sm btn-gold" style="font-weight:800;flex-shrink:0;">Promover</button>
       `;
-      row.querySelector('button').addEventListener('click', () => {
-        const ok = window.confirm(
-          `Tem certeza que deseja consumir "${activeUpgradeItem.name}" para promover "${c.name}" permanentemente para ${RARITY_LABELS[activeUpgradeItem.config?.toRarity]}? Esta ação não tem volta.`
-        );
+      row.querySelector('button').addEventListener('click', async () => {
+        const ok = await Api.showConfirm({
+          icon: '🏆',
+          title: 'Promover Personagem',
+          message: `Deseja consumir "${activeUpgradeItem.name}" para promover "${c.name}" permanentemente para ${RARITY_LABELS[activeUpgradeItem.config?.toRarity]}?`,
+          notice: 'Esta ação é permanente e o item será consumido.',
+          noticeTone: 'warning',
+          confirmText: 'Promover',
+          cancelText: 'Cancelar',
+          confirmClass: 'btn-gold',
+        });
         if (ok) executeUseConsumable(activeUpgradeItem.id, c.id);
       });
       listEl.appendChild(row);
