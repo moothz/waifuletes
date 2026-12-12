@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel de Administração • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261211-bonus-diario-flash">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261212-loja">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
@@ -72,6 +72,9 @@
         </button>
         <button class="retro-tab" data-tab="tab-chat-reports">
           <i class="fas fa-comments"></i> Chat <span id="chat-report-badge" class="badge-rarity" style="position: static; font-size: 11px; margin-left: 6px;">0</span>
+        </button>
+        <button class="retro-tab" data-tab="tab-shop">
+          <i class="fas fa-store"></i> Loja
         </button>
       </div>
 
@@ -487,6 +490,61 @@
           </div>
         </div>
       </div>
+
+      <!-- Aba 8: Gestão da Loja -->
+      <div class="tab-content hidden" id="tab-shop">
+        <div class="search-panel" style="margin-bottom: 16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <strong style="font-size:15px;"><i class="fas fa-store"></i> Gerenciamento da Lojinha (Estéticos & Consumíveis)</strong>
+            <button type="button" class="btn-retro btn-sm btn-gold" id="btn-admin-shop-new" style="font-weight:800;">
+              <i class="fas fa-plus"></i> Novo Item
+            </button>
+          </div>
+          <div class="filters-row" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <input type="text" id="admin-shop-search" class="retro-input" placeholder="Buscar por ID ou nome..." style="flex:1;min-width:200px;">
+            <select id="admin-shop-filter-category" class="retro-select">
+              <option value="">Todas as Categorias</option>
+              <option value="CONSUMABLE">🧪 Consumíveis</option>
+              <option value="BACKGROUND">🖼️ Backgrounds</option>
+              <option value="BORDER">✨ Bordas</option>
+            </select>
+            <select id="admin-shop-filter-active" class="retro-select">
+              <option value="all">Todos os Status</option>
+              <option value="true">Somente Ativos</option>
+              <option value="false">Somente Inativos</option>
+            </select>
+            <button type="button" class="btn-retro btn-sm" id="btn-admin-shop-refresh"><i class="fas fa-sync-alt"></i> Atualizar</button>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto;background:var(--bg-card);border:var(--border-retro);border-radius:var(--radius-retro);box-shadow:var(--shadow-retro-sm);">
+          <table class="retro-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Nome</th>
+                <th>Categoria</th>
+                <th>Preço (💜)</th>
+                <th>Lim. Semanal</th>
+                <th>Cooldown (s)</th>
+                <th>Status</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
+            <tbody id="admin-shop-tbody">
+              <tr><td colspan="8" style="text-align:center;padding:24px;">Clique na aba Loja para carregar os itens...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pagination-bar" style="margin-top:12px;">
+          <div class="page-info"><span id="admin-shop-total-count">0 itens</span></div>
+          <div class="page-controls">
+            <button type="button" class="btn-retro btn-sm" id="admin-shop-btn-prev" disabled><i class="fas fa-angle-left"></i> Anterior</button>
+            <span class="page-indicator" id="admin-shop-page-indicator">1 / 1</span>
+            <button type="button" class="btn-retro btn-sm" id="admin-shop-btn-next" disabled>Próxima <i class="fas fa-angle-right"></i></button>
+          </div>
+        </div>
+      </div>
     </main>
 
     <!-- Rodapé -->
@@ -774,6 +832,7 @@
                 <option value="ROLL_CRYSTALS">💎 Cristais de Roll</option>
                 <option value="TRANSACTIONS">🪙 Transações Financeiras (Todas)</option>
                 <option value="ASCENSIONS">👑 Transcendências (Slot Mítico)</option>
+                <option value="SHOP">🛍️ Loja (Compras, Uso & Drops)</option>
               </select>
             </label>
 
@@ -831,6 +890,80 @@
     </div>
   </div>
 
+  <!-- Modal: Criar / Editar Item da Loja -->
+  <div class="modal-overlay hidden" id="modal-admin-shop-item" style="z-index: 10020;">
+    <div class="modal-box" style="max-width: 620px;">
+      <div class="modal-header">
+        <span class="modal-title" id="admin-shop-modal-title">🏪 Editar Item da Loja</span>
+        <button class="modal-close" onclick="closeModal('modal-admin-shop-item')">&times;</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;max-height:72vh;overflow-y:auto;">
+        <input type="hidden" id="admin-shop-mode" value="edit">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div>
+            <label style="font-size:12px;font-weight:800;">ID (slug único):</label>
+            <input type="text" id="admin-shop-id" class="retro-input" style="width:100%;" placeholder="ex: border_gold_solid">
+          </div>
+          <div>
+            <label style="font-size:12px;font-weight:800;">Categoria:</label>
+            <select id="admin-shop-category" class="retro-select" style="width:100%;">
+              <option value="CONSUMABLE">Consumível</option>
+              <option value="BACKGROUND">Background</option>
+              <option value="BORDER">Borda</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:800;">Nome:</label>
+          <input type="text" id="admin-shop-name" class="retro-input" style="width:100%;">
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:800;">Descrição:</label>
+          <textarea id="admin-shop-desc" class="retro-textarea" rows="2" style="width:100%;"></textarea>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
+          <div>
+            <label style="font-size:11px;font-weight:800;">Preço (💜):</label>
+            <input type="number" id="admin-shop-price" class="retro-input" min="0" style="width:100%;">
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:800;">Lim. Semanal:</label>
+            <input type="number" id="admin-shop-weekly" class="retro-input" min="1" placeholder="Ilimitado" style="width:100%;">
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:800;">Max Posse:</label>
+            <input type="number" id="admin-shop-maxowned" class="retro-input" min="1" placeholder="Ilimitado" style="width:100%;">
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:800;">Cooldown (s):</label>
+            <input type="number" id="admin-shop-cooldown" class="retro-input" min="0" placeholder="0" style="width:100%;">
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 110px 110px;gap:8px;align-items:end;">
+          <div>
+            <label style="font-size:11px;font-weight:800;">URL da Imagem (opcional):</label>
+            <input type="text" id="admin-shop-image" class="retro-input" style="width:100%;" placeholder="/assets/shop/...">
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:800;">Ordem:</label>
+            <input type="number" id="admin-shop-sort" class="retro-input" style="width:100%;" value="100">
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding-bottom:6px;cursor:pointer;">
+            <input type="checkbox" id="admin-shop-active" checked> Ativo
+          </label>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:800;">Configuração (JSON — cores, estilo, efeito):</label>
+          <textarea id="admin-shop-config" class="retro-textarea" rows="5" style="width:100%;font-family:monospace;font-size:12px;"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-admin-shop-item')">Cancelar</button>
+        <button type="button" class="btn-retro btn-sm btn-primary" id="btn-admin-shop-save"><i class="fas fa-save"></i> Salvar Item</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Overlay de Loading Retrô -->
   <div id="retro-loading-overlay" class="retro-loading-overlay hidden">
     <div class="retro-loading-box">
@@ -845,6 +978,7 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
-  <script src="/js/admin.js?v=20261206-admin-harems-tab"></script>
+  <script src="/js/admin.js?v=20261212-loja"></script>
+  <script src="/js/admin-shop.js?v=20261212-loja"></script>
 </body>
 </html>
