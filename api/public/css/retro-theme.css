@@ -4256,11 +4256,18 @@ body.dark-mode .shop-meta-pill.is-exhausted {
    Reagem automaticamente ao tema global (body.dark-mode)
    ======================================================== */
 
-#public-tab-harem.has-custom-bg {
+#public-tab-harem.has-custom-bg,
+#subtab-harem-married.has-custom-bg {
   padding: 20px;
   border-radius: 12px;
   border: var(--border-retro);
   box-shadow: var(--shadow-retro-sm);
+  transition: background 0.35s ease;
+}
+
+.harem-collection-body.has-custom-bg {
+  padding: 16px;
+  border-radius: 0 0 10px 10px;
   transition: background 0.35s ease;
 }
 

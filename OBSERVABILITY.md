@@ -148,7 +148,7 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `shop list` / `shop inventory` | `waifu.user.id`, `waifu.shop.items_count`, `waifu.shop.inventory_items` | — |
 | `shop buy` (filho: `shop buy tx`) | `waifu.user.id`, `waifu.shop.item_id`, `waifu.shop.category`, `waifu.shop.quantity`, `waifu.shop.cost` | — |
 | `shop use_consumable` (filhos: `shop use_rolls tx`, `shop use_sands tx`, `shop use_upgrade_rarity tx`) | `waifu.user.id`, `waifu.shop.item_id`, `waifu.shop.rolls_added`, `waifu.character.from_rarity`, `waifu.character.to_rarity` | — |
-| `shop equip_background` / `shop equip_border` (filho: `shop equip_border tx`) | `waifu.user.id`, `waifu.shop.item_id` | — |
+| `shop equip_background` / `shop equip_collection_background` / `shop equip_border` (filho: `shop equip_border tx`) | `waifu.user.id`, `waifu.shop.item_id` | — |
 | `shop grant_external` (filho: `shop grant_external tx`) | `waifu.user.id`, `waifu.shop.item_id`, `waifu.shop.quantity`, `waifu.shop.source` | — |
 | `mythic transcend` (troca 1 slot mítico por rank lendário em `POST /api/web/user/:publicId/transcend`) | `waifu.user.id`, `waifu.character.rarity` (raridade antes da transcendência), `waifu.mythic.remaining_slots` (slots livres após o débito); recusas esperadas via `app.outcome=rejected` (`no_mythic_slots`, `harem_character_not_found`, `mythic_not_allowed`, `already_legendary`, `invalid_confirmation`, `unauthorized`) | — |
 

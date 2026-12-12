@@ -5771,6 +5771,55 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
     },
   });
 
+  fastify.post('/api/web/user/collections/:collectionId/background', {
+    schema: {
+      description: 'Equipa ou remove um plano de fundo comprado na Loja especificamente para uma coleção do harém',
+      tags: ['Loja (Web)'],
+      params: {
+        type: 'object',
+        required: ['collectionId'],
+        additionalProperties: false,
+        properties: {
+          collectionId: { type: 'string', minLength: 1, maxLength: 100 },
+        },
+      },
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          itemId: { type: ['string', 'null'] },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const { collectionId } = request.params as { collectionId: string };
+      const { itemId } = request.body as { itemId: string | null };
+      try {
+        const result = await shopService.equipCollectionBackground(session.userId, collectionId, itemId);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    },
+  });
+
   fastify.get('/sobre', async (_request, reply) => {
     return reply.sendFile('sobre.html');
   });

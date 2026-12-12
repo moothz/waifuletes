@@ -223,12 +223,14 @@ model UserCollection {
   isLocked    Boolean      @default(false) @map("is_locked")
   position    Int          @default(0)
   /// Palavras-chave de série que adicionam personagens casados automaticamente nesta coleção
-  seriesKeywords String[]  @default([]) @map("series_keywords")
-  createdAt   DateTime     @default(now()) @map("created_at")
-  updatedAt   DateTime     @updatedAt @map("updated_at")
+  seriesKeywords       String[]   @default([]) @map("series_keywords")
+  equippedBackgroundId String?    @map("equipped_background_id")
+  createdAt            DateTime   @default(now()) @map("created_at")
+  updatedAt            DateTime   @updatedAt @map("updated_at")
 
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  haremEntries HaremEntry[]
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  equippedBackground ShopItem?    @relation("CollectionEquippedBackground", fields: [equippedBackgroundId], references: [id], onDelete: SetNull)
+  haremEntries       HaremEntry[]
 
   @@unique([userId, name])
   @@index([userId])
@@ -679,8 +681,9 @@ model ShopItem {
   inventories     UserInventory[]
   weeklyPurchases ShopWeeklyPurchase[]
   auditEvents     ShopAuditEvent[]
-  equippedUsers   User[]           @relation("UserEquippedBackground")
-  equippedEntries HaremEntry[]     @relation("HaremEquippedBorder")
+  equippedUsers       User[]           @relation("UserEquippedBackground")
+  equippedCollections UserCollection[] @relation("CollectionEquippedBackground")
+  equippedEntries     HaremEntry[]     @relation("HaremEquippedBorder")
 
   @@index([category, isActive, sortOrder])
   @@map("shop_items")
