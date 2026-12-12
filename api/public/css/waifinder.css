@@ -1239,6 +1239,19 @@ body.dark-mode .btn-like-action.is-marry-ring:disabled {
   animation: pulse 1.8s infinite;
 }
 
+/* Ready state ("Pronto para os rolls!"): em tela baixa o conteúdo (banner do
+   diário + lista de cooldowns + botão) passa da altura do deck. Sem isso o box
+   centralizado transborda para os dois lados e o botão vaza por cima da barra
+   de ações. Com safe center + scroll, centraliza quando cabe e rola quando não
+   cabe, sem cortar o topo nem sobrepor a barra inferior. */
+#waifinder-roll-ready-box {
+  justify-content: center;
+  justify-content: safe center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 24px;
+}
+
 @keyframes pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.1); }
@@ -1253,6 +1266,27 @@ body.dark-mode .btn-like-action.is-marry-ring:disabled {
   }
   .waifinder-header {
     padding: 6px 10px;
+  }
+  /* Ready state compacto em celular: reduz a altura total para caber na tela */
+  #waifinder-roll-ready-box .empty-icon {
+    font-size: 34px;
+    margin-bottom: 6px;
+  }
+  #waifinder-roll-ready-box h3 {
+    font-size: 15px !important;
+    margin-bottom: 4px !important;
+  }
+  #waifinder-roll-ready-box > p {
+    font-size: 12px !important;
+    margin-bottom: 8px !important;
+  }
+  #waifinder-roll-ready-box .waifinder-daily-claim-banner {
+    margin-bottom: 8px;
+    padding: 6px 8px;
+  }
+  #waifinder-roll-ready-box .waifinder-ready-cd-box {
+    margin-bottom: 8px;
+    padding: 6px 8px;
   }
   .waifinder-brand {
     font-size: 16.5px;
