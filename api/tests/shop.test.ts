@@ -354,4 +354,51 @@ describe('Loja (Shopping -> Lojinha), Estéticos, Consumíveis & API Externa', (
     expect(labels).toContain('Uso de Item');
     expect(labels).toContain('Item Recebido');
   });
+
+  it('Rotas privadas do bot listam consumíveis, compram, consultam inventário e usam item', async () => {
+    const authHeaders = { Authorization: `Bearer ${getApiKey()}` };
+
+    // 1. Listar apenas consumíveis da loja com estado do usuário
+    const shopRes = await app.inject({
+      method: 'GET',
+      url: `/user/${testUserId}/shop?category=CONSUMABLE`,
+      headers: authHeaders,
+    });
+    expect(shopRes.statusCode).toBe(200);
+    const shopData = shopRes.json().data;
+    expect(shopData.items.length).toBeGreaterThanOrEqual(6);
+    expect(shopData.items.every((i: any) => i.category === 'CONSUMABLE')).toBe(true);
+    expect(typeof shopData.userKakera).toBe('number');
+
+    // 2. Comprar 1 Jogo de Dados via rota privada
+    const buyRes = await app.inject({
+      method: 'POST',
+      url: `/user/${testUserId}/shop/buy`,
+      headers: authHeaders,
+      payload: { itemId: 'dice_pack', quantity: 1 },
+    });
+    expect(buyRes.statusCode).toBe(200);
+    expect(buyRes.json().data.item.id).toBe('dice_pack');
+
+    // 3. Consultar inventário filtrado por consumíveis
+    const invRes = await app.inject({
+      method: 'GET',
+      url: `/user/${testUserId}/inventory?category=CONSUMABLE`,
+      headers: authHeaders,
+    });
+    expect(invRes.statusCode).toBe(200);
+    const invItems = invRes.json().data.items;
+    expect(invItems.every((i: any) => i.item.category === 'CONSUMABLE')).toBe(true);
+    expect(invItems.some((i: any) => i.itemId === 'dice_pack' && i.quantity >= 1)).toBe(true);
+
+    // 4. Usar 1 Jogo de Dados via rota privada
+    const useRes = await app.inject({
+      method: 'POST',
+      url: `/user/${testUserId}/inventory/use`,
+      headers: authHeaders,
+      payload: { itemId: 'dice_pack' },
+    });
+    expect(useRes.statusCode).toBe(200);
+    expect(useRes.json().data.addedRolls).toBe(9);
+  });
 });
