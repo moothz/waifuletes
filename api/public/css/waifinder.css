@@ -1249,6 +1249,9 @@ body.dark-mode .btn-like-action.is-marry-ring:disabled {
   justify-content: safe center;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Scroll vertical fica com o navegador; gesto horizontal continua chegando
+     aos pointer events do swipe-para-rolar (sem pointercancel). */
+  touch-action: pan-y;
   padding-bottom: 24px;
 }
 
