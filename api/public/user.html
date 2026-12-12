@@ -6,7 +6,7 @@
   <script src="/js/hub-bar.js?v=20261201-hub-ajustes" data-hub="https://ravena.moothz.com/hub"></script>
   <title>Harém do Usuário • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20261211-comunidade-fix">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20261212-loja">
   <link rel="stylesheet" href="/css/chat.css?v=20261211-etiqueta-visitante">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -94,7 +94,7 @@
         <button class="retro-tab active" data-tab="tab-catalog"><i class="fas fa-book"></i> Catálogo</button>
         <button class="retro-tab" data-tab="tab-rankings"><i class="fas fa-trophy"></i> Rankings</button>
         <button class="retro-tab" data-tab="tab-harem"><i class="fas fa-ring"></i> Harém (<span id="harem-count">0</span>)</button>
-        <button class="retro-tab" data-tab="tab-market"><i class="fas fa-store"></i> Classificados <span id="market-pending-badge" class="badge-tag hidden" style="background:#f59e0b;color:#000;margin-left:4px;font-weight:800;padding:3px 6px;border-radius:4px;font-size:11px;">0</span></button>
+        <button class="retro-tab" data-tab="tab-market"><i class="fas fa-store"></i> Shopping <span id="market-pending-badge" class="badge-tag hidden" style="background:#f59e0b;color:#000;margin-left:4px;font-weight:800;padding:3px 6px;border-radius:4px;font-size:11px;">0</span></button>
         <button class="retro-tab" data-tab="tab-chat"><i class="fas fa-users"></i> Comunidade <span id="chat-tab-badge" class="badge-tag hidden" style="background:#22c55e;color:#fff;margin-left:4px;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
         <button class="retro-tab" data-tab="tab-notifications"><i class="fas fa-bell"></i> Notificações <span id="notifications-count-badge" class="badge-tag hidden" style="background:#ef4444;color:#fff;margin-left:4px;font-weight:800;padding:2px 6px;border-radius:4px;font-size:11px;">0</span></button>
         <a href="/sobre" class="retro-tab" style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;"><i class="fas fa-info-circle"></i> Sobre</a>
@@ -369,6 +369,7 @@
           <button class="retro-tab retro-subtab active" data-subtab="subtab-harem-married"><i class="fas fa-ring"></i> Casados (<span id="harem-count-sub">0</span>)</button>
           <button class="retro-tab retro-subtab" data-subtab="subtab-harem-mythics"><i class="fas fa-hat-wizard"></i> 🔮 Míticos (<span id="mythics-count">0</span>/<span id="mythics-total-slots">0</span>)</button>
           <button class="retro-tab retro-subtab" data-subtab="subtab-harem-wishlist"><i class="fas fa-star"></i> Wishlist (<span id="wishlist-count">0</span>)</button>
+          <button class="retro-tab retro-subtab" data-subtab="subtab-harem-inventory"><i class="fas fa-backpack fas fa-briefcase"></i> Inventário (<span id="inventory-count">0</span>)</button>
           <button class="retro-tab retro-subtab" data-subtab="subtab-harem-settings"><i class="fas fa-cog"></i> Configurações</button>
         </div>
 
@@ -753,6 +754,41 @@
           </div>
         </div>
 
+        <!-- Subtab 3.3b: Inventário do Usuário -->
+        <div class="subtab-content hidden" id="subtab-harem-inventory">
+          <div id="inventory-loading-state" style="text-align:center;padding:32px;color:var(--text-muted);font-weight:700;">
+            Carregando seu inventário...
+          </div>
+          <div id="inventory-sections-wrapper" class="hidden">
+            <div class="shop-section-block">
+              <div class="retro-divider" style="margin: 8px 0 18px 0; display: flex; align-items: center; gap: 14px;">
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+                <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #10b981;">🧪 Meus Consumíveis</span>
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+              </div>
+              <div id="inventory-consumables-grid" class="waifu-grid"></div>
+            </div>
+
+            <div class="shop-section-block">
+              <div class="retro-divider" style="margin: 8px 0 18px 0; display: flex; align-items: center; gap: 14px;">
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+                <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #3b82f6;">🖼️ Planos de Fundo Adquiridos</span>
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+              </div>
+              <div id="inventory-backgrounds-grid" class="waifu-grid"></div>
+            </div>
+
+            <div class="shop-section-block">
+              <div class="retro-divider" style="margin: 8px 0 18px 0; display: flex; align-items: center; gap: 14px;">
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+                <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #a855f7;">✨ Bordas Adquiridas</span>
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+              </div>
+              <div id="inventory-borders-grid" class="waifu-grid"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Subtab 3.4: Configurações do Harém -->
         <div class="subtab-content hidden" id="subtab-harem-settings">
           <div id="private-harem-settings-container" style="background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 16px; box-shadow: var(--shadow-retro-sm); margin-bottom: 24px;">
@@ -823,12 +859,97 @@
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 20px;">
           <div class="retro-tabs retro-subtabs" id="market-subtabs" style="margin-bottom: 0;">
             <button class="retro-tab retro-subtab active" data-subtab="subtab-market-browse"><i class="fas fa-store"></i> Classificados</button>
+            <button class="retro-tab retro-subtab" data-subtab="subtab-market-shop"><i class="fas fa-shopping-bag"></i> Lojinha</button>
             <button class="retro-tab retro-subtab" data-subtab="subtab-market-my-listings"><i class="fas fa-bullhorn"></i> Meus Anúncios (<span id="my-listings-count">0</span>)</button>
             <button class="retro-tab retro-subtab" data-subtab="subtab-market-sent-offers"><i class="fas fa-paper-plane"></i> Ofertas Enviadas (<span id="my-sent-offers-count">0</span>)</button>
           </div>
           <button type="button" class="btn-retro btn-sm btn-gold" id="btn-market-new-listing" style="font-weight: 800;">
             <i class="fas fa-plus"></i> Novo Classificado
           </button>
+        </div>
+
+        <!-- Subtab 5.2: Lojinha (Consumíveis, Backgrounds e Bordas) -->
+        <div class="subtab-content hidden" id="subtab-market-shop">
+          <div style="background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 12px 16px; margin-bottom: 20px; box-shadow: var(--shadow-retro-sm); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <div style="font-weight: 800; font-size: 14px;">
+              🛍️ Lojinha do Waifuletes — Estéticos & Consumíveis
+            </div>
+            <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; font-weight: 700;">
+              <span>Saldo: <strong id="shop-user-balance" style="color: #7c3aed;">—</strong> 💜</span>
+              <span style="color: var(--text-muted); font-size: 12px;"><i class="fas fa-clock"></i> Limite semanal: <span id="shop-weekly-reset-label">Segunda 04:00 BRT</span></span>
+            </div>
+          </div>
+
+          <div id="shop-loading-state" style="text-align:center;padding:32px;color:var(--text-muted);font-weight:700;">
+            Carregando vitrine da Lojinha...
+          </div>
+
+          <div id="shop-sections-wrapper" class="hidden">
+            <!-- Seção 1: Consumíveis -->
+            <div class="shop-section-block">
+              <div class="retro-divider" style="margin: 8px 0 20px 0; display: flex; align-items: center; gap: 14px;">
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+                <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #10b981;">🧪 Consumíveis & Relíquias</span>
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+              </div>
+              <div id="shop-consumables-grid" class="waifu-grid"></div>
+            </div>
+
+            <!-- Seção 2: Planos de Fundo -->
+            <div class="shop-section-block">
+              <div class="retro-divider" style="margin: 8px 0 20px 0; display: flex; align-items: center; gap: 14px;">
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+                <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #3b82f6;">🖼️ Planos de Fundo (Harém Público)</span>
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+              </div>
+              <p class="shop-section-subtitle">Cada fundo tem versão clara e escura — alterne o tema global da página no topo para testar ambos os modos!</p>
+              <div id="shop-backgrounds-grid" class="waifu-grid"></div>
+            </div>
+
+            <!-- Seção 3: Bordas de Personagem -->
+            <div class="shop-section-block">
+              <div class="retro-divider" style="margin: 8px 0 20px 0; display: flex; align-items: center; gap: 14px;">
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+                <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #a855f7;">✨ Bordas de Personagem</span>
+                <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
+              </div>
+              <div class="shop-filters-bar">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span style="font-weight:800;font-size:12px;">Cor:</span>
+                  <div id="shop-border-color-picker" class="shop-color-picker"></div>
+                </div>
+                <select id="shop-border-filter-style" class="retro-select" style="font-size:12px;">
+                  <option value="">Estilo: Todos</option>
+                  <option value="solid">Sólida (+10k)</option>
+                  <option value="dashed">Tracejada (+25k)</option>
+                  <option value="dotted">Pontilhada (+25k)</option>
+                  <option value="double">Dupla (+25k)</option>
+                  <option value="groove">Entalhada (+25k)</option>
+                </select>
+                <select id="shop-border-filter-colormode" class="retro-select" style="font-size:12px;">
+                  <option value="">Preenchimento: Todos</option>
+                  <option value="solid">Cor Sólida (+15k)</option>
+                  <option value="gradient">Gradiente (+25k)</option>
+                  <option value="animated_gradient">Gradiente Animado (+50k)</option>
+                </select>
+                <select id="shop-border-filter-glow" class="retro-select" style="font-size:12px;">
+                  <option value="">Brilho: Todos</option>
+                  <option value="none">Sem Glow (+0k)</option>
+                  <option value="static">Glow Estático (+10k)</option>
+                  <option value="pulse">Glow Pulsante (+50k)</option>
+                </select>
+              </div>
+              <div id="shop-borders-grid" class="waifu-grid"></div>
+              <div class="pagination-bar" style="margin-top: 16px;">
+                <div class="page-info"><span id="shop-borders-total-count">0 bordas</span></div>
+                <div class="page-controls">
+                  <button type="button" class="btn-retro btn-sm" id="shop-borders-btn-prev" disabled><i class="fas fa-angle-left"></i> Anterior</button>
+                  <span class="page-indicator" id="shop-borders-page-indicator">1 / 1</span>
+                  <button type="button" class="btn-retro btn-sm" id="shop-borders-btn-next" disabled>Próxima <i class="fas fa-angle-right"></i></button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- Subtab 5.1: Classificados (Wishlist nos classificados + Classificados gerais) -->
@@ -2379,15 +2500,27 @@
                 </div>
               </div>
 
-              <div>
-                <label style="font-weight: 700; font-size: 12px; display: block; margin-bottom: 4px;">Tipo de Animação do Card:</label>
-                <select id="mythic-select-animation" class="retro-select" style="width: 100%;" onchange="updateMythicPreview()">
-                  <option value="spin">Borda Giratória (Spin Clássico) 💫</option>
-                  <option value="pulse">Pulso Neon Cintilante 💓</option>
-                  <option value="shimmer">Onda Holográfica (Shimmer) 🌈</option>
-                  <option value="flame">Respiração Prismática (Prism Breath) 🔥</option>
-                  <option value="none">Estático Nobre (Sem animação intensa)</option>
-                </select>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div>
+                  <label style="font-weight: 700; font-size: 12px; display: block; margin-bottom: 4px;">Tipo de Animação do Card:</label>
+                  <select id="mythic-select-animation" class="retro-select" style="width: 100%;" onchange="updateMythicPreview()">
+                    <option value="spin">Borda Giratória (Spin Clássico) 💫</option>
+                    <option value="pulse">Pulso Neon Cintilante 💓</option>
+                    <option value="shimmer">Onda Holográfica (Shimmer) 🌈</option>
+                    <option value="flame">Respiração Prismática (Prism Breath) 🔥</option>
+                    <option value="none">Estático Nobre (Sem animação intensa)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-weight: 700; font-size: 12px; display: block; margin-bottom: 4px;">Estilo da Borda:</label>
+                  <select id="mythic-select-border-style" class="retro-select" style="width: 100%;" onchange="updateMythicPreview()">
+                    <option value="solid">Sólida (Solid)</option>
+                    <option value="dashed">Tracejada (Dashed)</option>
+                    <option value="dotted">Pontilhada (Dotted)</option>
+                    <option value="double">Dupla (Double)</option>
+                    <option value="groove">Entalhada (Groove)</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
@@ -2410,6 +2543,38 @@
     </div>
   </div>
 
+  <!-- Modal: Escolher Borda do Personagem -->
+  <div class="modal-overlay hidden" id="modal-choose-border" style="z-index: 10015;">
+    <div class="modal-box" style="max-width: 780px;">
+      <div class="modal-header">
+        <span class="modal-title" id="choose-border-modal-title">🖼️ Escolher Borda</span>
+        <button class="modal-close" onclick="closeModal('modal-choose-border')">&times;</button>
+      </div>
+      <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
+          <span style="font-size:12px;color:var(--text-muted);">Cada unidade comprada na Lojinha equipa 1 personagem por vez. Você pode trocar livremente!</span>
+          <button type="button" class="btn-retro btn-sm btn-danger hidden" id="btn-remove-equipped-border">❌ Remover Borda Atual</button>
+        </div>
+        <div id="choose-border-grid" class="waifu-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Selecionar Personagem para Medalha / Troféu -->
+  <div class="modal-overlay hidden" id="modal-use-upgrade-item" style="z-index: 10015;">
+    <div class="modal-box" style="max-width: 560px;">
+      <div class="modal-header">
+        <span class="modal-title" id="upgrade-item-modal-title">🏆 Promover Raridade</span>
+        <button class="modal-close" onclick="closeModal('modal-use-upgrade-item')">&times;</button>
+      </div>
+      <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+        <p id="upgrade-item-modal-desc" style="font-size:13px;margin:0 0 12px 0;font-weight:700;"></p>
+        <input type="text" id="upgrade-item-search" class="retro-input" placeholder="Filtrar personagem por nome ou série..." style="width:100%;margin-bottom:12px;">
+        <div id="upgrade-item-candidates-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Overlay de Loading Retrô -->
   <div id="retro-loading-overlay" class="retro-loading-overlay hidden">
     <div class="retro-loading-box">
@@ -2425,7 +2590,8 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261211-catalogo-wishlist"></script>
+  <script src="/js/user.js?v=20261212-loja"></script>
+  <script src="/js/shop.js?v=20261212-loja"></script>
   <script src="/js/chat.js?v=20261211-etiqueta-visitante"></script>
 </body>
 </html>

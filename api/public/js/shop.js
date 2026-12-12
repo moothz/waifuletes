@@ -1,0 +1,894 @@
+/* ========================================================
+   WAIFULETES - LOJINHA, INVENTÁRIO, BORDAS & BACKGROUNDS
+   ======================================================== */
+(function () {
+  const shopState = {
+    loaded: false,
+    items: [],
+    nextWeeklyResetAt: null,
+    userKakera: null,
+    equippedBackgroundId: null,
+    borderFilters: {
+      palette: '',
+      borderStyle: '',
+      colorMode: '',
+      glowMode: '',
+      page: 1,
+      pageSize: 25,
+    },
+  };
+
+  const inventoryState = {
+    loaded: false,
+    equippedBackgroundId: null,
+    equippedBackground: null,
+    items: [],
+  };
+
+  let activeChooseBorderCharId = null;
+  let activeUpgradeItem = null;
+
+  const BG_TYPE_META = {
+    solid: { label: 'Cor Sólida', badge: '🎨 Sólido' },
+    gradient: { label: 'Gradiente', badge: '🌈 Gradiente' },
+    textured: { label: 'Texturizado', badge: '🧱 Textura CSS' },
+    animated: { label: 'Animado', badge: '✨ Animado' },
+  };
+
+  const BORDER_PALETTE_SWATCHES = [
+    { key: '', label: 'Todas', color: 'transparent' },
+    { key: 'gold', label: 'Ouro Solar', color: '#eab308' },
+    { key: 'sakura', label: 'Rosa Sakura', color: '#ec4899' },
+    { key: 'amethyst', label: 'Ametista', color: '#a855f7' },
+    { key: 'cyan', label: 'Ciano Astral', color: '#06b6d4' },
+    { key: 'crimson', label: 'Rubi Carmesim', color: '#ef4444' },
+  ];
+
+  const RARITY_LABELS = {
+    COMMON: '⚪ Comum',
+    UNCOMMON: '🟢 Incomum',
+    RARE: '🔵 Raro',
+    EPIC: '🟣 Épico',
+    LEGENDARY: '⭐ Lendário',
+  };
+
+  function getToken() {
+    if (typeof userSessionToken !== 'undefined' && userSessionToken) return userSessionToken;
+    if (typeof getActiveAuthUser === 'function') {
+      const auth = getActiveAuthUser();
+      if (auth && auth.token) return auth.token;
+    }
+    return '';
+  }
+
+  function esc(str) {
+    if (typeof escapeHtml === 'function') return escapeHtml(str);
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtZinthos(val) {
+    return `${Number(val || 0).toLocaleString('pt-BR')} 💜`;
+  }
+
+  function formatResetCountdown(isoStr) {
+    if (!isoStr) return 'Segunda 04:00 BRT';
+    const diffMs = new Date(isoStr).getTime() - Date.now();
+    if (diffMs <= 0) return 'Renova em breve';
+    const totalHours = Math.floor(diffMs / 3600000);
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    if (days > 0) return `Renova em ${days}d ${hours}h`;
+    const mins = Math.floor((diffMs % 3600000) / 60000);
+    return `Renova em ${hours}h ${mins}m`;
+  }
+
+  /**
+   * Aplica o estilo CSS de borda da loja em um elemento .waifu-card.
+   * Funciona tanto para personagens comuns quanto para Soulmates (substituindo a borda padrão
+   * sem remover a badge 💖 Soulmate). Míticos são ignorados.
+   */
+  function applyCardShopBorder(card, entryOrBorder) {
+    if (!card) return;
+    const isEntry = entryOrBorder && typeof entryOrBorder === 'object' && 'character' in entryOrBorder;
+    if (isEntry && entryOrBorder.character && entryOrBorder.character.isMythic) return;
+
+    const borderObj = isEntry ? entryOrBorder.equippedBorder : entryOrBorder;
+    // Limpa classes antigas se houver re-aplicação
+    card.classList.remove(
+      'equipped-border-card',
+      'border-style-solid',
+      'border-style-dashed',
+      'border-style-dotted',
+      'border-style-double',
+      'border-style-groove',
+      'border-color-solid',
+      'border-color-gradient',
+      'border-color-animated_gradient',
+      'border-glow-none',
+      'border-glow-static',
+      'border-glow-pulse'
+    );
+
+    if (!borderObj || !borderObj.config) return;
+    const cfg = borderObj.config;
+    const style = cfg.borderStyle || 'solid';
+    const colorMode = cfg.colorMode || 'solid';
+    const glowMode = cfg.glowMode || 'none';
+
+    card.classList.add(
+      'equipped-border-card',
+      `border-style-${style}`,
+      `border-color-${colorMode}`,
+      `border-glow-${glowMode}`
+    );
+    card.style.setProperty('--shop-border-style', style);
+    card.style.setProperty('--shop-border-color', cfg.borderColor || '#eab308');
+    card.style.setProperty('--shop-border-color2', cfg.borderColor2 || cfg.borderColor || '#f97316');
+    card.style.setProperty('--shop-glow-color', cfg.glowColor || cfg.borderColor || '#facc15');
+  }
+
+  /**
+   * Aplica o plano de fundo equipado no container #public-tab-harem.
+   */
+  function applyPublicHaremBackground(bgObj) {
+    const el = document.getElementById('public-tab-harem');
+    if (!el) return;
+
+    Array.from(el.classList).forEach((cls) => {
+      if (cls.startsWith('harem-bg-')) el.classList.remove(cls);
+    });
+    el.classList.remove('has-custom-bg');
+
+    const cssClass = bgObj?.config?.cssClass;
+    if (cssClass && typeof cssClass === 'string' && cssClass.startsWith('harem-bg-')) {
+      el.classList.add('has-custom-bg', cssClass);
+    }
+  }
+
+  function updateNavbarBalance(newKakera) {
+    if (typeof newKakera !== 'number') return;
+    if (typeof userSessionData !== 'undefined' && userSessionData) {
+      userSessionData.kakera = newKakera;
+    }
+    const ids = ['user-kakera-balance', 'summary-kakera-balance', 'shop-user-balance'];
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = Number(newKakera).toLocaleString('pt-BR');
+    });
+  }
+
+  // ==================== LOJINHA (SUB-ABA EM SHOPPING) ====================
+
+  async function loadShopTab() {
+    const loadingEl = document.getElementById('shop-loading-state');
+    const contentEl = document.getElementById('shop-sections-wrapper');
+    if (loadingEl) loadingEl.classList.remove('hidden');
+
+    try {
+      const token = getToken();
+      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+      const res = await fetch(`/api/web/shop${qs}`);
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Erro ao carregar a Lojinha.');
+      }
+      const data = json.data;
+      shopState.loaded = true;
+      shopState.items = data.items || [];
+      shopState.nextWeeklyResetAt = data.nextWeeklyResetAt || null;
+      shopState.userKakera = data.userKakera;
+      shopState.equippedBackgroundId = data.equippedBackgroundId || null;
+
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (contentEl) contentEl.classList.remove('hidden');
+
+      renderShopHeader();
+      renderShopConsumables();
+      renderShopBackgrounds();
+      renderBorderFiltersBar();
+      renderShopBorders();
+    } catch (err) {
+      console.error('Erro ao carregar Lojinha:', err);
+      if (loadingEl) {
+        loadingEl.innerHTML = `<div style="color:#ef4444;font-weight:700;">❌ ${esc(err.message)}</div>`;
+      }
+    }
+  }
+
+  function renderShopHeader() {
+    const balEl = document.getElementById('shop-user-balance');
+    const resetEl = document.getElementById('shop-weekly-reset-label');
+    if (balEl && shopState.userKakera !== null) {
+      balEl.textContent = Number(shopState.userKakera).toLocaleString('pt-BR');
+    }
+    if (resetEl) {
+      resetEl.textContent = formatResetCountdown(shopState.nextWeeklyResetAt);
+    }
+  }
+
+  function renderShopConsumables() {
+    const grid = document.getElementById('shop-consumables-grid');
+    if (!grid) return;
+    const consumables = shopState.items.filter((it) => it.category === 'CONSUMABLE');
+    if (consumables.length === 0) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:20px;">Nenhum consumível disponível no momento.</div>';
+      return;
+    }
+
+    grid.innerHTML = '';
+    const isLoggedIn = Boolean(getToken());
+
+    consumables.forEach((item) => {
+      const exhausted = item.remainingThisWeek !== null && item.remainingThisWeek <= 0;
+      const inCooldown = item.cooldownRemainingSeconds > 0;
+      const canAfford = shopState.userKakera === null || shopState.userKakera >= item.price;
+      const disabled = !isLoggedIn || exhausted || inCooldown || !canAfford;
+
+      const card = document.createElement('div');
+      card.className = 'waifu-card shop-card';
+      card.innerHTML = `
+        <div class="shop-visual-box">
+          <span class="shop-badge-top-left">🧪 Consumível</span>
+          ${item.ownedQuantity > 0 ? `<span class="shop-badge-top-right">🎒 ${item.ownedQuantity}x</span>` : ''}
+          <img class="shop-consumable-img" src="${esc(item.imageUrl || '/assets/shop/dice_pack.png')}" alt="${esc(item.name)}" loading="lazy">
+        </div>
+        <div class="card-info">
+          <div class="card-name" title="${esc(item.name)}">${esc(item.name)}</div>
+          <div class="card-series" style="white-space:normal;min-height:34px;line-height:1.3;">${esc(item.description || '')}</div>
+          <div class="shop-price-pill">${fmtZinthos(item.price)}</div>
+          ${item.weeklyLimit !== null
+            ? `<div class="shop-meta-pill ${exhausted ? 'is-exhausted' : ''}">Semana: ${item.weeklyPurchased}/${item.weeklyLimit}</div>`
+            : ''}
+          <div class="card-actions" style="margin-top:6px;">
+            <button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${disabled ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
+              ${!isLoggedIn ? '🔒 Faça login' : exhausted ? '⏳ Limite Semanal' : inCooldown ? `⏱️ ${item.cooldownRemainingSeconds}s` : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
+            </button>
+          </div>
+        </div>
+      `;
+
+      const btn = card.querySelector('[data-buy-id]');
+      if (btn && !disabled) {
+        btn.addEventListener('click', () => buyShopItem(item));
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  function renderShopBackgrounds() {
+    const grid = document.getElementById('shop-backgrounds-grid');
+    if (!grid) return;
+    const bgs = shopState.items.filter((it) => it.category === 'BACKGROUND');
+    if (bgs.length === 0) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:20px;">Nenhum plano de fundo disponível.</div>';
+      return;
+    }
+
+    grid.innerHTML = '';
+    const isLoggedIn = Boolean(getToken());
+
+    bgs.forEach((item) => {
+      const cfg = item.config || {};
+      const typeMeta = BG_TYPE_META[cfg.bgType] || { badge: '🖼️ Fundo' };
+      const owned = item.ownedQuantity >= 1;
+      const equipped = item.isEquippedBackground;
+      const canAfford = shopState.userKakera === null || shopState.userKakera >= item.price;
+
+      const card = document.createElement('div');
+      card.className = 'waifu-card shop-card';
+      card.innerHTML = `
+        <div class="shop-visual-box">
+          <span class="shop-badge-top-left">${typeMeta.badge}</span>
+          ${equipped ? '<span class="shop-badge-top-right" style="background:#10b981;">✅ Equipado</span>' : owned ? '<span class="shop-badge-top-right">🎒 Adquirido</span>' : ''}
+          <div class="shop-bg-preview ${esc(cfg.cssClass || '')}">
+            <div class="shop-bg-preview-mini-cards">
+              <div class="shop-bg-preview-mini-card"></div>
+              <div class="shop-bg-preview-mini-card"></div>
+              <div class="shop-bg-preview-mini-card"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card-info">
+          <div class="card-name" title="${esc(item.name)}">${esc(item.name)}</div>
+          <div class="card-series" style="white-space:normal;min-height:34px;line-height:1.3;">${esc(item.description || '')}</div>
+          <div class="shop-price-pill">${fmtZinthos(item.price)}</div>
+          <div class="card-actions" style="margin-top:6px;">
+            ${owned
+              ? `<button type="button" class="btn-retro btn-sm ${equipped ? '' : 'btn-emerald'}" style="width:100%;font-weight:800;" data-equip-bg="${esc(item.id)}" data-equipped="${equipped ? '1' : '0'}">
+                  ${equipped ? '❌ Desequipar' : '🖼️ Equipar Fundo'}
+                </button>`
+              : `<button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${(!isLoggedIn || !canAfford) ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
+                  ${!isLoggedIn ? '🔒 Faça login' : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
+                </button>`
+            }
+          </div>
+        </div>
+      `;
+
+      const buyBtn = card.querySelector('[data-buy-id]');
+      if (buyBtn && !buyBtn.disabled) {
+        buyBtn.addEventListener('click', () => buyShopItem(item));
+      }
+      const eqBtn = card.querySelector('[data-equip-bg]');
+      if (eqBtn) {
+        eqBtn.addEventListener('click', () => equipBackgroundItem(equipped ? null : item.id));
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  function renderBorderFiltersBar() {
+    const swatchContainer = document.getElementById('shop-border-color-picker');
+    if (swatchContainer && !swatchContainer.dataset.bound) {
+      swatchContainer.dataset.bound = '1';
+      swatchContainer.innerHTML = '';
+      BORDER_PALETTE_SWATCHES.forEach((sw) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `shop-color-swatch${shopState.borderFilters.palette === sw.key ? ' active' : ''}`;
+        btn.title = sw.label;
+        btn.dataset.palette = sw.key;
+        if (sw.key === '') {
+          btn.textContent = '★';
+        } else {
+          btn.style.background = sw.color;
+        }
+        btn.addEventListener('click', () => {
+          shopState.borderFilters.palette = sw.key;
+          shopState.borderFilters.page = 1;
+          swatchContainer.querySelectorAll('.shop-color-swatch').forEach((b) => b.classList.toggle('active', b.dataset.palette === sw.key));
+          renderShopBorders();
+        });
+        swatchContainer.appendChild(btn);
+      });
+
+      const styleSel = document.getElementById('shop-border-filter-style');
+      const colorSel = document.getElementById('shop-border-filter-colormode');
+      const glowSel = document.getElementById('shop-border-filter-glow');
+      const prevBtn = document.getElementById('shop-borders-btn-prev');
+      const nextBtn = document.getElementById('shop-borders-btn-next');
+
+      if (styleSel) {
+        styleSel.addEventListener('change', () => {
+          shopState.borderFilters.borderStyle = styleSel.value;
+          shopState.borderFilters.page = 1;
+          renderShopBorders();
+        });
+      }
+      if (colorSel) {
+        colorSel.addEventListener('change', () => {
+          shopState.borderFilters.colorMode = colorSel.value;
+          shopState.borderFilters.page = 1;
+          renderShopBorders();
+        });
+      }
+      if (glowSel) {
+        glowSel.addEventListener('change', () => {
+          shopState.borderFilters.glowMode = glowSel.value;
+          shopState.borderFilters.page = 1;
+          renderShopBorders();
+        });
+      }
+      if (prevBtn) {
+        prevBtn.addEventListener('click', () => {
+          if (shopState.borderFilters.page > 1) {
+            shopState.borderFilters.page--;
+            renderShopBorders();
+          }
+        });
+      }
+      if (nextBtn) {
+        nextBtn.addEventListener('click', () => {
+          shopState.borderFilters.page++;
+          renderShopBorders();
+        });
+      }
+    }
+  }
+
+  function renderShopBorders() {
+    const grid = document.getElementById('shop-borders-grid');
+    const countEl = document.getElementById('shop-borders-total-count');
+    const pageInd = document.getElementById('shop-borders-page-indicator');
+    const prevBtn = document.getElementById('shop-borders-btn-prev');
+    const nextBtn = document.getElementById('shop-borders-btn-next');
+    if (!grid) return;
+
+    const f = shopState.borderFilters;
+    const allBorders = shopState.items.filter((it) => {
+      if (it.category !== 'BORDER') return false;
+      const cfg = it.config || {};
+      if (f.palette && cfg.palette !== f.palette) return false;
+      if (f.borderStyle && cfg.borderStyle !== f.borderStyle) return false;
+      if (f.colorMode && cfg.colorMode !== f.colorMode) return false;
+      if (f.glowMode && cfg.glowMode !== f.glowMode) return false;
+      return true;
+    });
+
+    const totalPages = Math.max(1, Math.ceil(allBorders.length / f.pageSize));
+    if (f.page > totalPages) f.page = totalPages;
+    const start = (f.page - 1) * f.pageSize;
+    const pageItems = allBorders.slice(start, start + f.pageSize);
+
+    if (countEl) countEl.textContent = `${allBorders.length} borda(s)`;
+    if (pageInd) pageInd.textContent = `${f.page} / ${totalPages}`;
+    if (prevBtn) prevBtn.disabled = f.page <= 1;
+    if (nextBtn) nextBtn.disabled = f.page >= totalPages;
+
+    if (pageItems.length === 0) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:20px;">Nenhuma borda encontrada com esses filtros.</div>';
+      return;
+    }
+
+    grid.innerHTML = '';
+    const isLoggedIn = Boolean(getToken());
+
+    pageItems.forEach((item) => {
+      const canAfford = shopState.userKakera === null || shopState.userKakera >= item.price;
+      const disabled = !isLoggedIn || !canAfford;
+
+      const card = document.createElement('div');
+      card.className = 'waifu-card shop-card';
+      applyCardShopBorder(card, item);
+
+      card.innerHTML = `
+        <div class="shop-visual-box">
+          ${item.ownedQuantity > 0 ? `<span class="shop-badge-top-right">🎒 ${item.ownedQuantity}x (${item.equippedCount} eq.)</span>` : ''}
+          <div class="shop-border-demo-inner">
+            <div style="font-size:32px;">🖼️</div>
+            <div style="font-size:11px;font-weight:800;color:var(--text-muted);text-transform:uppercase;">Preview da Borda</div>
+          </div>
+        </div>
+        <div class="card-info">
+          <div class="card-name" title="${esc(item.name)}">${esc(item.name)}</div>
+          <div class="card-series" style="white-space:normal;min-height:34px;line-height:1.25;">${esc(item.description || '')}</div>
+          <div class="shop-price-pill">${fmtZinthos(item.price)}</div>
+          <div class="card-actions" style="margin-top:6px;">
+            <button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${disabled ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
+              ${!isLoggedIn ? '🔒 Faça login' : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
+            </button>
+          </div>
+        </div>
+      `;
+
+      const buyBtn = card.querySelector('[data-buy-id]');
+      if (buyBtn && !disabled) {
+        buyBtn.addEventListener('click', () => buyShopItem(item));
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  async function buyShopItem(item) {
+    const token = getToken();
+    if (!token) {
+      Api.showToast('Faça login para comprar itens na Lojinha.', '🔒');
+      return;
+    }
+
+    if (item.price >= 1000000) {
+      const ok = window.confirm(
+        `Confirmar compra de "${item.name}" por ${Number(item.price).toLocaleString('pt-BR')} Zinthos?`
+      );
+      if (!ok) return;
+    }
+
+    try {
+      const res = await fetch('/api/web/shop/buy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, itemId: item.id, quantity: 1 }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Não foi possível concluir a compra.');
+      }
+
+      updateNavbarBalance(json.data.newKakera);
+      Api.showToast(`✅ Você comprou ${item.name}! Confira no seu Inventário.`, '🛒');
+      await loadShopTab();
+      if (inventoryState.loaded) loadInventoryTab();
+    } catch (err) {
+      Api.showToast(err.message || 'Erro ao comprar item.', '❌');
+    }
+  }
+
+  // ==================== INVENTÁRIO (SUB-ABA EM HARÉM) ====================
+
+  async function loadInventoryTab() {
+    const token = getToken();
+    const loadingEl = document.getElementById('inventory-loading-state');
+    const contentEl = document.getElementById('inventory-sections-wrapper');
+    if (!token) {
+      if (loadingEl) loadingEl.innerHTML = '<div style="padding:24px;text-align:center;">Faça login para ver seu inventário.</div>';
+      return;
+    }
+    if (loadingEl) loadingEl.classList.remove('hidden');
+
+    try {
+      const res = await fetch(`/api/web/user/inventory?token=${encodeURIComponent(token)}`);
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Erro ao carregar inventário.');
+      }
+      inventoryState.loaded = true;
+      inventoryState.equippedBackgroundId = json.data.equippedBackgroundId || null;
+      inventoryState.equippedBackground = json.data.equippedBackground || null;
+      inventoryState.items = json.data.items || [];
+
+      const countBadge = document.getElementById('inventory-count');
+      if (countBadge) {
+        const totalUnits = inventoryState.items.reduce((acc, it) => acc + (it.quantity || 0), 0);
+        countBadge.textContent = String(totalUnits);
+      }
+
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (contentEl) contentEl.classList.remove('hidden');
+
+      renderInventorySections();
+    } catch (err) {
+      console.error('Erro ao carregar inventário:', err);
+      if (loadingEl) loadingEl.innerHTML = `<div style="color:#ef4444;">❌ ${esc(err.message)}</div>`;
+    }
+  }
+
+  function renderInventorySections() {
+    const consGrid = document.getElementById('inventory-consumables-grid');
+    const bgGrid = document.getElementById('inventory-backgrounds-grid');
+    const borderGrid = document.getElementById('inventory-borders-grid');
+
+    const consumables = inventoryState.items.filter((it) => it.item.category === 'CONSUMABLE');
+    const backgrounds = inventoryState.items.filter((it) => it.item.category === 'BACKGROUND');
+    const borders = inventoryState.items.filter((it) => it.item.category === 'BORDER');
+
+    if (consGrid) {
+      if (consumables.length === 0) {
+        consGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:16px;">Você não possui consumíveis no inventário. Visite a Lojinha!</div>';
+      } else {
+        consGrid.innerHTML = '';
+        consumables.forEach((entry) => {
+          const item = entry.item;
+          const card = document.createElement('div');
+          card.className = 'waifu-card shop-card';
+          card.innerHTML = `
+            <div class="shop-visual-box">
+              <span class="shop-badge-top-right">🎒 ${entry.quantity}x</span>
+              <img class="shop-consumable-img" src="${esc(item.imageUrl || '/assets/shop/dice_pack.png')}" alt="${esc(item.name)}" loading="lazy">
+            </div>
+            <div class="card-info">
+              <div class="card-name">${esc(item.name)}</div>
+              <div class="card-series" style="white-space:normal;min-height:34px;line-height:1.3;">${esc(item.description || '')}</div>
+              <div class="card-actions" style="margin-top:8px;">
+                <button type="button" class="btn-retro btn-sm btn-emerald" style="width:100%;font-weight:800;" data-use-id="${esc(item.id)}">
+                  ✨ Usar Item
+                </button>
+              </div>
+            </div>
+          `;
+          card.querySelector('[data-use-id]')?.addEventListener('click', () => handleUseConsumableClick(item));
+          consGrid.appendChild(card);
+        });
+      }
+    }
+
+    if (bgGrid) {
+      if (backgrounds.length === 0) {
+        bgGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:16px;">Nenhum plano de fundo adquirido ainda.</div>';
+      } else {
+        bgGrid.innerHTML = '';
+        backgrounds.forEach((entry) => {
+          const item = entry.item;
+          const cfg = item.config || {};
+          const equipped = entry.isEquippedBackground;
+          const card = document.createElement('div');
+          card.className = 'waifu-card shop-card';
+          card.innerHTML = `
+            <div class="shop-visual-box">
+              ${equipped ? '<span class="shop-badge-top-right" style="background:#10b981;">✅ Equipado</span>' : ''}
+              <div class="shop-bg-preview ${esc(cfg.cssClass || '')}">
+                <div class="shop-bg-preview-mini-cards">
+                  <div class="shop-bg-preview-mini-card"></div>
+                  <div class="shop-bg-preview-mini-card"></div>
+                </div>
+              </div>
+            </div>
+            <div class="card-info">
+              <div class="card-name">${esc(item.name)}</div>
+              <div class="card-actions" style="margin-top:8px;">
+                <button type="button" class="btn-retro btn-sm ${equipped ? '' : 'btn-gold'}" style="width:100%;font-weight:800;" data-inv-bg="${esc(item.id)}">
+                  ${equipped ? '❌ Remover do Harém' : '🖼️ Equipar no Harém'}
+                </button>
+              </div>
+            </div>
+          `;
+          card.querySelector('[data-inv-bg]')?.addEventListener('click', () => equipBackgroundItem(equipped ? null : item.id));
+          bgGrid.appendChild(card);
+        });
+      }
+    }
+
+    if (borderGrid) {
+      if (borders.length === 0) {
+        borderGrid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:16px;">Nenhuma borda adquirida ainda. Compre na Lojinha e equipe em ⚙️ Opções → Escolher Borda!</div>';
+      } else {
+        borderGrid.innerHTML = '';
+        borders.forEach((entry) => {
+          const item = entry.item;
+          const card = document.createElement('div');
+          card.className = 'waifu-card shop-card';
+          applyCardShopBorder(card, item);
+
+          const eqNames = (entry.equippedCharacters || [])
+            .map((c) => `<span style="display:inline-flex;align-items:center;gap:4px;background:rgba(0,0,0,0.08);padding:2px 6px;border-radius:4px;font-size:10px;margin:2px;">
+              ${esc(c.name)}
+              <button type="button" style="border:none;background:none;color:#ef4444;cursor:pointer;font-weight:900;padding:0;" title="Desequipar" data-unequip-char="${esc(c.id)}">&times;</button>
+            </span>`)
+            .join('');
+
+          card.innerHTML = `
+            <div class="shop-visual-box" style="height:120px;">
+              <span class="shop-badge-top-right">🎒 ${entry.availableCount} livre(s) / ${entry.quantity}</span>
+              <div class="shop-border-demo-inner">
+                <div style="font-size:26px;">🖼️</div>
+              </div>
+            </div>
+            <div class="card-info">
+              <div class="card-name">${esc(item.name)}</div>
+              <div class="card-series" style="white-space:normal;font-size:11px;">${esc(item.description || '')}</div>
+              ${eqNames ? `<div style="margin-top:6px;">${eqNames}</div>` : '<div style="font-size:11px;color:var(--text-muted);margin-top:6px;">Nenhuma personagem equipada</div>'}
+            </div>
+          `;
+          card.querySelectorAll('[data-unequip-char]').forEach((btn) => {
+            btn.addEventListener('click', () => equipBorderOnCharacter(btn.dataset.unequipChar, null));
+          });
+          borderGrid.appendChild(card);
+        });
+      }
+    }
+  }
+
+  async function equipBackgroundItem(itemId) {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const res = await fetch('/api/web/user/shop/equip-background', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, itemId }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Erro ao equipar fundo.');
+      }
+      applyPublicHaremBackground(json.data.equippedBackground);
+      Api.showToast(itemId ? '🖼️ Plano de fundo equipado no seu Harém Público!' : 'Plano de fundo removido.', '✨');
+      if (shopState.loaded) loadShopTab();
+      if (inventoryState.loaded) loadInventoryTab();
+    } catch (err) {
+      Api.showToast(err.message || 'Erro ao atualizar fundo.', '❌');
+    }
+  }
+
+  // ==================== CONSUMÍVEIS ====================
+
+  async function handleUseConsumableClick(item) {
+    const cfg = item.config || {};
+    if (cfg.effect === 'UPGRADE_RARITY') {
+      openUpgradeRarityModal(item);
+      return;
+    }
+
+    const msg = cfg.effect === 'ADD_ROLLS'
+      ? `Usar "${item.name}" para receber +${cfg.rollsAmount || 9} rolls agora?`
+      : `Usar "${item.name}" para resetar todos os seus cooldowns de casamento agora?`;
+    if (!window.confirm(msg)) return;
+
+    await executeUseConsumable(item.id, null);
+  }
+
+  async function executeUseConsumable(itemId, characterId) {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const payload = { token, itemId };
+      if (characterId) payload.characterId = characterId;
+
+      const res = await fetch('/api/web/user/inventory/use', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Não foi possível usar o item.');
+      }
+
+      Api.showToast(json.data.message || 'Item utilizado com sucesso!', '✨');
+      if (typeof closeModal === 'function') closeModal('modal-use-upgrade-item');
+      await loadInventoryTab();
+      if (shopState.loaded) loadShopTab();
+      if (characterId && typeof loadUserHarem === 'function') {
+        loadUserHarem(true);
+      }
+    } catch (err) {
+      Api.showToast(err.message || 'Erro ao usar item.', '❌');
+    }
+  }
+
+  function openUpgradeRarityModal(item) {
+    activeUpgradeItem = item;
+    const cfg = item.config || {};
+    const titleEl = document.getElementById('upgrade-item-modal-title');
+    const descEl = document.getElementById('upgrade-item-modal-desc');
+    const searchEl = document.getElementById('upgrade-item-search');
+
+    if (titleEl) titleEl.textContent = `🏆 Usar ${item.name}`;
+    if (descEl) {
+      descEl.textContent = `Selecione 1 personagem ${RARITY_LABELS[cfg.fromRarity] || cfg.fromRarity} do seu harém para promover permanentemente para ${RARITY_LABELS[cfg.toRarity] || cfg.toRarity}:`;
+    }
+    if (searchEl) {
+      searchEl.value = '';
+      searchEl.oninput = () => renderUpgradeCandidateList(searchEl.value);
+    }
+
+    renderUpgradeCandidateList('');
+    if (typeof openModal === 'function') openModal('modal-use-upgrade-item');
+  }
+
+  function renderUpgradeCandidateList(query) {
+    const listEl = document.getElementById('upgrade-item-candidates-list');
+    if (!listEl || !activeUpgradeItem) return;
+    const fromRarity = activeUpgradeItem.config?.fromRarity;
+    const q = String(query || '').trim().toLowerCase();
+
+    const haremList = (typeof userSessionData !== 'undefined' && Array.isArray(userSessionData?.harem))
+      ? userSessionData.harem
+      : [];
+
+    const candidates = haremList.filter((entry) => {
+      const c = entry.character;
+      if (!c || c.isMythic) return false;
+      if (c.baseRarity !== fromRarity) return false;
+      if (q && !c.name.toLowerCase().includes(q) && !(c.series || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    if (candidates.length === 0) {
+      listEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhum personagem elegível (${RARITY_LABELS[fromRarity] || fromRarity}) encontrado no seu harém.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = '';
+    candidates.slice(0, 60).forEach((entry) => {
+      const c = entry.character;
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border-color,#2d241e);border-radius:6px;background:var(--bg-card-subtle,rgba(0,0,0,0.03));';
+      row.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <img src="${esc(c.imageUrl || '/media/characters/default.jpg')}" alt="" style="width:42px;height:56px;object-fit:cover;border-radius:4px;border:1px solid #000;">
+          <div style="min-width:0;">
+            <div style="font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</div>
+            <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.series || '')}</div>
+          </div>
+        </div>
+        <button type="button" class="btn-retro btn-sm btn-gold" style="font-weight:800;flex-shrink:0;">Promover</button>
+      `;
+      row.querySelector('button').addEventListener('click', () => {
+        const ok = window.confirm(
+          `Tem certeza que deseja consumir "${activeUpgradeItem.name}" para promover "${c.name}" permanentemente para ${RARITY_LABELS[activeUpgradeItem.config?.toRarity]}? Esta ação não tem volta.`
+        );
+        if (ok) executeUseConsumable(activeUpgradeItem.id, c.id);
+      });
+      listEl.appendChild(row);
+    });
+  }
+
+  // ==================== MODAL ESCOLHER BORDA (OPÇÕES DO CARD) ====================
+
+  async function openChooseBorderModal(characterId) {
+    activeChooseBorderCharId = characterId;
+    const entry = typeof haremEntryCache !== 'undefined' ? haremEntryCache.get(characterId) : null;
+    const titleEl = document.getElementById('choose-border-modal-title');
+    if (titleEl && entry?.character) {
+      titleEl.textContent = `🖼️ Escolher Borda • ${entry.character.name}`;
+    }
+
+    if (typeof openModal === 'function') openModal('modal-choose-border');
+    await loadInventoryTab();
+    renderChooseBorderList(entry);
+  }
+
+  function renderChooseBorderList(entry) {
+    const grid = document.getElementById('choose-border-grid');
+    const removeBtn = document.getElementById('btn-remove-equipped-border');
+    if (!grid) return;
+
+    const currentBorderId = entry?.equippedBorderId || null;
+    if (removeBtn) {
+      removeBtn.classList.toggle('hidden', !currentBorderId);
+      removeBtn.onclick = () => equipBorderOnCharacter(activeChooseBorderCharId, null);
+    }
+
+    const borders = inventoryState.items.filter((it) => it.item.category === 'BORDER');
+    if (borders.length === 0) {
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;">Você ainda não possui bordas. Compre na aba <strong>Shopping → Lojinha</strong>!</div>';
+      return;
+    }
+
+    grid.innerHTML = '';
+    borders.forEach((inv) => {
+      const item = inv.item;
+      const isCurrent = currentBorderId === item.id;
+      const canEquip = isCurrent || inv.availableCount > 0;
+
+      const card = document.createElement('div');
+      card.className = 'waifu-card shop-card';
+      applyCardShopBorder(card, item);
+
+      card.innerHTML = `
+        <div class="shop-visual-box" style="height:105px;">
+          <span class="shop-badge-top-right">${isCurrent ? '✅ Em uso aqui' : `${inv.availableCount}/${inv.quantity} livre(s)`}</span>
+          <div class="shop-border-demo-inner"><div style="font-size:24px;">🖼️</div></div>
+        </div>
+        <div class="card-info">
+          <div class="card-name" style="font-size:12px;">${esc(item.name)}</div>
+          <div class="card-series" style="font-size:10px;white-space:normal;">${esc(item.description || '')}</div>
+          <div class="card-actions" style="margin-top:6px;">
+            <button type="button" class="btn-retro btn-sm ${isCurrent ? '' : 'btn-gold'}" style="width:100%;font-weight:800;" ${!canEquip ? 'disabled' : ''}>
+              ${isCurrent ? '❌ Desequipar' : canEquip ? '✨ Equipar' : '🔒 Todas em uso'}
+            </button>
+          </div>
+        </div>
+      `;
+
+      const btn = card.querySelector('button');
+      if (btn && canEquip) {
+        btn.addEventListener('click', () => equipBorderOnCharacter(activeChooseBorderCharId, isCurrent ? null : item.id));
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  async function equipBorderOnCharacter(characterId, itemId) {
+    const token = getToken();
+    if (!token || !characterId) return;
+    try {
+      const res = await fetch('/api/web/user/shop/equip-border', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, characterId, itemId }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Erro ao atualizar borda.');
+      }
+
+      // Atualiza cache e card ao vivo sem recarregar a página inteira
+      if (typeof haremEntryCache !== 'undefined' && haremEntryCache.has(characterId)) {
+        const entry = haremEntryCache.get(characterId);
+        entry.equippedBorderId = json.data.equippedBorderId;
+        entry.equippedBorder = json.data.equippedBorder;
+        const cardEl = document.getElementById(`harem-card-${characterId}`);
+        if (cardEl) applyCardShopBorder(cardEl, entry);
+      }
+
+      Api.showToast(itemId ? '🖼️ Borda equipada com sucesso!' : 'Borda removida do personagem.', '✨');
+      if (typeof closeModal === 'function') closeModal('modal-choose-border');
+      if (inventoryState.loaded) loadInventoryTab();
+      if (shopState.loaded) loadShopTab();
+    } catch (err) {
+      Api.showToast(err.message || 'Erro ao equipar borda.', '❌');
+    }
+  }
+
+  // Exporta helpers globais consumidos pelo user.js
+  window.loadShopTab = loadShopTab;
+  window.loadInventoryTab = loadInventoryTab;
+  window.openChooseBorderModal = openChooseBorderModal;
+  window.applyCardShopBorder = applyCardShopBorder;
+  window.applyPublicHaremBackground = applyPublicHaremBackground;
+})();
