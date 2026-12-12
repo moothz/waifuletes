@@ -675,7 +675,7 @@ export class ShopService {
           // Invalida caches dependentes de contagem por raridade e recarrega o pool de rolls
           await Promise.all([
             this.redis.del(`rarity:total:${fromRarity}`, `rarity:total:${toRarity}`, 'cache:character_stats').catch(() => {}),
-            this.catalogService ? this.catalogService.reloadPool().catch(() => {}) : Promise.resolve(),
+            this.catalogService ? this.catalogService.refreshPoolIfNeeded(true).catch(() => {}) : Promise.resolve(),
           ]);
 
           return {

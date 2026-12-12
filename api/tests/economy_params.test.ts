@@ -19,6 +19,7 @@ const cooldown = await import('../src/services/CooldownService.js');
 const market = await import('../src/services/MarketInvestmentService.js');
 const marketplace = await import('../src/services/MarketService.js');
 const kakera = await import('../src/services/KakeraService.js');
+const shopSeed = await import('../src/utils/shopCatalogSeed.js');
 
 const ROUTE = '/internal/economy/params';
 const API_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -275,6 +276,11 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       'hosting.HOSTING_OVERLOAD_PERCENT_PER_WAIFU': config.HOSTING_OVERLOAD_PERCENT_PER_WAIFU,
       ...flat('hosting.HOSTING_TAXAS_ATIVAS', activeHostingRates),
       ...flat('hosting.HOSTING_TAXAS_INATIVAS', inactiveHostingRates),
+      ...flat('shop.SHOP_BACKGROUND_PRICES', shopSeed.SHOP_BACKGROUND_PRICES),
+      ...flat('shop.SHOP_BORDER_STYLE_PRICES', shopSeed.SHOP_BORDER_STYLE_PRICES),
+      ...flat('shop.SHOP_BORDER_COLOR_PRICES', shopSeed.SHOP_BORDER_COLOR_PRICES),
+      ...flat('shop.SHOP_BORDER_GLOW_PRICES', shopSeed.SHOP_BORDER_GLOW_PRICES),
+      ...flat('shop.SHOP_CONSUMABLE_DEFAULTS', shopSeed.SHOP_CONSUMABLE_DEFAULTS),
     };
     expect(params).toEqual(expected);
     // Amostras do formato pedido pelo painel.

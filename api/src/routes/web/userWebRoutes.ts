@@ -5521,7 +5521,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         const remainingSlots = Math.max(0, user.mythicSlots - 1 - usedMythicsFinal);
         await Promise.all([
           fastify.redis.del(`rarity:total:${character.baseRarity}`, 'rarity:total:LEGENDARY', 'cache:character_stats').catch(() => {}),
-          catalogService.reloadPool().catch(() => {}),
+          catalogService.refreshPoolIfNeeded(true).catch(() => {}),
         ]);
         setAttrs({ 'waifu.mythic.remaining_slots': remainingSlots }, span);
         return reply.send({
