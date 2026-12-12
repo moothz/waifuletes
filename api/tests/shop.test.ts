@@ -401,4 +401,83 @@ describe('Loja (Shopping -> Lojinha), Estéticos, Consumíveis & API Externa', (
     expect(useRes.statusCode).toBe(200);
     expect(useRes.json().data.addedRolls).toBe(9);
   });
+
+  it('Limite de inventário bloqueia compra, converte excedente de drop externo em 50% Zinthos e aparece no Admin Loja/Negociações', async () => {
+    const authHeaders = { Authorization: `Bearer ${getApiKey()}` };
+
+    // Verifica limites padrão no seed
+    const [diceItem, sandsItem] = await Promise.all([
+      app.prisma.shopItem.findUnique({ where: { id: 'dice_pack' } }),
+      app.prisma.shopItem.findUnique({ where: { id: 'sands_of_time' } }),
+    ]);
+    expect(diceItem?.maxOwned).toBe(50);
+    expect(sandsItem?.maxOwned).toBe(10);
+
+    // Preenche o inventário de dice_pack até o teto (50) — ainda tem cota semanal livre
+    await app.prisma.userInventory.upsert({
+      where: { userId_itemId: { userId: testUserId, itemId: 'dice_pack' } },
+      create: { userId: testUserId, itemId: 'dice_pack', quantity: 50 },
+      update: { quantity: 50 },
+    });
+
+    // Tentativa de compra deve ser bloqueada por SHOP_MAX_OWNED_REACHED
+    const blockedBuy = await app.inject({
+      method: 'POST',
+      url: `/user/${testUserId}/shop/buy`,
+      headers: authHeaders,
+      payload: { itemId: 'dice_pack', quantity: 1 },
+    });
+    expect(blockedBuy.statusCode).toBe(409);
+    expect(blockedBuy.json().error.code).toBe('SHOP_MAX_OWNED_REACHED');
+
+    // Preenche o inventário de sands_of_time até o teto (10)
+    await app.prisma.userInventory.upsert({
+      where: { userId_itemId: { userId: testUserId, itemId: 'sands_of_time' } },
+      create: { userId: testUserId, itemId: 'sands_of_time', quantity: 10 },
+      update: { quantity: 10 },
+    });
+
+    // Drop externo com convertOverflowToZinthos=true converte em 50% do preço oficial (250.000 Zinthos)
+    const beforeUser = await app.prisma.user.findUnique({ where: { id: testUserId }, select: { kakera: true } });
+    const overflowGrant = await app.inject({
+      method: 'POST',
+      url: `/api/private/users/${testUserId}/items/grant`,
+      headers: authHeaders,
+      payload: {
+        itemId: 'sands_of_time',
+        amount: 1,
+        source: 'slots_jackpot',
+        convertOverflowToZinthos: true,
+      },
+    });
+    expect(overflowGrant.statusCode).toBe(200);
+    const grantData = overflowGrant.json().data;
+    expect(grantData.granted).toBe(0);
+    expect(grantData.overflow).toBe(1);
+    expect(grantData.convertedZinthos).toBe(250_000);
+
+    const afterUser = await app.prisma.user.findUnique({ where: { id: testUserId }, select: { kakera: true } });
+    expect((afterUser?.kakera ?? 0) - (beforeUser?.kakera ?? 0)).toBe(250_000);
+
+    // Admin Loja retorna totalPurchased
+    const adminShopRes = await app.inject({
+      method: 'GET',
+      url: '/api/admin/shop/items?category=CONSUMABLE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminShopRes.statusCode).toBe(200);
+    const adminDice = adminShopRes.json().data.items.find((i: any) => i.id === 'dice_pack');
+    expect(adminDice?.totalPurchased).toBeGreaterThanOrEqual(1);
+
+    // Admin Negociações inclui compras da Lojinha com type === 'SHOP'
+    const adminTradesRes = await app.inject({
+      method: 'GET',
+      url: '/api/admin/market/trades?type=SHOP',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminTradesRes.statusCode).toBe(200);
+    const trades = adminTradesRes.json().data.trades;
+    expect(trades.length).toBeGreaterThanOrEqual(1);
+    expect(trades.every((t: any) => t.type === 'SHOP')).toBe(true);
+  });
 });

@@ -18,7 +18,7 @@ import { DomainError } from '../../errors/DomainError.js';
 import { simulateInactiveLoss, haremValueWithDiscount, DEFAULT_MAX_SIMULATION_DAYS } from '../../services/InactiveProjectionService.js';
 import { withBusinessSpan, setAttrs } from '../../telemetry.js';
 import { computeHostingCosts, withSoulmateHostingRate } from '../../services/HostingFeeService.js';
-import { Prisma, Rarity, Gender, SuggestionStatus, SuggestionType, ShopItemCategory } from '@prisma/client';
+import { Prisma, Rarity, Gender, SuggestionStatus, SuggestionType, ShopItemCategory, ShopAuditAction } from '@prisma/client';
 
 export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   const webSessionService = new WebSessionService(fastify.redis, fastify.prisma);
@@ -2467,24 +2467,154 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/admin/market/trades', {
     preHandler: requireAdminAuth,
     schema: {
-      description: 'Lista todas as transações feitas nos classificados com paginação e busca',
+      description: 'Lista transações dos classificados e compras da lojinha com paginação, busca e filtro por tipo',
       tags: ['Admin (Web)'],
       querystring: {
         type: 'object',
         additionalProperties: false,
         properties: {
           search: { type: 'string' },
+          type: { type: 'string', enum: ['all', 'MARKET', 'SHOP'], default: 'all' },
           page: { type: 'integer', minimum: 1, default: 1 },
           limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
         },
       },
     },
     handler: async (request, reply) => {
-      const query = request.query as { search?: string; page?: number; limit?: number };
-      const result = await marketService.listAdminTrades(query);
+      const query = request.query as {
+        search?: string;
+        type?: 'all' | 'MARKET' | 'SHOP';
+        page?: number;
+        limit?: number;
+      };
+      const type = query.type || 'all';
+      const page = Math.max(1, Number(query.page || 1));
+      const limit = Math.min(100, Math.max(1, Number(query.limit || 20)));
+      const q = (query.search || '').trim();
+
+      const shopWhere: Prisma.ShopAuditEventWhereInput = {
+        action: ShopAuditAction.BUY,
+        ...(q
+          ? {
+              OR: [
+                { itemId: { contains: q, mode: 'insensitive' } },
+                { item: { name: { contains: q, mode: 'insensitive' } } },
+                { user: { name: { contains: q, mode: 'insensitive' } } },
+                { user: { id: { contains: q, mode: 'insensitive' } } },
+              ],
+            }
+          : {}),
+      };
+
+      const mapShopEventToTrade = (ev: any) => ({
+        id: ev.id,
+        type: 'SHOP' as const,
+        createdAt: ev.createdAt,
+        updatedAt: ev.createdAt,
+        status: 'ACCEPTED',
+        isReverted: false,
+        shopPurchase: {
+          itemId: ev.itemId,
+          itemName: ev.item?.name || (ev.metadata as any)?.itemName || ev.itemId,
+          category: ev.item?.category || (ev.metadata as any)?.category || 'CONSUMABLE',
+          imageUrl: ev.item?.imageUrl || null,
+          quantity: ev.quantity,
+          kakeraCost: ev.kakeraCost,
+        },
+        seller: {
+          id: 'system_shop',
+          name: 'Lojinha Waifuletes',
+          platform: 'SYSTEM',
+        },
+        buyer: {
+          id: ev.user?.id || ev.userId,
+          name: ev.user?.name || 'Jogador',
+          platform: ev.user?.platform || 'WHATSAPP',
+        },
+        offeredItems: {
+          zinthos: ev.kakeraCost,
+        },
+      });
+
+      if (type === 'MARKET') {
+        const result = await marketService.listAdminTrades({ search: q || undefined, page, limit });
+        return reply.send({
+          success: true,
+          data: {
+            trades: result.trades.map((t: any) => ({ ...t, type: 'MARKET' as const })),
+            pagination: result.pagination,
+          },
+        });
+      }
+
+      if (type === 'SHOP') {
+        const [total, events] = await Promise.all([
+          fastify.prisma.shopAuditEvent.count({ where: shopWhere }),
+          fastify.prisma.shopAuditEvent.findMany({
+            where: shopWhere,
+            orderBy: { createdAt: 'desc' },
+            skip: (page - 1) * limit,
+            take: limit,
+            include: {
+              user: { select: { id: true, name: true, platform: true } },
+              item: { select: { id: true, name: true, category: true, imageUrl: true } },
+            },
+          }),
+        ]);
+        return reply.send({
+          success: true,
+          data: {
+            trades: events.map(mapShopEventToTrade),
+            pagination: {
+              total,
+              page,
+              limit,
+              totalPages: Math.max(1, Math.ceil(total / limit)),
+            },
+          },
+        });
+      }
+
+      // type === 'all': combina Classificados + Lojinha ordenados por data decrescente
+      const windowTake = Math.min(500, page * limit);
+      const [marketRes, shopTotal, shopEvents] = await Promise.all([
+        marketService.listAdminTrades({ search: q || undefined, page: 1, limit: windowTake }),
+        fastify.prisma.shopAuditEvent.count({ where: shopWhere }),
+        fastify.prisma.shopAuditEvent.findMany({
+          where: shopWhere,
+          orderBy: { createdAt: 'desc' },
+          take: windowTake,
+          include: {
+            user: { select: { id: true, name: true, platform: true } },
+            item: { select: { id: true, name: true, category: true, imageUrl: true } },
+          },
+        }),
+      ]);
+
+      const merged = [
+        ...marketRes.trades.map((t: any) => ({ ...t, type: 'MARKET' as const })),
+        ...shopEvents.map(mapShopEventToTrade),
+      ].sort((a, b) => {
+        const ta = new Date(a.updatedAt || a.createdAt).getTime();
+        const tb = new Date(b.updatedAt || b.createdAt).getTime();
+        return tb - ta;
+      });
+
+      const total = (marketRes.pagination?.total || 0) + shopTotal;
+      const start = (page - 1) * limit;
+      const paged = merged.slice(start, start + limit);
+
       return reply.send({
         success: true,
-        data: result,
+        data: {
+          trades: paged,
+          pagination: {
+            total,
+            page,
+            limit,
+            totalPages: Math.max(1, Math.ceil(total / limit)),
+          },
+        },
       });
     },
   });
@@ -3076,12 +3206,29 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         ];
       }
 
-      const items = await fastify.prisma.shopItem.findMany({
-        where,
-        orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
-      });
+      const [items, purchaseTotals] = await Promise.all([
+        fastify.prisma.shopItem.findMany({
+          where,
+          orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+        }),
+        fastify.prisma.shopAuditEvent.groupBy({
+          by: ['itemId'],
+          where: { action: ShopAuditAction.BUY },
+          _sum: { quantity: true },
+        }),
+      ]);
 
-      return reply.send({ success: true, data: { items, total: items.length } });
+      const purchasedMap = new Map<string, number>();
+      for (const row of purchaseTotals) {
+        purchasedMap.set(row.itemId, row._sum.quantity ?? 0);
+      }
+
+      const enriched = items.map((item) => ({
+        ...item,
+        totalPurchased: purchasedMap.get(item.id) ?? 0,
+      }));
+
+      return reply.send({ success: true, data: { items: enriched, total: enriched.length } });
     },
   });
 

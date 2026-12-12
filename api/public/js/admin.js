@@ -58,6 +58,7 @@ const haremsState = {
 
 const tradesState = {
   search: '',
+  type: 'all',
   page: 1,
   limit: 20,
   total: 0,
@@ -485,6 +486,15 @@ function setupAdminEvents() {
         tradesState.page = 1;
         loadAdminTrades();
       }, 300);
+    });
+  }
+
+  const adminTradesTypeFilter = document.getElementById('admin-trades-type-filter');
+  if (adminTradesTypeFilter) {
+    adminTradesTypeFilter.addEventListener('change', () => {
+      tradesState.type = adminTradesTypeFilter.value || 'all';
+      tradesState.page = 1;
+      loadAdminTrades();
     });
   }
 
@@ -2435,12 +2445,13 @@ async function loadAdminTrades() {
   const btnNext = document.getElementById('admin-trades-btn-next');
 
   if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px;"><i class="fas fa-spinner fa-spin"></i> Carregando lista de negociações...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px;"><i class="fas fa-spinner fa-spin"></i> Carregando lista de negociações...</td></tr>';
 
   try {
     const params = new URLSearchParams({
       page: tradesState.page,
       limit: tradesState.limit,
+      type: tradesState.type || 'all',
     });
     if (tradesState.search) params.append('search', tradesState.search);
 
@@ -2449,7 +2460,7 @@ async function loadAdminTrades() {
     });
 
     if (!res.success) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: red;">${escapeHtml(res.error?.message || 'Erro ao carregar negociações.')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 24px; color: red;">${escapeHtml(res.error?.message || 'Erro ao carregar negociações.')}</td></tr>`;
       return;
     }
 
@@ -2463,7 +2474,7 @@ async function loadAdminTrades() {
     if (btnNext) btnNext.disabled = tradesState.page >= tradesState.totalPages;
 
     if (trades.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px;">Nenhuma negociação encontrada com os filtros atuais.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px;">Nenhuma negociação encontrada com os filtros atuais.</td></tr>';
       return;
     }
 
@@ -2471,22 +2482,57 @@ async function loadAdminTrades() {
     trades.forEach((trade) => {
       const tr = document.createElement('tr');
       const dateStr = new Date(trade.updatedAt || trade.createdAt).toLocaleString('pt-BR');
+      const isShop = trade.type === 'SHOP';
+
+      const typeBadgeHtml = isShop
+        ? '<span class="badge-rarity" style="position: static; border-color: #7c3aed; color: #7c3aed; background: rgba(124,58,237,0.1); font-weight: 800; display: inline-block;">🛒 Lojinha</span>'
+        : '<span class="badge-rarity" style="position: static; border-color: #0284c7; color: #0284c7; background: rgba(2,132,199,0.1); font-weight: 800; display: inline-block;">🏷️ Classificados</span>';
 
       // Seller / Buyer info
       const cleanSellerNumber = (trade.seller?.id || '').replace('@s.whatsapp.net', '').replace('@c.us', '');
-      const sellerPlatformBadge = trade.seller?.platform === 'WHATSAPP'
-        ? '<span style="color: #16a34a; font-size: 11px;"><i class="fab fa-whatsapp"></i> WhatsApp</span>'
-        : `<small style="font-size: 11px;">${escapeHtml(trade.seller?.platform || '')}</small>`;
+      const sellerPlatformBadge = isShop
+        ? '<span style="color: #7c3aed; font-size: 11px; font-weight: 700;"><i class="fas fa-store"></i> Sistema</span>'
+        : trade.seller?.platform === 'WHATSAPP'
+          ? '<span style="color: #16a34a; font-size: 11px;"><i class="fab fa-whatsapp"></i> WhatsApp</span>'
+          : `<small style="font-size: 11px;">${escapeHtml(trade.seller?.platform || '')}</small>`;
 
       const cleanBuyerNumber = (trade.buyer?.id || '').replace('@s.whatsapp.net', '').replace('@c.us', '');
       const buyerPlatformBadge = trade.buyer?.platform === 'WHATSAPP'
         ? '<span style="color: #16a34a; font-size: 11px;"><i class="fab fa-whatsapp"></i> WhatsApp</span>'
         : `<small style="font-size: 11px;">${escapeHtml(trade.buyer?.platform || '')}</small>`;
 
-      // Character info
-      const char = trade.character || {};
-      const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
-      const charImg = char.imageUrl || '/media/characters/default.jpg';
+      // Subject column (Character OR Shop item)
+      let subjectHtml = '';
+      if (isShop && trade.shopPurchase) {
+        const sp = trade.shopPurchase;
+        const catIcon = sp.category === 'CONSUMABLE' ? '🧪' : sp.category === 'BACKGROUND' ? '🖼️' : '✨';
+        const thumbHtml = sp.imageUrl
+          ? `<img src="${escapeHtml(sp.imageUrl)}" style="width: 40px; height: 40px; object-fit: contain; border-radius: 6px; border: 1.5px solid #7c3aed; background: rgba(124,58,237,0.08); padding: 2px;">`
+          : `<div style="width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 6px; border: 1.5px solid #7c3aed; background: rgba(124,58,237,0.08); font-size: 18px;">${catIcon}</div>`;
+        subjectHtml = `
+          <div style="display: flex; align-items: center; gap: 10px;">
+            ${thumbHtml}
+            <div>
+              <div style="font-weight: 800; font-size: 14px; color: #7c3aed;">${Number(sp.quantity || 1)}x ${escapeHtml(sp.itemName)}</div>
+              <div style="font-size: 11px; color: var(--text-muted); font-family: monospace;">${escapeHtml(sp.itemId)}</div>
+            </div>
+          </div>
+        `;
+      } else {
+        const char = trade.character || {};
+        const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
+        const charImg = char.imageUrl || '/media/characters/default.jpg';
+        subjectHtml = `
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <img src="${escapeHtml(charImg)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 4px; border: 1.5px solid ${rarity.color};" onerror="this.src='/media/characters/default.jpg'">
+            <div>
+              <div style="font-weight: 800; font-size: 14px; color: ${rarity.color};">${escapeHtml(char.name || char.id)}</div>
+              <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(char.series || '')}</div>
+              ${trade.listingInterest ? `<div style="font-size: 11px; color: var(--accent-gold); font-style: italic;">Pediu: "${escapeHtml(trade.listingInterest)}"</div>` : ''}
+            </div>
+          </div>
+        `;
+      }
 
       // Offered items formatting
       const offered = trade.offeredItems || {};
@@ -2533,7 +2579,9 @@ async function loadAdminTrades() {
 
       // Action button
       let actionHtml = '';
-      if (trade.status === 'ACCEPTED') {
+      if (isShop) {
+        actionHtml = '<span style="font-size: 12px; color: var(--text-muted);">-</span>';
+      } else if (trade.status === 'ACCEPTED') {
         actionHtml = `
           <button class="btn-retro btn-sm btn-danger" data-action="revert-trade" title="Reverter esta negociação e devolver os personagens e itens aos donos originais">
             <i class="fas fa-undo"></i> Reverter
@@ -2548,21 +2596,13 @@ async function loadAdminTrades() {
       tr.innerHTML = `
         <td style="font-size: 12px; white-space: nowrap;">
           <div style="font-weight: 700;">${dateStr}</div>
-          <small style="color: var(--text-muted); font-family: monospace;">ID: ${escapeHtml(trade.id.slice(0, 10))}...</small>
+          <small style="color: var(--text-muted); font-family: monospace;" title="${escapeHtml(trade.id)}">ID: ${escapeHtml(trade.id.slice(0, 10))}...</small>
         </td>
-        <td>
-          <div style="display: flex; align-items: center; gap: 10px;">
-            <img src="${escapeHtml(charImg)}" style="width: 44px; height: 56px; object-fit: cover; border-radius: 4px; border: 1.5px solid ${rarity.color};" onerror="this.src='/media/characters/default.jpg'">
-            <div>
-              <div style="font-weight: 800; font-size: 14px; color: ${rarity.color};">${escapeHtml(char.name || char.id)}</div>
-              <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(char.series || '')}</div>
-              ${trade.listingInterest ? `<div style="font-size: 11px; color: var(--accent-gold); font-style: italic;">Pediu: "${escapeHtml(trade.listingInterest)}"</div>` : ''}
-            </div>
-          </div>
-        </td>
+        <td style="text-align: center; white-space: nowrap;">${typeBadgeHtml}</td>
+        <td>${subjectHtml}</td>
         <td>
           <div style="font-weight: 800;">${escapeHtml(trade.seller?.name || 'Vendedor')}</div>
-          <div style="font-family: monospace; font-size: 12px;">${escapeHtml(cleanSellerNumber)}</div>
+          ${isShop ? '' : `<div style="font-family: monospace; font-size: 12px;">${escapeHtml(cleanSellerNumber)}</div>`}
           ${sellerPlatformBadge}
         </td>
         <td>
@@ -3168,7 +3208,15 @@ async function resolveChatReport(reportId, action, duration, btn) {
     block: `Bloquear o autor de usar o chat por ${CHAT_DURATION_LABELS[duration] || duration}?`,
     dismiss: 'Descartar esta denúncia?',
   };
-  if (!window.confirm(questions[action] || 'Confirmar a ação?')) return;
+  const ok = await Api.showConfirm({
+    icon: action === 'block' ? '🚫' : action === 'delete' ? '🗑️' : '✔️',
+    title: 'Confirmar Ação',
+    message: questions[action] || 'Confirmar a ação?',
+    confirmText: 'Confirmar',
+    cancelText: 'Cancelar',
+    confirmClass: action === 'dismiss' ? 'btn-primary' : 'btn-danger',
+  });
+  if (!ok) return;
 
   if (btn) btn.disabled = true;
   try {
@@ -3180,26 +3228,34 @@ async function resolveChatReport(reportId, action, duration, btn) {
       { 'Authorization': `Bearer ${adminToken}` }
     );
     if (!res?.success) {
-      window.alert(res?.error?.message || 'Não foi possível aplicar a ação.');
+      await Api.showAlert({ icon: '❌', title: 'Erro', message: res?.error?.message || 'Não foi possível aplicar a ação.' });
       if (btn) btn.disabled = false;
       return;
     }
     await loadChatReports();
   } catch (err) {
-    window.alert('Erro ao aplicar a ação.');
+    await Api.showAlert({ icon: '❌', title: 'Erro', message: 'Erro ao aplicar a ação.' });
     if (btn) btn.disabled = false;
   }
 }
 
 async function unblockChatPlayer(publicId, btn) {
-  if (!window.confirm('Tirar o bloqueio de chat deste jogador?')) return;
+  const ok = await Api.showConfirm({
+    icon: '🔓',
+    title: 'Desbloquear Jogador',
+    message: 'Tirar o bloqueio de chat deste jogador?',
+    confirmText: 'Desbloquear',
+    cancelText: 'Cancelar',
+    confirmClass: 'btn-primary',
+  });
+  if (!ok) return;
 
   if (btn) btn.disabled = true;
   const res = await Api.post(`/api/admin/chat/users/${encodeURIComponent(publicId)}/unblock`, {}, {
     'Authorization': `Bearer ${adminToken}`,
   });
   if (!res?.success) {
-    window.alert(res?.error?.message || 'Não foi possível desbloquear.');
+    await Api.showAlert({ icon: '❌', title: 'Erro', message: res?.error?.message || 'Não foi possível desbloquear.' });
     if (btn) btn.disabled = false;
     return;
   }
@@ -3314,7 +3370,17 @@ async function loadPossibleDuplicates(suggestionId) {
 }
 
 async function removeDuplicateCharacter(characterId, suggestionId, btnEl) {
-  if (!confirm('Remover este personagem do catálogo? Se estiver casado, o dono receberá a compensação padrão de denúncia.')) {
+  const ok = await Api.showConfirm({
+    icon: '🗑️',
+    title: 'Remover Duplicata',
+    message: 'Remover este personagem do catálogo?',
+    notice: 'Se estiver casado, o dono receberá a compensação padrão de denúncia.',
+    noticeTone: 'danger',
+    confirmText: 'Remover',
+    cancelText: 'Cancelar',
+    confirmClass: 'btn-danger',
+  });
+  if (!ok) {
     return;
   }
   if (btnEl) {
@@ -3418,7 +3484,15 @@ document.addEventListener('DOMContentLoaded', () => {
     adminChatBox.addEventListener('click', async (event) => {
       const btn = event.target.closest('.admin-chat-del-btn');
       if (!btn || btn.disabled) return;
-      if (!window.confirm('Apagar esta mensagem do chat público?')) return;
+      const ok = await Api.showConfirm({
+        icon: '🗑️',
+        title: 'Apagar Mensagem',
+        message: 'Apagar esta mensagem do chat público?',
+        confirmText: 'Apagar',
+        cancelText: 'Cancelar',
+        confirmClass: 'btn-danger',
+      });
+      if (!ok) return;
       btn.disabled = true;
       try {
         const res = await fetch(`/api/admin/chat/public/messages/${encodeURIComponent(btn.dataset.msg)}`, {
@@ -3432,7 +3506,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await loadAdminPublicChat();
       } catch (err) {
         btn.disabled = false;
-        window.alert(err.message || 'Erro ao apagar mensagem.');
+        await Api.showAlert({ icon: '❌', title: 'Erro', message: err.message || 'Erro ao apagar mensagem.' });
       }
     });
   }

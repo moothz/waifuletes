@@ -545,20 +545,24 @@ export const privateUserRoutes: FastifyPluginAsync = async (fastify) => {
           amount: { type: 'integer', minimum: 1, maximum: 100, default: 1 },
           source: { type: 'string', minLength: 1, maxLength: 64, default: 'external_api' },
           metadata: { type: 'object', additionalProperties: true },
+          convertOverflowToZinthos: { type: 'boolean', default: false },
         },
       },
     },
     handler: async (request: any, reply: any) => {
       const { userId } = request.params as { userId: string };
-      const { itemId, amount = 1, source = 'external_api', metadata } = request.body as {
+      const { itemId, amount = 1, source = 'external_api', metadata, convertOverflowToZinthos = false } = request.body as {
         itemId: string;
         amount?: number;
         source?: string;
         metadata?: Record<string, unknown>;
+        convertOverflowToZinthos?: boolean;
       };
 
       try {
-        const result = await shopService.grantItemExternal(userId, itemId, amount, source, metadata);
+        const result = await shopService.grantItemExternal(userId, itemId, amount, source, metadata, {
+          convertOverflowToZinthos,
+        });
         return reply.send({ success: true, data: result });
       } catch (err: any) {
         if (err instanceof DomainError) {

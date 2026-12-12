@@ -120,9 +120,10 @@ waifuletes/
 
 ---
 
-## ⚡ 8. Cachebuster Obrigatório para Frontend (CSS & JS)
+## ⚡ 8. Cachebuster e Padrão de Modals no Frontend (OBRIGATÓRIO)
 - **Sempre atualizar o Cachebuster nas páginas HTML:** Sempre que qualquer arquivo estático de frontend em `api/public/` (especialmente `css/retro-theme.css`, `js/user.js`, `js/api.js`, etc.) for alterado, é **obrigatório** atualizar o parâmetro de versão (`?v=YYYYMMDD-<topico>`) nas tags `<link rel="stylesheet">` e `<script src="...">` de todos os arquivos HTML que referenciam os arquivos modificados (`user.html`, `waifinder.html`, `character.html`, `admin.html`, `index.html`).
 - **Prevenção de Cache Stale:** Navegadores e proxies realizam cache agressivo de arquivos estáticos. Sem atualizar o cachebuster nos HTMLs, usuários e testadores continuarão carregando versões antigas em cache, resultando em falhas visuais ou comportamentos inconsistentes.
+- **PROIBIDO usar `alert()`, `confirm()` e `prompt()` nativos do navegador:** Nunca utilize `window.alert`, `window.confirm` ou `window.prompt` no frontend. Todo diálogo de confirmação, aviso ou entrada de texto deve seguir o padrão visual do sistema usando os modals de `Api` (`await Api.showConfirm(...)`, `await Api.showAlert(...)`, `await Api.showPrompt(...)`) ou `Api.showToast(...)`.
 
 ---
 
