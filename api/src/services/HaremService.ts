@@ -65,6 +65,9 @@ export class HaremService {
             },
           },
           collection: true,
+          equippedBorder: {
+            select: { id: true, name: true, config: true },
+          },
         },
       }),
       this.prisma.soulmate.findMany({
@@ -91,6 +94,10 @@ export class HaremService {
           ? { id: e.collection.id, name: e.collection.name, isPrivate: e.collection.isPrivate, isLocked: e.collection.isLocked }
           : null,
         pinnedPhoto: e.pinnedPhoto || null,
+        equippedBorderId: e.equippedBorderId || null,
+        equippedBorder: e.equippedBorder
+          ? { id: e.equippedBorder.id, name: e.equippedBorder.name, config: e.equippedBorder.config }
+          : null,
         isSoulmate: (e.keys ?? 1) >= 10 || soulmateSet.has(e.characterId),
         character: {
           ...charRest,

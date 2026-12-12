@@ -3913,3 +3913,543 @@ body.dark-mode .notification-mute-btn.is-muted {
   pointer-events: none;
   z-index: 3;
 }
+
+
+/* ========================================================
+   LOJA (SHOPPING -> LOJINHA), BACKGROUNDS & BORDAS
+   ======================================================== */
+
+.shop-section-block {
+  margin-bottom: 32px;
+}
+
+.shop-section-subtitle {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin: -10px 0 16px 0;
+  text-align: center;
+}
+
+.shop-filters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: var(--bg-card);
+  border: var(--border-retro);
+  border-radius: var(--radius-retro);
+  box-shadow: var(--shadow-retro-sm);
+}
+
+.shop-color-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shop-color-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--border-color, #2d241e);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--text-main);
+  background: var(--bg-card-subtle, #f3f4f6);
+}
+
+.shop-color-swatch:hover {
+  transform: scale(1.12);
+}
+
+.shop-color-swatch.active {
+  box-shadow: 0 0 0 3px var(--gold, #eab308), 0 0 8px rgba(0, 0, 0, 0.35);
+  transform: scale(1.15);
+}
+
+.shop-card .shop-visual-box {
+  height: 170px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--bg-card-subtle, rgba(0, 0, 0, 0.04));
+  border-bottom: 2px solid var(--border-color, #2d241e);
+}
+
+.shop-card .shop-consumable-img {
+  width: 112px;
+  height: 112px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.25));
+  transition: transform 0.2s ease;
+}
+
+.shop-card:hover .shop-consumable-img {
+  transform: scale(1.07);
+}
+
+.shop-card .shop-bg-preview {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.shop-bg-preview-mini-cards {
+  display: flex;
+  gap: 8px;
+  opacity: 0.92;
+}
+
+.shop-bg-preview-mini-card {
+  width: 34px;
+  height: 48px;
+  border-radius: 4px;
+  background: var(--bg-card);
+  border: 2px solid var(--border-color, #2d241e);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
+}
+
+.shop-border-demo-inner {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  text-align: center;
+}
+
+.shop-badge-top-left {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  background: rgba(15, 23, 42, 0.85);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.3px;
+}
+
+.shop-badge-top-right {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  background: rgba(124, 58, 237, 0.92);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 4px;
+}
+
+.shop-price-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-weight: 900;
+  font-size: 13px;
+  color: #7c3aed;
+  margin: 4px 0;
+}
+
+body.dark-mode .shop-price-pill {
+  color: #c4b5fd;
+}
+
+.shop-meta-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  display: inline-block;
+  margin: 2px 0 6px 0;
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.shop-meta-pill.is-exhausted {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+body.dark-mode .shop-meta-pill {
+  color: #6ee7b7;
+}
+
+body.dark-mode .shop-meta-pill.is-exhausted {
+  color: #fca5a5;
+}
+
+/* ========================================================
+   BORDAS EQUIPÁVEIS EM PERSONAGENS (NORMAIS + SOULMATES)
+   ======================================================== */
+
+.waifu-card.equipped-border-card {
+  position: relative;
+  border-radius: var(--radius-retro, 6px);
+  overflow: hidden;
+  isolation: isolate;
+  border-width: var(--shop-border-width, 3px) !important;
+  border-style: var(--shop-border-style, solid) !important;
+  border-color: var(--shop-border-color, #eab308) !important;
+  background: var(--bg-card) !important;
+  padding: 0 !important;
+}
+
+/* Quando um Soulmate equipa borda da loja, substitui o anel padrão rosa/dourado */
+.waifu-card.soulmate-card.equipped-border-card {
+  animation: none !important;
+  box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.35) !important;
+}
+
+.waifu-card.soulmate-card.equipped-border-card::before {
+  display: none !important;
+  content: none !important;
+}
+
+/* Modo Gradiente Estático e Gradiente Animado */
+.waifu-card.equipped-border-card.border-color-gradient,
+.waifu-card.equipped-border-card.border-color-animated_gradient {
+  border-color: transparent !important;
+  padding: var(--shop-border-pad, 3px) !important;
+  background: transparent !important;
+}
+
+.waifu-card.equipped-border-card.border-color-gradient::before {
+  content: '' !important;
+  display: block !important;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    var(--shop-border-color, #eab308) 0%,
+    var(--shop-border-color2, #f97316) 50%,
+    var(--shop-border-color, #eab308) 100%
+  );
+  z-index: 0;
+  pointer-events: none;
+}
+
+.waifu-card.equipped-border-card.border-color-animated_gradient::before {
+  content: '' !important;
+  display: block !important;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 560px;
+  height: 560px;
+  background: conic-gradient(
+    from 0deg,
+    var(--shop-border-color, #eab308) 0deg,
+    var(--shop-border-color2, #f97316) 110deg,
+    #ffffff 180deg,
+    var(--shop-border-color, #eab308) 250deg,
+    var(--shop-border-color2, #f97316) 360deg
+  );
+  animation: soulmate-border-spin 4s linear infinite;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Traço estilizado (dashed/dotted/double/groove) visível mesmo com gradiente */
+.waifu-card.equipped-border-card.border-color-gradient::after,
+.waifu-card.equipped-border-card.border-color-animated_gradient::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border-width: var(--shop-border-width, 3px);
+  border-style: var(--shop-border-style, solid);
+  border-color: rgba(15, 23, 42, 0.38);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.waifu-card.equipped-border-card.border-style-solid.border-color-gradient::after,
+.waifu-card.equipped-border-card.border-style-solid.border-color-animated_gradient::after {
+  display: none;
+}
+
+.waifu-card.equipped-border-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.waifu-card.equipped-border-card.border-color-gradient > .card-info,
+.waifu-card.equipped-border-card.border-color-animated_gradient > .card-info,
+.waifu-card.equipped-border-card.border-color-gradient > .card-img-wrapper,
+.waifu-card.equipped-border-card.border-color-animated_gradient > .card-img-wrapper,
+.waifu-card.equipped-border-card.border-color-gradient > .shop-visual-box,
+.waifu-card.equipped-border-card.border-color-animated_gradient > .shop-visual-box {
+  background: var(--bg-card);
+}
+
+/* Espessuras dedicadas para cada border-style renderizar com nitidez */
+.waifu-card.equipped-border-card.border-style-solid { --shop-border-width: 3px; --shop-border-pad: 3px; }
+.waifu-card.equipped-border-card.border-style-dashed { --shop-border-width: 3px; --shop-border-pad: 4px; }
+.waifu-card.equipped-border-card.border-style-dotted { --shop-border-width: 4px; --shop-border-pad: 4px; }
+.waifu-card.equipped-border-card.border-style-double { --shop-border-width: 5px; --shop-border-pad: 5px; }
+.waifu-card.equipped-border-card.border-style-groove { --shop-border-width: 5px; --shop-border-pad: 5px; }
+
+/* Glow modes */
+.waifu-card.equipped-border-card.border-glow-none {
+  box-shadow: 3px 3px 0px rgba(0, 0, 0, 0.35) !important;
+}
+
+.waifu-card.equipped-border-card.border-glow-static {
+  box-shadow:
+    0 0 10px var(--shop-glow-color, #facc15),
+    0 0 18px color-mix(in srgb, var(--shop-glow-color, #facc15) 55%, transparent),
+    3px 3px 0px rgba(0, 0, 0, 0.35) !important;
+}
+
+.waifu-card.equipped-border-card.border-glow-pulse {
+  animation: shop-border-glow-pulse 2.2s ease-in-out infinite alternate !important;
+}
+
+@keyframes shop-border-glow-pulse {
+  0% {
+    box-shadow:
+      0 0 6px var(--shop-glow-color, #facc15),
+      0 0 12px color-mix(in srgb, var(--shop-glow-color, #facc15) 40%, transparent),
+      3px 3px 0px rgba(0, 0, 0, 0.35);
+  }
+  100% {
+    box-shadow:
+      0 0 16px var(--shop-glow-color, #facc15),
+      0 0 30px color-mix(in srgb, var(--shop-glow-color, #facc15) 75%, transparent),
+      3px 3px 0px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* Extensão de border-style para Personagens Míticos */
+.waifu-card.mythic-card.mythic-style-dashed { border-style: dashed !important; border-width: 3px !important; border-color: var(--mythic-border-color, #ffd700) !important; }
+.waifu-card.mythic-card.mythic-style-dotted { border-style: dotted !important; border-width: 4px !important; border-color: var(--mythic-border-color, #ffd700) !important; }
+.waifu-card.mythic-card.mythic-style-double { border-style: double !important; border-width: 5px !important; border-color: var(--mythic-border-color, #ffd700) !important; }
+.waifu-card.mythic-card.mythic-style-groove { border-style: groove !important; border-width: 5px !important; border-color: var(--mythic-border-color, #ffd700) !important; }
+
+/* ========================================================
+   20 BACKGROUNDS DO HARÉM PÚBLICO (#public-tab-harem)
+   Reagem automaticamente ao tema global (body.dark-mode)
+   ======================================================== */
+
+#public-tab-harem.has-custom-bg {
+  padding: 20px;
+  border-radius: 12px;
+  border: var(--border-retro);
+  box-shadow: var(--shadow-retro-sm);
+  transition: background 0.35s ease;
+}
+
+/* --- 5 SÓLIDOS (100k) --- */
+.harem-bg-solid-sakura { background: #fdf2f8; }
+body.dark-mode .harem-bg-solid-sakura { background: #2b1322; }
+
+.harem-bg-solid-mint { background: #ecfdf5; }
+body.dark-mode .harem-bg-solid-mint { background: #0f2922; }
+
+.harem-bg-solid-azure { background: #eff6ff; }
+body.dark-mode .harem-bg-solid-azure { background: #101d36; }
+
+.harem-bg-solid-amber { background: #fffbeb; }
+body.dark-mode .harem-bg-solid-amber { background: #261d10; }
+
+.harem-bg-solid-lavender { background: #f5f3ff; }
+body.dark-mode .harem-bg-solid-lavender { background: #1e1433; }
+
+/* --- 5 GRADIENTES (300k) --- */
+.harem-bg-grad-kyoto { background: linear-gradient(135deg, #ffedd5 0%, #fce7f3 50%, #ede9fe 100%); }
+body.dark-mode .harem-bg-grad-kyoto { background: linear-gradient(135deg, #2a1230 0%, #1e1b4b 55%, #3b0d2c 100%); }
+
+.harem-bg-grad-aurora { background: linear-gradient(135deg, #cffafe 0%, #d1fae5 50%, #e0e7ff 100%); }
+body.dark-mode .harem-bg-grad-aurora { background: linear-gradient(135deg, #0b2434 0%, #0d332c 50%, #1b1e42 100%); }
+
+.harem-bg-grad-solaris { background: linear-gradient(135deg, #fef9c3 0%, #ffedd5 55%, #fee2e2 100%); }
+body.dark-mode .harem-bg-grad-solaris { background: linear-gradient(135deg, #33220b 0%, #3b1712 55%, #24101f 100%); }
+
+.harem-bg-grad-oceanic { background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 50%, #ccfbf1 100%); }
+body.dark-mode .harem-bg-grad-oceanic { background: linear-gradient(135deg, #0c192c 0%, #0e2d42 50%, #0b2c2d 100%); }
+
+.harem-bg-grad-rosewood { background: linear-gradient(135deg, #ffe4e6 0%, #fdf2f8 50%, #fef3c7 100%); }
+body.dark-mode .harem-bg-grad-rosewood { background: linear-gradient(135deg, #36101b 0%, #271226 50%, #2e1d10 100%); }
+
+/* --- 5 TEXTURIZADOS CSS (1M) --- */
+.harem-bg-tex-seigaiha {
+  background-color: #e0f2fe;
+  background-image:
+    radial-gradient(circle at 100% 150%, #e0f2fe 24%, #7dd3fc 25%, #7dd3fc 28%, #e0f2fe 29%, #e0f2fe 36%, #7dd3fc 36%, #7dd3fc 40%, transparent 40%, transparent),
+    radial-gradient(circle at 0 150%, #e0f2fe 24%, #7dd3fc 25%, #7dd3fc 28%, #e0f2fe 29%, #e0f2fe 36%, #7dd3fc 36%, #7dd3fc 40%, transparent 40%, transparent),
+    radial-gradient(circle at 50% 100%, #bae6fd 10%, #7dd3fc 11%, #7dd3fc 23%, #e0f2fe 24%, #e0f2fe 30%, #7dd3fc 31%, #7dd3fc 43%, #e0f2fe 44%, #e0f2fe 50%, #7dd3fc 51%, #7dd3fc 63%, #e0f2fe 64%, #e0f2fe 71%, transparent 71%, transparent);
+  background-size: 56px 28px;
+}
+body.dark-mode .harem-bg-tex-seigaiha {
+  background-color: #0e1e30;
+  background-image:
+    radial-gradient(circle at 100% 150%, #0e1e30 24%, #1d4e73 25%, #1d4e73 28%, #0e1e30 29%, #0e1e30 36%, #1d4e73 36%, #1d4e73 40%, transparent 40%, transparent),
+    radial-gradient(circle at 0 150%, #0e1e30 24%, #1d4e73 25%, #1d4e73 28%, #0e1e30 29%, #0e1e30 36%, #1d4e73 36%, #1d4e73 40%, transparent 40%, transparent),
+    radial-gradient(circle at 50% 100%, #132a42 10%, #1d4e73 11%, #1d4e73 23%, #0e1e30 24%, #0e1e30 30%, #1d4e73 31%, #1d4e73 43%, #0e1e30 44%, #0e1e30 50%, #1d4e73 51%, #1d4e73 63%, #0e1e30 64%, #0e1e30 71%, transparent 71%, transparent);
+  background-size: 56px 28px;
+}
+
+.harem-bg-tex-dotmatrix {
+  background-color: #f5f3ff;
+  background-image: radial-gradient(rgba(139, 92, 246, 0.28) 2px, transparent 2px),
+    radial-gradient(rgba(236, 72, 153, 0.2) 2px, transparent 2px);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+body.dark-mode .harem-bg-tex-dotmatrix {
+  background-color: #181029;
+  background-image: radial-gradient(rgba(168, 85, 247, 0.35) 2px, transparent 2px),
+    radial-gradient(rgba(236, 72, 153, 0.25) 2px, transparent 2px);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+
+.harem-bg-tex-damask {
+  background-color: #fef9c3;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(217, 119, 6, 0.14) 0, rgba(217, 119, 6, 0.14) 2px, transparent 2px, transparent 20px),
+    repeating-linear-gradient(-45deg, rgba(217, 119, 6, 0.14) 0, rgba(217, 119, 6, 0.14) 2px, transparent 2px, transparent 20px);
+}
+body.dark-mode .harem-bg-tex-damask {
+  background-color: #1f170b;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(250, 204, 21, 0.16) 0, rgba(250, 204, 21, 0.16) 2px, transparent 2px, transparent 20px),
+    repeating-linear-gradient(-45deg, rgba(250, 204, 21, 0.16) 0, rgba(250, 204, 21, 0.16) 2px, transparent 2px, transparent 20px);
+}
+
+.harem-bg-tex-tatami {
+  background-color: #f0fdf4;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(22, 163, 74, 0.09) 0px, rgba(22, 163, 74, 0.09) 1px, transparent 1px, transparent 14px),
+    repeating-linear-gradient(90deg, rgba(22, 163, 74, 0.09) 0px, rgba(22, 163, 74, 0.09) 1px, transparent 1px, transparent 14px);
+}
+body.dark-mode .harem-bg-tex-tatami {
+  background-color: #0e2017;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(52, 211, 153, 0.12) 0px, rgba(52, 211, 153, 0.12) 1px, transparent 1px, transparent 14px),
+    repeating-linear-gradient(90deg, rgba(52, 211, 153, 0.12) 0px, rgba(52, 211, 153, 0.12) 1px, transparent 1px, transparent 14px);
+}
+
+.harem-bg-tex-starlight {
+  background-color: #eef2ff;
+  background-image:
+    radial-gradient(rgba(99, 102, 241, 0.35) 1.5px, transparent 1.5px),
+    linear-gradient(rgba(99, 102, 241, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(99, 102, 241, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px, 32px 32px;
+}
+body.dark-mode .harem-bg-tex-starlight {
+  background-color: #0d1226;
+  background-image:
+    radial-gradient(rgba(199, 210, 254, 0.45) 1.5px, transparent 1.5px),
+    linear-gradient(rgba(129, 140, 248, 0.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(129, 140, 248, 0.12) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px, 32px 32px;
+}
+
+/* --- 5 ANIMADOS CSS (5M) --- */
+@keyframes shop-bg-flow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.harem-bg-anim-nebula {
+  background: linear-gradient(125deg, #ede9fe, #fce7f3, #cffafe, #ddd6fe, #e0e7ff);
+  background-size: 300% 300%;
+  animation: shop-bg-flow 12s ease infinite;
+}
+body.dark-mode .harem-bg-anim-nebula {
+  background: linear-gradient(125deg, #1b0f36, #361030, #0d2b3a, #261042, #1d1545);
+  background-size: 300% 300%;
+  animation: shop-bg-flow 12s ease infinite;
+}
+
+.harem-bg-anim-sakura-wind {
+  background: linear-gradient(120deg, #fce7f3, #fff1f2, #fef3c7, #fbcfe8, #fdf2f8);
+  background-size: 280% 280%;
+  animation: shop-bg-flow 10s ease-in-out infinite;
+}
+body.dark-mode .harem-bg-anim-sakura-wind {
+  background: linear-gradient(120deg, #2d1124, #3d1220, #332210, #3b1332, #260f20);
+  background-size: 280% 280%;
+  animation: shop-bg-flow 10s ease-in-out infinite;
+}
+
+.harem-bg-anim-synthwave {
+  background-color: #fae8ff;
+  background-image:
+    linear-gradient(rgba(217, 70, 239, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(6, 182, 212, 0.14) 1px, transparent 1px),
+    linear-gradient(135deg, #fae8ff, #e0f2fe, #fce7f3, #ddd6fe);
+  background-size: 28px 28px, 28px 28px, 260% 260%;
+  animation: shop-bg-flow 9s ease infinite;
+}
+body.dark-mode .harem-bg-anim-synthwave {
+  background-color: #160926;
+  background-image:
+    linear-gradient(rgba(232, 121, 249, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.16) 1px, transparent 1px),
+    linear-gradient(135deg, #1f0a33, #0b1e3b, #360c2d, #190d38);
+  background-size: 28px 28px, 28px 28px, 260% 260%;
+  animation: shop-bg-flow 9s ease infinite;
+}
+
+.harem-bg-anim-golden-aura {
+  background: linear-gradient(135deg, #fef9c3, #ffedd5, #fde68a, #fffbeb, #fef08a);
+  background-size: 300% 300%;
+  animation: shop-bg-flow 11s ease-in-out infinite;
+}
+body.dark-mode .harem-bg-anim-golden-aura {
+  background: linear-gradient(135deg, #2b1e08, #422709, #291807, #38240a, #1f1407);
+  background-size: 300% 300%;
+  animation: shop-bg-flow 11s ease-in-out infinite;
+}
+
+.harem-bg-anim-abyssal-aurora {
+  background: linear-gradient(125deg, #d1fae5, #cffafe, #ede9fe, #ccfbf1, #e0f2fe);
+  background-size: 300% 300%;
+  animation: shop-bg-flow 13s ease infinite;
+}
+body.dark-mode .harem-bg-anim-abyssal-aurora {
+  background: linear-gradient(125deg, #092620, #0a2436, #1f1238, #0b2e26, #10203b);
+  background-size: 300% 300%;
+  animation: shop-bg-flow 13s ease infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .harem-bg-anim-nebula,
+  .harem-bg-anim-sakura-wind,
+  .harem-bg-anim-synthwave,
+  .harem-bg-anim-golden-aura,
+  .harem-bg-anim-abyssal-aurora,
+  .waifu-card.equipped-border-card.border-glow-pulse,
+  .waifu-card.equipped-border-card.border-color-animated_gradient::before {
+    animation: none !important;
+  }
+}

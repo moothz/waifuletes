@@ -411,9 +411,13 @@ function setupEventListeners() {
         loadHaremSummary();
       } else if (targetId === 'subtab-harem-mythics') {
         loadUserMythics();
+      } else if (targetId === 'subtab-harem-inventory') {
+        if (typeof window.loadInventoryTab === 'function') window.loadInventoryTab();
       } else if (targetId === 'subtab-market-browse') {
         loadWishlistMarket();
         loadGlobalMarket();
+      } else if (targetId === 'subtab-market-shop') {
+        if (typeof window.loadShopTab === 'function') window.loadShopTab();
       } else if (targetId === 'subtab-market-my-listings') {
         loadMyListings();
       } else if (targetId === 'subtab-market-sent-offers') {
@@ -1825,13 +1829,17 @@ function createPrivateHaremCard(entry, options = {}) {
   if (isMythic) {
     const cust = char.mythicCustomization || {};
     const animType = cust.animationType || 'spin';
-    card.className = `waifu-card mythic-card anim-${animType}`;
+    const bStyle = cust.borderStyle || 'solid';
+    card.className = `waifu-card mythic-card anim-${animType}${bStyle !== 'solid' ? ` mythic-style-${bStyle}` : ''}`;
     card.style.setProperty('--mythic-border-color', cust.borderColor || '#ffd700');
     card.style.setProperty('--mythic-glow-color', cust.glowColor || '#c084fc');
   } else {
     card.className = `waifu-card rarity-${(char.baseRarity || 'COMMON').toLowerCase()}${isSoulmate ? ' soulmate-card' : ''}`;
     if (!isSoulmate) {
       card.style.borderColor = (char.baseRarity || 'COMMON') === 'COMMON' ? '#000000' : rarity.color;
+    }
+    if (entry.equippedBorder && typeof window.applyCardShopBorder === 'function') {
+      window.applyCardShopBorder(card, entry);
     }
   }
   card.id = `harem-card-${char.id}`;
@@ -2163,6 +2171,10 @@ function openCardOptionsModal(charId) {
     <!-- 3. Escolher Foto -->
     <button class="btn-retro btn-sm btn-purple" style="width: 100%; font-weight: 800;" onclick="closeModal('modal-card-options'); openChoosePhotoModal('${char.id}')">
       📷 Escolher Foto
+    </button>
+    <!-- 3b. Escolher Borda -->
+    <button class="btn-retro btn-sm" style="width: 100%; border-color: #a855f7; color: #a855f7; font-weight: 800;" onclick="closeModal('modal-card-options'); openChooseBorderModal('${char.id}')">
+      🖼️ Escolher Borda
     </button>
     <!-- 4. Investir Cotas -->
     ${!isSoulmate ? `
@@ -3389,13 +3401,17 @@ function createPublicHaremCard(entry) {
   if (isMythic) {
     const cust = char.mythicCustomization || {};
     const animType = cust.animationType || 'spin';
-    card.className = `waifu-card mythic-card anim-${animType}`;
+    const bStyle = cust.borderStyle || 'solid';
+    card.className = `waifu-card mythic-card anim-${animType}${bStyle !== 'solid' ? ` mythic-style-${bStyle}` : ''}`;
     card.style.setProperty('--mythic-border-color', cust.borderColor || '#ffd700');
     card.style.setProperty('--mythic-glow-color', cust.glowColor || '#c084fc');
   } else {
     card.className = `waifu-card rarity-${(char.baseRarity || 'COMMON').toLowerCase()}${isSoulmate ? ' soulmate-card' : ''}`;
     if (!isSoulmate) {
       card.style.borderColor = (char.baseRarity || 'COMMON') === 'COMMON' ? '#000000' : rarity.color;
+    }
+    if (entry.equippedBorder && typeof window.applyCardShopBorder === 'function') {
+      window.applyCardShopBorder(card, entry);
     }
   }
   card.id = `public-harem-card-${char.id}`;
@@ -3465,6 +3481,10 @@ function createPublicHaremCard(entry) {
 
 function renderPublicHarem(harem) {
   clearAllCardSlideshows();
+
+  if (typeof window.applyPublicHaremBackground === 'function') {
+    window.applyPublicHaremBackground(userSessionData?.equippedBackground || null);
+  }
 
   const haremCountBadge = document.getElementById('public-harem-count');
   const totalCount = userSessionData?.totalHarem !== undefined ? userSessionData.totalHarem : (harem ? harem.length : 0);
@@ -5967,11 +5987,13 @@ function activateMainTab(tabId, updateHash = true) {
       if (activeSub === 'subtab-harem-summary') updateUrlHash('harem', 'resumo');
       else if (activeSub === 'subtab-harem-mythics') updateUrlHash('harem', 'miticos');
       else if (activeSub === 'subtab-harem-wishlist') updateUrlHash('harem', 'wishlist');
+      else if (activeSub === 'subtab-harem-inventory') updateUrlHash('harem', 'inventario');
       else if (activeSub === 'subtab-harem-settings') updateUrlHash('harem', 'configuracoes');
       else updateUrlHash('harem', 'casados');
     } else if (tabId === 'tab-market') {
       const activeSub = document.querySelector('#market-subtabs .retro-subtab.active')?.dataset.subtab || 'subtab-market-browse';
-      if (activeSub === 'subtab-market-my-listings') updateUrlHash('classificados', 'meus-anuncios');
+      if (activeSub === 'subtab-market-shop') updateUrlHash('shopping', 'lojinha');
+      else if (activeSub === 'subtab-market-my-listings') updateUrlHash('classificados', 'meus-anuncios');
       else if (activeSub === 'subtab-market-sent-offers') updateUrlHash('classificados', 'ofertas-enviadas');
       else updateUrlHash('classificados', 'geral');
     } else if (tabId === 'tab-notifications') {
@@ -6025,8 +6047,10 @@ function activateSubTab(subtabsContainerId, subtabId, updateHash = true) {
     else if (subtabId === 'subtab-harem-married') updateUrlHash('harem', 'casados');
     else if (subtabId === 'subtab-harem-mythics') updateUrlHash('harem', 'miticos');
     else if (subtabId === 'subtab-harem-wishlist') updateUrlHash('harem', 'wishlist');
+    else if (subtabId === 'subtab-harem-inventory') updateUrlHash('harem', 'inventario');
     else if (subtabId === 'subtab-harem-settings') updateUrlHash('harem', 'configuracoes');
     else if (subtabId === 'subtab-market-browse') updateUrlHash('classificados', 'geral');
+    else if (subtabId === 'subtab-market-shop') updateUrlHash('shopping', 'lojinha');
     else if (subtabId === 'subtab-market-my-listings') updateUrlHash('classificados', 'meus-anuncios');
     else if (subtabId === 'subtab-market-sent-offers') updateUrlHash('classificados', 'ofertas-enviadas');
   }
@@ -6136,6 +6160,9 @@ function navigateToHash(hash) {
       loadUserMythics();
     } else if (subPart === 'wishlist' || subPart === 'desejos') {
       activateSubTab('harem-subtabs', 'subtab-harem-wishlist', false);
+    } else if (subPart === 'inventario' || subPart === 'inventory') {
+      activateSubTab('harem-subtabs', 'subtab-harem-inventory', false);
+      if (typeof window.loadInventoryTab === 'function') window.loadInventoryTab();
     } else if (subPart === 'configuracoes' || subPart === 'settings') {
       activateSubTab('harem-subtabs', 'subtab-harem-settings', false);
     } else {
@@ -6155,9 +6182,12 @@ function navigateToHash(hash) {
   } else if (mainPart === 'configuracoes' || mainPart === 'settings') {
     activateMainTab('tab-harem', false);
     activateSubTab('harem-subtabs', 'subtab-harem-settings', false);
-  } else if (mainPart === 'classificados' || mainPart === 'mercado' || mainPart === 'market') {
+  } else if (mainPart === 'classificados' || mainPart === 'mercado' || mainPart === 'market' || mainPart === 'shopping' || mainPart === 'lojinha') {
     activateMainTab('tab-market', false);
-    if (subPart === 'meus-anuncios' || subPart === 'anuncios' || subPart === 'my-listings') {
+    if (mainPart === 'lojinha' || subPart === 'lojinha' || subPart === 'shop') {
+      activateSubTab('market-subtabs', 'subtab-market-shop', false);
+      if (typeof window.loadShopTab === 'function') window.loadShopTab();
+    } else if (subPart === 'meus-anuncios' || subPart === 'anuncios' || subPart === 'my-listings') {
       activateSubTab('market-subtabs', 'subtab-market-my-listings', false);
     } else if (subPart === 'ofertas-enviadas' || subPart === 'ofertas' || subPart === 'sent-offers') {
       activateSubTab('market-subtabs', 'subtab-market-sent-offers', false);
@@ -9198,8 +9228,9 @@ function createMythicCard(char) {
   const card = document.createElement('div');
   const cust = char.mythicCustomization || {};
   const animType = cust.animationType || 'spin';
+  const bStyle = cust.borderStyle || 'solid';
 
-  card.className = `waifu-card mythic-card anim-${animType}`;
+  card.className = `waifu-card mythic-card anim-${animType}${bStyle !== 'solid' ? ` mythic-style-${bStyle}` : ''}`;
   card.id = `mythic-card-${char.id}`;
   card.style.setProperty('--mythic-border-color', cust.borderColor || '#ffd700');
   card.style.setProperty('--mythic-glow-color', cust.glowColor || '#c084fc');
@@ -9253,6 +9284,8 @@ function openCreateMythicModal() {
   document.getElementById('mythic-color-border').value = '#ffd700';
   document.getElementById('mythic-color-glow').value = '#c084fc';
   document.getElementById('mythic-select-animation').value = 'spin';
+  const bsCreate = document.getElementById('mythic-select-border-style');
+  if (bsCreate) bsCreate.value = 'solid';
   document.getElementById('btn-save-mythic').innerHTML = '<i class="fas fa-magic"></i> Forjar Lenda Mítica';
 
   mythicPhotosState = [];
@@ -9288,6 +9321,8 @@ function openEditMythicModal(char) {
   document.getElementById('mythic-color-border').value = cust.borderColor || '#ffd700';
   document.getElementById('mythic-color-glow').value = cust.glowColor || '#c084fc';
   document.getElementById('mythic-select-animation').value = cust.animationType || 'spin';
+  const bsEdit = document.getElementById('mythic-select-border-style');
+  if (bsEdit) bsEdit.value = cust.borderStyle || 'solid';
   document.getElementById('btn-save-mythic').innerHTML = '<i class="fas fa-save"></i> Salvar Alterações';
 
   mythicPhotosState = Array.isArray(char.rawImageUrls)
@@ -9461,10 +9496,11 @@ function updateMythicPreview() {
   const borderColor = document.getElementById('mythic-color-border')?.value || '#ffd700';
   const glowColor = document.getElementById('mythic-color-glow')?.value || '#c084fc';
   const animType = document.getElementById('mythic-select-animation')?.value || 'spin';
+  const bStyle = document.getElementById('mythic-select-border-style')?.value || 'solid';
   const photo = mythicPhotosState[0] || '/media/characters/default.jpg';
 
   container.innerHTML = `
-    <div class="waifu-card mythic-card anim-${animType}" style="--mythic-border-color: ${borderColor}; --mythic-glow-color: ${glowColor}; width: 100%;">
+    <div class="waifu-card mythic-card anim-${animType}${bStyle !== 'solid' ? ` mythic-style-${bStyle}` : ''}" style="--mythic-border-color: ${borderColor}; --mythic-glow-color: ${glowColor}; width: 100%;">
       <div class="card-img-wrapper" style="height: 240px;">
         <img loading="lazy" decoding="async" src="${photo}" alt="${escapeHtml(name)}" onerror="handleImgError(this)" style="width: 100%; height: 100%; object-fit: cover;">
       </div>
@@ -9486,6 +9522,7 @@ async function saveMythicCharacter() {
   const borderColor = document.getElementById('mythic-color-border')?.value || '#ffd700';
   const glowColor = document.getElementById('mythic-color-glow')?.value || '#c084fc';
   const animationType = document.getElementById('mythic-select-animation')?.value || 'spin';
+  const borderStyle = document.getElementById('mythic-select-border-style')?.value || 'solid';
 
   if (!name || name.length < 2) {
     Api.showToast('Informe um nome com pelo menos 2 caracteres.', '⚠️');
@@ -9503,6 +9540,7 @@ async function saveMythicCharacter() {
       borderColor,
       glowColor,
       animationType,
+      borderStyle,
     },
   };
 

@@ -40,6 +40,7 @@ enum KakeraReason {
   MARKET_REFUND
   HOSTING_FEE
   HOSTING_FEE_WAIFU
+  SHOP_BUY
 }
 
 model User {
@@ -51,6 +52,7 @@ model User {
   haremName   String?      @map("harem_name")
   haremPrivate Boolean     @default(false) @map("harem_private")
   mythicSlots Int          @default(0) @map("mythic_slots")
+  equippedBackgroundId String? @map("equipped_background_id")
   // Tipos de notificação mutados: chegam já lidos (sem +1 e sem alerta no dispositivo)
   mutedNotificationTypes NotificationType[] @default([]) @map("muted_notification_types")
   lastActiveAt DateTime?   @map("last_active_at")
@@ -87,6 +89,10 @@ model User {
   labels           UserLabel[]
   labelsGiven      UserLabelAssignment[] @relation("UserLabelOwner")
   labelsReceived   UserLabelAssignment[] @relation("UserLabelTarget")
+  equippedBackground ShopItem?           @relation("UserEquippedBackground", fields: [equippedBackgroundId], references: [id], onDelete: SetNull)
+  shopInventories    UserInventory[]
+  shopWeeklyPurchases ShopWeeklyPurchase[]
+  shopAuditEvents    ShopAuditEvent[]
 
   @@index([lastActiveAt])
   @@index([kakera(sort: Desc)])
@@ -140,6 +146,7 @@ model Character {
   otherSeries String[]     @default([]) @map("other_series")
   description String?
   baseRarity  Rarity       @default(COMMON)
+  promotedRarityFloor Rarity? @map("promoted_rarity_floor")
   rank        Int?
   gender      Gender       @default(FEMALE)
   tags        String[]     @default([])
@@ -166,6 +173,7 @@ model Character {
   covets         CharacterCovet[]
   marketNotifications MarketListingNotification[]
   investments    CharacterInvestment[]
+  shopAuditEvents ShopAuditEvent[]
 
   @@index([claimCount(sort: Desc), likeCount(sort: Desc)])
   @@index([popularityScore(sort: Desc)])
@@ -189,17 +197,20 @@ model HaremEntry {
   isFavorite     Boolean         @default(false)
   isLocked       Boolean         @default(false) @map("is_locked")
   note           String?
-  collectionId   String?         @map("collection_id")
-  pinnedPhoto    String?         @map("pinned_photo")
+  collectionId     String?         @map("collection_id")
+  pinnedPhoto      String?         @map("pinned_photo")
+  equippedBorderId String?         @map("equipped_border_id")
 
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   character      Character       @relation(fields: [characterId], references: [id], onDelete: Cascade)
   collection     UserCollection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  equippedBorder ShopItem?       @relation("HaremEquippedBorder", fields: [equippedBorderId], references: [id], onDelete: SetNull)
 
   @@unique([characterId])
   @@unique([userId, characterId])
   @@index([userId])
   @@index([collectionId])
+  @@index([userId, equippedBorderId])
   @@map("harem_entries")
 }
 
@@ -635,4 +646,97 @@ model ChatReport {
   @@index([status, createdAt])
   @@index([authorId])
   @@map("chat_reports")
+}
+
+enum ShopItemCategory {
+  BACKGROUND
+  BORDER
+  CONSUMABLE
+}
+
+enum ShopAuditAction {
+  BUY
+  USE
+  GRANT
+}
+
+model ShopItem {
+  id              String           @id
+  name            String
+  description     String?
+  category        ShopItemCategory
+  price           Int
+  weeklyLimit     Int?             @map("weekly_limit")
+  maxOwned        Int?             @map("max_owned")
+  cooldownSeconds Int?             @map("cooldown_seconds")
+  imageUrl        String?          @map("image_url")
+  config          Json
+  sortOrder       Int              @default(0) @map("sort_order")
+  isActive        Boolean          @default(true) @map("is_active")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  inventories     UserInventory[]
+  weeklyPurchases ShopWeeklyPurchase[]
+  auditEvents     ShopAuditEvent[]
+  equippedUsers   User[]           @relation("UserEquippedBackground")
+  equippedEntries HaremEntry[]     @relation("HaremEquippedBorder")
+
+  @@index([category, isActive, sortOrder])
+  @@map("shop_items")
+}
+
+model UserInventory {
+  id              String    @id @default(cuid())
+  userId          String    @map("user_id")
+  itemId          String    @map("item_id")
+  quantity        Int       @default(0)
+  lastPurchasedAt DateTime? @map("last_purchased_at")
+  lastUsedAt      DateTime? @map("last_used_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item ShopItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, itemId])
+  @@index([userId])
+  @@map("user_inventories")
+}
+
+model ShopWeeklyPurchase {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  itemId     String   @map("item_id")
+  cycleStart DateTime @map("cycle_start")
+  quantity   Int      @default(0)
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item ShopItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, itemId, cycleStart])
+  @@index([userId, cycleStart])
+  @@map("shop_weekly_purchases")
+}
+
+model ShopAuditEvent {
+  id                String          @id @default(cuid())
+  userId            String          @map("user_id")
+  itemId            String          @map("item_id")
+  action            ShopAuditAction
+  quantity          Int             @default(1)
+  kakeraCost        Int             @default(0) @map("kakera_cost")
+  source            String?
+  targetCharacterId String?         @map("target_character_id")
+  metadata          Json?
+  createdAt         DateTime        @default(now()) @map("created_at")
+
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item            ShopItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  targetCharacter Character? @relation(fields: [targetCharacterId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([action, createdAt(sort: Desc)])
+  @@map("shop_audit_events")
 }

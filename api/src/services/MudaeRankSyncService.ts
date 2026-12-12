@@ -108,6 +108,7 @@ interface CatalogEntry {
   otherSeries: string[];
   rank: number | null;
   baseRarity: Rarity;
+  promotedRarityFloor?: Rarity | null;
   tags: string[];
   normSeriesList: string[];
 }
@@ -183,11 +184,15 @@ export function getRarityForMudaeRank(rank: number | null | undefined): Rarity |
 export function resolveNextRarity(
   current: Rarity,
   rank: number | null | undefined,
-  allowDowngrade: boolean = false
+  allowDowngrade: boolean = false,
+  promotedRarityFloor?: Rarity | null
 ): Rarity | null {
   const target = getRarityForMudaeRank(rank);
   if (!target || target === current) return null;
   if (!allowDowngrade && RARITY_ORDER[target] < RARITY_ORDER[current]) {
+    return null;
+  }
+  if (promotedRarityFloor && RARITY_ORDER[target] < RARITY_ORDER[promotedRarityFloor]) {
     return null;
   }
   return target;
@@ -498,7 +503,9 @@ export class MudaeRankSyncService {
           if (onlyMissing && entry.rank !== null) return;
 
           const rankChanged = entry.rank !== newRank;
-          const nextRarity = updateRarity ? resolveNextRarity(entry.baseRarity, newRank, allowDowngrade) : null;
+          const nextRarity = updateRarity
+            ? resolveNextRarity(entry.baseRarity, newRank, allowDowngrade, entry.promotedRarityFloor)
+            : null;
           if (!rankChanged && !nextRarity) return;
 
           const newTags = Array.isArray(entry.tags)
@@ -555,6 +562,7 @@ export class MudaeRankSyncService {
               otherSeries: true,
               rank: true,
               baseRarity: true,
+              promotedRarityFloor: true,
               tags: true,
             },
           });
@@ -569,6 +577,7 @@ export class MudaeRankSyncService {
               otherSeries: Array.isArray(c.otherSeries) ? c.otherSeries : [],
               rank: c.rank,
               baseRarity: c.baseRarity,
+              promotedRarityFloor: c.promotedRarityFloor,
               tags: Array.isArray(c.tags) ? c.tags : [],
               normSeriesList,
             };

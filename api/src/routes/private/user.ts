@@ -1,12 +1,17 @@
 import { FastifyPluginAsync } from 'fastify';
 import { UserService } from '../../services/UserService.js';
 import { CooldownService } from '../../services/CooldownService.js';
+import { CatalogService } from '../../services/CatalogService.js';
+import { ShopService } from '../../services/ShopService.js';
+import { DomainError } from '../../errors/DomainError.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 import { Platform } from '@prisma/client';
 
 export const privateUserRoutes: FastifyPluginAsync = async (fastify) => {
   const userService = new UserService(fastify.prisma);
   const cooldownService = new CooldownService(fastify.redis);
+  const catalogService = new CatalogService(fastify.prisma, fastify.redis);
+  const shopService = new ShopService(fastify.prisma, fastify.redis, cooldownService, catalogService);
 
   fastify.post('/user/ensure', {
     preHandler: verifyApiKey,
@@ -519,6 +524,256 @@ export const privateUserRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post('/user/:userId/daily-marry/reduce', reduceDailyMarryRoute);
   fastify.post('/api/private/users/:userId/daily-marry/reduce', reduceDailyMarryRoute);
+
+  const grantShopItemRoute = {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Concede item da Loja (estético ou consumível) para o usuário via API externa (ravena-ai, jardim-das-sombras, eventos)',
+      tags: ['Usuários (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        additionalProperties: false,
+        properties: { userId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          itemId: { type: 'string', minLength: 1, maxLength: 100 },
+          amount: { type: 'integer', minimum: 1, maximum: 100, default: 1 },
+          source: { type: 'string', minLength: 1, maxLength: 64, default: 'external_api' },
+          metadata: { type: 'object', additionalProperties: true },
+        },
+      },
+    },
+    handler: async (request: any, reply: any) => {
+      const { userId } = request.params as { userId: string };
+      const { itemId, amount = 1, source = 'external_api', metadata } = request.body as {
+        itemId: string;
+        amount?: number;
+        source?: string;
+        metadata?: Record<string, unknown>;
+      };
+
+      try {
+        const result = await shopService.grantItemExternal(userId, itemId, amount, source, metadata);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    },
+  };
+
+  fastify.post('/user/:userId/items/grant', grantShopItemRoute);
+  fastify.post('/api/private/users/:userId/items/grant', grantShopItemRoute);
+
+  const getUserShopRoute = {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Lista o catálogo da Loja para um usuário (com saldo, limites semanais e estoque pessoal)',
+      tags: ['Usuários (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        additionalProperties: false,
+        properties: { userId: { type: 'string' } },
+      },
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          category: { type: 'string', enum: ['BACKGROUND', 'BORDER', 'CONSUMABLE'] },
+        },
+      },
+    },
+    handler: async (request: any, reply: any) => {
+      const { userId } = request.params as { userId: string };
+      const { category } = (request.query as { category?: 'BACKGROUND' | 'BORDER' | 'CONSUMABLE' }) || {};
+      const result = await shopService.listShopForUser(userId);
+      const filteredItems = category ? result.items.filter((i) => i.category === category) : result.items;
+      return reply.send({
+        success: true,
+        data: {
+          ...result,
+          items: filteredItems,
+        },
+      });
+    },
+  };
+
+  fastify.get('/user/:userId/shop', getUserShopRoute);
+  fastify.get('/api/private/users/:userId/shop', getUserShopRoute);
+
+  const buyShopItemRoute = {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Compra um item da Loja em nome do usuário (uso pelo bot)',
+      tags: ['Usuários (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        additionalProperties: false,
+        properties: { userId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          itemId: { type: 'string', minLength: 1, maxLength: 100 },
+          quantity: { type: 'integer', minimum: 1, maximum: 50, default: 1 },
+        },
+      },
+    },
+    handler: async (request: any, reply: any) => {
+      const { userId } = request.params as { userId: string };
+      const { itemId, quantity = 1 } = request.body as { itemId: string; quantity?: number };
+      try {
+        const result = await shopService.buyItem(userId, itemId, quantity);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) },
+          });
+        }
+        throw err;
+      }
+    },
+  };
+
+  fastify.post('/user/:userId/shop/buy', buyShopItemRoute);
+  fastify.post('/api/private/users/:userId/shop/buy', buyShopItemRoute);
+
+  const getUserInventoryRoute = {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Consulta o inventário de itens da Loja do usuário (uso pelo bot)',
+      tags: ['Usuários (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        additionalProperties: false,
+        properties: { userId: { type: 'string' } },
+      },
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          category: { type: 'string', enum: ['BACKGROUND', 'BORDER', 'CONSUMABLE'] },
+        },
+      },
+    },
+    handler: async (request: any, reply: any) => {
+      const { userId } = request.params as { userId: string };
+      const { category } = (request.query as { category?: 'BACKGROUND' | 'BORDER' | 'CONSUMABLE' }) || {};
+      const result = await shopService.getUserInventory(userId);
+      const filteredItems = category ? result.items.filter((i) => i.item.category === category) : result.items;
+      return reply.send({
+        success: true,
+        data: {
+          ...result,
+          items: filteredItems,
+        },
+      });
+    },
+  };
+
+  fastify.get('/user/:userId/inventory', getUserInventoryRoute);
+  fastify.get('/api/private/users/:userId/inventory', getUserInventoryRoute);
+
+  const useInventoryItemRoute = {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Usa um consumível do inventário do usuário (uso pelo bot)',
+      tags: ['Usuários (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        additionalProperties: false,
+        properties: { userId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          itemId: { type: 'string', minLength: 1, maxLength: 100 },
+          characterId: { type: 'string', minLength: 1, maxLength: 120 },
+        },
+      },
+    },
+    handler: async (request: any, reply: any) => {
+      const { userId } = request.params as { userId: string };
+      const { itemId, characterId } = request.body as { itemId: string; characterId?: string };
+      try {
+        const result = await shopService.useConsumable(userId, itemId, { characterId });
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) },
+          });
+        }
+        throw err;
+      }
+    },
+  };
+
+  fastify.post('/user/:userId/inventory/use', useInventoryItemRoute);
+  fastify.post('/api/private/users/:userId/inventory/use', useInventoryItemRoute);
+
+  fastify.get('/api/private/shop/items', {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Lista os itens cadastrados na Loja para validação de drops por serviços externos (ravena-ai / jardim-das-sombras)',
+      tags: ['Usuários (Privado)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          category: { type: 'string', enum: ['BACKGROUND', 'BORDER', 'CONSUMABLE'] },
+          activeOnly: { type: 'boolean', default: false },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { category, activeOnly } = request.query as {
+        category?: 'BACKGROUND' | 'BORDER' | 'CONSUMABLE';
+        activeOnly?: boolean;
+      };
+      const items = await fastify.prisma.shopItem.findMany({
+        where: {
+          ...(category ? { category } : {}),
+          ...(activeOnly ? { isActive: true } : {}),
+        },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          category: true,
+          price: true,
+          weeklyLimit: true,
+          maxOwned: true,
+          cooldownSeconds: true,
+          imageUrl: true,
+          isActive: true,
+        },
+      });
+      return reply.send({ success: true, data: { items } });
+    },
+  });
 
   fastify.get('/user/:userId/mythic-slots', {
     preHandler: verifyApiKey,

@@ -148,6 +148,8 @@ function setupAdminEvents() {
       } else if (targetId === 'tab-chat-reports') {
         loadAdminPublicChat();
         loadChatReports();
+      } else if (targetId === 'tab-shop') {
+        if (typeof window.loadAdminShopItems === 'function') window.loadAdminShopItems();
       }
     });
   });

@@ -28,6 +28,8 @@ import {
 } from '../../services/KakeraService.js';
 import { MarryService } from '../../services/MarryService.js';
 import { RollService } from '../../services/RollService.js';
+import { ShopService } from '../../services/ShopService.js';
+import { ALLOWED_BORDER_STYLES } from '../../utils/shopCatalogSeed.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 import { DomainError } from '../../errors/DomainError.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/imageOptimizer.js';
@@ -131,6 +133,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   const userService = new UserService(fastify.prisma, fastify.redis);
   const marryService = new MarryService(fastify.prisma, cooldownService, characterService);
   const rollService = fastify.rollService ?? new RollService(fastify.prisma, cooldownService, characterService);
+  const shopService = new ShopService(fastify.prisma, fastify.redis, cooldownService, catalogService);
 
   /**
    * Retorna um número de WhatsApp ativo da Ravena para redirecionamento com !mu-adm
@@ -219,6 +222,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           haremName: true,
           haremPrivate: true,
           mythicSlots: true,
+          equippedBackgroundId: true,
+          equippedBackground: {
+            select: { id: true, name: true, config: true },
+          },
           lastActiveAt: true,
           updatedAt: true,
         },
@@ -379,6 +386,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               haremPrivate: Boolean(user.haremPrivate),
               kakera: user.kakera,
               mythicSlots: user.mythicSlots || 0,
+              equippedBackgroundId: user.equippedBackgroundId || null,
+              equippedBackground: user.equippedBackground || null,
               expiresIn: session.expiresIn,
               isPersistent: session.isPersistent,
               unreadNotificationsCount,
@@ -445,6 +454,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             haremPrivate: Boolean(user.haremPrivate),
             kakera: user.kakera,
             mythicSlots: user.mythicSlots || 0,
+            equippedBackgroundId: user.equippedBackgroundId || null,
+            equippedBackground: user.equippedBackground || null,
             expiresIn: session.expiresIn,
             isPersistent: session.isPersistent,
             unreadNotificationsCount,
@@ -506,6 +517,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         collectionId: item.collectionId,
         collection: item.collection,
         pinnedPhoto: item.pinnedPhoto || null,
+        equippedBorderId: item.equippedBorderId || null,
+        equippedBorder: item.equippedBorder || null,
       }));
 
       // Busca os classificados ativos deste usuário para a aba pública de classificados
@@ -541,6 +554,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           publicId: user.publicId,
           name: user.name,
           haremName: user.haremName || null,
+          equippedBackgroundId: user.equippedBackgroundId || null,
+          equippedBackground: user.equippedBackground || null,
           kakera: user.kakera,
           harem: publicHarem,
           collections: publicCollections,
@@ -4994,6 +5009,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               borderColor: { type: 'string' },
               animationType: { type: 'string', enum: ['spin', 'pulse', 'shimmer', 'flame', 'none'] },
               glowColor: { type: 'string' },
+              borderStyle: { type: 'string', enum: ['solid', 'dashed', 'dotted', 'double', 'groove'] },
             },
           },
         },
@@ -5053,10 +5069,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const savedPhotos = await processMythicPhotos(charId, rawPhotos);
       const finalImageUrls = savedPhotos.length > 0 ? savedPhotos : ['/media/characters/default.jpg'];
 
+      const requestedBorderStyle = body.customization?.borderStyle;
+      const safeBorderStyle = ALLOWED_BORDER_STYLES.includes(requestedBorderStyle) ? requestedBorderStyle : 'solid';
       const customization = {
         borderColor: body.customization?.borderColor || '#eab308',
         animationType: body.customization?.animationType || 'spin',
         glowColor: body.customization?.glowColor || '#ffd700',
+        borderStyle: safeBorderStyle,
       };
 
       // Cria Character e HaremEntry atomicamente
@@ -5141,6 +5160,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               borderColor: { type: 'string' },
               animationType: { type: 'string', enum: ['spin', 'pulse', 'shimmer', 'flame', 'none'] },
               glowColor: { type: 'string' },
+              borderStyle: { type: 'string', enum: ['solid', 'dashed', 'dotted', 'double', 'groove'] },
             },
           },
         },
@@ -5194,10 +5214,16 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       if (body.gender) dataToUpdate.gender = body.gender;
       if (updatedPhotos.length > 0) dataToUpdate.imageUrls = updatedPhotos;
       if (body.customization) {
+        const reqStyle = body.customization.borderStyle;
+        const prevStyle = (character.mythicCustomization as any)?.borderStyle;
+        const safeStyle = ALLOWED_BORDER_STYLES.includes(reqStyle)
+          ? reqStyle
+          : (ALLOWED_BORDER_STYLES.includes(prevStyle) ? prevStyle : 'solid');
         dataToUpdate.mythicCustomization = {
           borderColor: body.customization.borderColor || (character.mythicCustomization as any)?.borderColor || '#eab308',
           animationType: body.customization.animationType || (character.mythicCustomization as any)?.animationType || 'spin',
           glowColor: body.customization.glowColor || (character.mythicCustomization as any)?.glowColor || '#ffd700',
+          borderStyle: safeStyle,
         };
       }
 
@@ -5461,7 +5487,11 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             }
             const updatedChar = await tx.character.updateMany({
               where: { id: character.id, isMythic: false, baseRarity: { not: 'LEGENDARY' } },
-              data: { baseRarity: 'LEGENDARY' },
+              data: {
+                baseRarity: 'LEGENDARY',
+                promotedRarityFloor: 'LEGENDARY',
+                rarityRank: null,
+              },
             });
             if (updatedChar.count === 0) {
               throw new TranscendAbort('ALREADY_LEGENDARY');
@@ -5489,6 +5519,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         }
 
         const remainingSlots = Math.max(0, user.mythicSlots - 1 - usedMythicsFinal);
+        await Promise.all([
+          fastify.redis.del(`rarity:total:${character.baseRarity}`, 'rarity:total:LEGENDARY', 'cache:character_stats').catch(() => {}),
+          catalogService.refreshPoolIfNeeded(true).catch(() => {}),
+        ]);
         setAttrs({ 'waifu.mythic.remaining_slots': remainingSlots }, span);
         return reply.send({
           success: true,
@@ -5504,6 +5538,236 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           },
         });
       });
+    },
+  });
+
+  // ==================== LOJA (SHOPPING -> LOJINHA) & INVENTÁRIO ====================
+
+  const extractWebToken = (request: any): string => {
+    const auth = request.headers?.authorization;
+    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+      return auth.slice(7).trim();
+    }
+    const qToken = (request.query as any)?.token;
+    if (typeof qToken === 'string' && qToken.trim()) return qToken.trim();
+    const bToken = (request.body as any)?.token;
+    if (typeof bToken === 'string' && bToken.trim()) return bToken.trim();
+    return '';
+  };
+
+  fastify.get('/api/web/shop', {
+    schema: {
+      description: 'Lista os itens ativos da Lojinha (com progresso semanal, posse e saldo se token informado)',
+      tags: ['Loja (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      let userId: string | undefined;
+      if (token) {
+        const session = await webSessionService.validateTokenOnly(token);
+        if (session.valid && session.userId) {
+          userId = session.userId;
+        }
+      }
+      const result = await shopService.listShopForUser(userId);
+      return reply.send({ success: true, data: result });
+    },
+  });
+
+  fastify.post('/api/web/shop/buy', {
+    schema: {
+      description: 'Compra um item na Lojinha (estético ou consumível) de forma atômica',
+      tags: ['Loja (Web)'],
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          itemId: { type: 'string', minLength: 1, maxLength: 100 },
+          quantity: { type: 'integer', minimum: 1, maximum: 50, default: 1 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const { itemId, quantity = 1 } = request.body as { itemId: string; quantity?: number };
+      try {
+        const result = await shopService.buyItem(session.userId, itemId, quantity);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message, details: err.details },
+          });
+        }
+        throw err;
+      }
+    },
+  });
+
+  fastify.get('/api/web/user/inventory', {
+    schema: {
+      description: 'Retorna o inventário de consumíveis, backgrounds e bordas do usuário autenticado',
+      tags: ['Loja (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const result = await shopService.getUserInventory(session.userId);
+      return reply.send({ success: true, data: result });
+    },
+  });
+
+  fastify.post('/api/web/user/inventory/use', {
+    schema: {
+      description: 'Usa um consumível do inventário do usuário autenticado',
+      tags: ['Loja (Web)'],
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          itemId: { type: 'string', minLength: 1, maxLength: 100 },
+          characterId: { type: 'string', minLength: 1, maxLength: 100 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const { itemId, characterId } = request.body as { itemId: string; characterId?: string };
+      try {
+        const result = await shopService.useConsumable(session.userId, itemId, { characterId });
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message, details: err.details },
+          });
+        }
+        throw err;
+      }
+    },
+  });
+
+  fastify.post('/api/web/user/shop/equip-background', {
+    schema: {
+      description: 'Equipa ou remove o plano de fundo do harém público do usuário autenticado',
+      tags: ['Loja (Web)'],
+      body: {
+        type: 'object',
+        required: ['itemId'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          itemId: { type: ['string', 'null'] },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const { itemId } = request.body as { itemId: string | null };
+      try {
+        const result = await shopService.equipBackground(session.userId, itemId);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    },
+  });
+
+  fastify.post('/api/web/user/shop/equip-border', {
+    schema: {
+      description: 'Equipa ou remove uma borda do inventário em um personagem (normal ou Soulmate) do harém',
+      tags: ['Loja (Web)'],
+      body: {
+        type: 'object',
+        required: ['characterId', 'itemId'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          characterId: { type: 'string', minLength: 1, maxLength: 100 },
+          itemId: { type: ['string', 'null'] },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const { characterId, itemId } = request.body as { characterId: string; itemId: string | null };
+      try {
+        const result = await shopService.equipBorder(session.userId, characterId, itemId);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
     },
   });
 
