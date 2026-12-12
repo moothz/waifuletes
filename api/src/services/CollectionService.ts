@@ -171,6 +171,9 @@ export class CollectionService {
         where,
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
         include: {
+          equippedBackground: {
+            select: { id: true, name: true, config: true },
+          },
           haremEntries: {
             include: {
               character: true,
@@ -224,6 +227,8 @@ export class CollectionService {
           isLocked: col.isLocked,
           position: col.position,
           seriesKeywords: col.seriesKeywords,
+          equippedBackgroundId: col.equippedBackgroundId || null,
+          equippedBackground: col.equippedBackground || null,
           createdAt: col.createdAt,
           updatedAt: col.updatedAt,
           characterCount: col.haremEntries.length,
@@ -249,6 +254,9 @@ export class CollectionService {
         where,
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
         include: {
+          equippedBackground: {
+            select: { id: true, name: true, config: true },
+          },
           _count: { select: { haremEntries: true } },
         },
       });
@@ -262,6 +270,8 @@ export class CollectionService {
         isPrivate: col.isPrivate,
         isLocked: col.isLocked,
         position: col.position,
+        equippedBackgroundId: col.equippedBackgroundId || null,
+        equippedBackground: col.equippedBackground || null,
         createdAt: col.createdAt,
         updatedAt: col.updatedAt,
         characterCount: col._count.haremEntries,

@@ -401,4 +401,55 @@ describe('Loja (Shopping -> Lojinha), Estéticos, Consumíveis & API Externa', (
     expect(useRes.statusCode).toBe(200);
     expect(useRes.json().data.addedRolls).toBe(9);
   });
+
+  it('Background exclusivo por coleção: equipa, bloqueia não possuído, expõe no privado/público e remove', async () => {
+    const col = await app.prisma.userCollection.create({
+      data: { userId: testUserId, name: 'Coleção Fundo Teste' },
+    });
+
+    try {
+      // Tentar equipar background não possuído deve falhar com 403
+      const errNotOwned = await app.inject({
+        method: 'POST',
+        url: `/api/web/user/collections/${col.id}/background`,
+        payload: { token: userToken, itemId: 'bg_anim_nebula' },
+      });
+      expect(errNotOwned.statusCode).toBe(403);
+      expect(errNotOwned.json().error.code).toBe('ITEM_NOT_OWNED');
+
+      // Equipar background possuído (bg_solid_sakura já comprado nos testes anteriores)
+      const okEquip = await app.inject({
+        method: 'POST',
+        url: `/api/web/user/collections/${col.id}/background`,
+        payload: { token: userToken, itemId: 'bg_solid_sakura' },
+      });
+      expect(okEquip.statusCode).toBe(200);
+      expect(okEquip.json().data.equippedBackgroundId).toBe('bg_solid_sakura');
+
+      // Perfil público e sessão do dono devem devolver equippedBackground na coleção
+      const [pubRes, ownerRes] = await Promise.all([
+        app.inject({ method: 'GET', url: `/api/web/user/${userPublicId}` }),
+        app.inject({ method: 'GET', url: `/api/web/user/${userPublicId}?token=${userToken}` }),
+      ]);
+      expect(pubRes.statusCode).toBe(200);
+      expect(ownerRes.statusCode).toBe(200);
+
+      const pubCol = pubRes.json().data.collections.find((c: any) => c.id === col.id);
+      const ownerCol = ownerRes.json().data.collections.find((c: any) => c.id === col.id);
+      expect(pubCol?.equippedBackgroundId).toBe('bg_solid_sakura');
+      expect(pubCol?.equippedBackground?.config?.cssClass).toBe('harem-bg-solid-sakura');
+      expect(ownerCol?.equippedBackgroundId).toBe('bg_solid_sakura');
+
+      // Remover background da coleção
+      const okRemove = await app.inject({
+        method: 'POST',
+        url: `/api/web/user/collections/${col.id}/background`,
+        payload: { token: userToken, itemId: null },
+      });
+      expect(okRemove.statusCode).toBe(200);
+      expect(okRemove.json().data.equippedBackgroundId).toBeNull();
+    } finally {
+      await app.prisma.userCollection.delete({ where: { id: col.id } }).catch(() => {});
+    }
+  });
 });

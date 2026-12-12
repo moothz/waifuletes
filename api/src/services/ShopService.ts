@@ -730,6 +730,61 @@ export class ShopService {
     );
   }
 
+  async equipCollectionBackground(userId: string, collectionId: string, itemId: string | null) {
+    return withBusinessSpan(
+      'shop equip_collection_background',
+      {
+        'waifu.user.id': userIdAttr(userId),
+        'waifu.shop.item_id': itemId ?? 'none',
+      },
+      async () => {
+        const col = await this.prisma.userCollection.findFirst({
+          where: { id: collectionId, userId },
+          select: { id: true, name: true },
+        });
+        if (!col) {
+          throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
+        }
+
+        if (itemId === null) {
+          await this.prisma.userCollection.update({
+            where: { id: col.id },
+            data: { equippedBackgroundId: null },
+          });
+          return {
+            collectionId: col.id,
+            equippedBackgroundId: null,
+            equippedBackground: null,
+          };
+        }
+
+        const item = await this.prisma.shopItem.findUnique({ where: { id: itemId } });
+        if (!item || item.category !== ShopItemCategory.BACKGROUND) {
+          throw new DomainError('INVALID_BACKGROUND_ITEM', 'Background inválido ou não encontrado.', 404);
+        }
+
+        const inv = await this.prisma.userInventory.findUnique({
+          where: { userId_itemId: { userId, itemId } },
+          select: { quantity: true },
+        });
+        if (!inv || inv.quantity < 1) {
+          throw new DomainError('ITEM_NOT_OWNED', 'Você precisa adquirir este plano de fundo na Lojinha antes de equipá-lo.', 403);
+        }
+
+        await this.prisma.userCollection.update({
+          where: { id: col.id },
+          data: { equippedBackgroundId: item.id },
+        });
+
+        return {
+          collectionId: col.id,
+          equippedBackgroundId: item.id,
+          equippedBackground: { id: item.id, name: item.name, config: item.config },
+        };
+      }
+    );
+  }
+
   async equipBorder(userId: string, characterId: string, itemId: string | null) {
     return withBusinessSpan(
       'shop equip_border',
