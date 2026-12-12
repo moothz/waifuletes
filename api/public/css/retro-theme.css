@@ -4453,3 +4453,40 @@ body.dark-mode .harem-bg-anim-abyssal-aurora {
     animation: none !important;
   }
 }
+
+/* ========================================================
+   ADMIN EXCLUSIVO: 80% DE LARGURA NO DESKTOP + HEADERS ORDENÁVEIS
+   ======================================================== */
+body.admin-page .container {
+  width: 80%;
+  max-width: 80vw;
+}
+
+@media (max-width: 1024px) {
+  body.admin-page .container {
+    width: 96%;
+    max-width: 96vw;
+  }
+}
+
+.retro-table th.sortable-th {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.retro-table th.sortable-th:hover {
+  background: rgba(124, 58, 237, 0.12);
+}
+
+.retro-table th.sortable-th.sort-active {
+  color: #7c3aed;
+}
+
+.retro-table th.sortable-th .sort-ind {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 11px;
+  opacity: 0.75;
+}
