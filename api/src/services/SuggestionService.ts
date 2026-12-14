@@ -3,6 +3,7 @@ import { Redis } from 'ioredis';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
+import sharp from 'sharp';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../utils/imageOptimizer.js';
@@ -1583,7 +1584,7 @@ export class SuggestionService {
       const targetFilePath = localMarriagePhotoPath(config.MEDIA_DIR, suggestion.character.id);
       try {
         await fs.mkdir(path.dirname(targetFilePath), { recursive: true });
-        await fs.copyFile(sourcePath, targetFilePath);
+        await sharp(sourcePath).jpeg({ quality: 90 }).toFile(targetFilePath);
       } catch (err: any) {
         throw new DomainError('IMAGE_APPLY_FAILED', `Falha ao processar foto de casamento: ${err.message}`, 500);
       }

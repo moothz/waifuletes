@@ -174,12 +174,13 @@ describe('💍 Sugestão de Foto de Casamento (MARRIAGE_PHOTO) — regras de neg
     const { SuggestionService } = await import('../src/services/SuggestionService.js');
 
     const suggestionsDir = path.resolve(config.MEDIA_DIR, 'suggestions');
-    const sourceRel = 'suggestions/unit_mp_source.jpg';
+    const sourceRel = 'suggestions/unit_mp_source.webp';
     const sourcePath = path.resolve(config.MEDIA_DIR, sourceRel);
     const targetPath = path.resolve(config.MEDIA_DIR, 'marriages', 'char_mp_unit.jpg');
 
     await fs.mkdir(suggestionsDir, { recursive: true });
-    await fs.writeFile(sourcePath, await makeJpeg(120));
+    const webpBuf = await sharp(await makeJpeg(120)).webp().toBuffer();
+    await fs.writeFile(sourcePath, webpBuf);
     await fs.rm(targetPath, { force: true });
 
     const mockPrisma: any = {
@@ -213,6 +214,9 @@ describe('💍 Sugestão de Foto de Casamento (MARRIAGE_PHOTO) — regras de neg
     expect(result.success).toBe(true);
     expect(result.data.message).toContain('Foto de casamento');
     expect(fsSync.existsSync(targetPath)).toBe(true);
+    const savedBytes = await fs.readFile(targetPath);
+    expect(savedBytes[0]).toBe(0xff);
+    expect(savedBytes[1]).toBe(0xd8);
 
     await fs.unlink(sourcePath).catch(() => {});
     await fs.unlink(targetPath).catch(() => {});
@@ -367,7 +371,7 @@ describe('💍 Fluxo completo Foto de Casamento (rotas HTTP reais)', () => {
       await fs.rm(path.resolve(config.MEDIA_DIR, rel), { force: true });
     }
     await fs.rm(path.resolve(config.MEDIA_DIR, 'marriages', `${testCharId}.jpg`), { force: true });
-    await app.close();
+    if (app) await app.close();
   });
 
   it('jogador casado envia foto pelo modal → sugestão MARRIAGE_PHOTO pendente', async () => {
@@ -457,7 +461,11 @@ describe('💍 Fluxo completo Foto de Casamento (rotas HTTP reais)', () => {
     const photoRes = await app.inject({ method: 'GET', url: `/api/web/marriage-photo/${testCharId}` });
     expect(photoRes.statusCode).toBe(200);
     expect(String(photoRes.headers['content-type'])).toContain('image/jpeg');
-    expect(Buffer.from(photoRes.rawPayload).length).toBe(fsSync.readFileSync(marriageFile).length);
+    const payload = Buffer.from(photoRes.rawPayload);
+    expect(payload.length).toBe(fsSync.readFileSync(marriageFile).length);
+    // Garante que o arquivo final foi salvo como JPEG real (magic bytes FF D8), e não WebP disfarçado
+    expect(payload[0]).toBe(0xff);
+    expect(payload[1]).toBe(0xd8);
   });
 
   it('recusar no admin marca a sugestão como REJECTED', async () => {

@@ -2469,19 +2469,24 @@ async function handleUploadMarriagePhotoFile(e) {
     e.target.value = '';
     return;
   }
-  if (file.size > 10 * 1024 * 1024) {
-    Api.showToast('A imagem enviada é muito grande! Compacte ela antes', '⚠️');
-    e.target.value = '';
-    return;
-  }
-
   Api.showLoading('💍 Enviando Foto...', 'Sua foto será enviada para aprovação da administração.');
   try {
+    let fileToSend = file;
+    if (typeof Api.compressImageFile === 'function') {
+      try {
+        fileToSend = await Api.compressImageFile(file, 1400, 1400, 0.88);
+      } catch (_) {}
+    }
+    if (fileToSend.size > 10 * 1024 * 1024) {
+      Api.showToast('A imagem enviada é muito grande! Compacte ela antes', '⚠️');
+      return;
+    }
+
     const formData = new FormData();
     formData.append('token', userSessionToken);
     formData.append('type', 'MARRIAGE_PHOTO');
     formData.append('characterId', charId);
-    formData.append('image', file, 'marriage_photo.jpg');
+    formData.append('image', fileToSend, 'marriage_photo.jpg');
 
     const res = await (Api.uploadWithProgress
       ? Api.uploadWithProgress(`/api/web/user/${encodeURIComponent(userPublicId)}/suggestions`, formData)
