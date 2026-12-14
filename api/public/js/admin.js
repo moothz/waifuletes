@@ -1234,6 +1234,27 @@ function createSuggestionItem(s) {
         </div>
       `;
     }
+  } else if (s.type === 'MARRIAGE_PHOTO') {
+    bodyContent = `
+      <div style="margin: 10px 0; background: #fdf2f8; border: 1.5px solid #ec4899; border-radius: 6px; padding: 12px;">
+        <div style="display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap;">
+          <div>
+            <span style="font-size: 12px; font-weight: 800; color: #ec4899; display: block; margin-bottom: 4px;">💍 Foto Enviada pelo Jogador:</span>
+            <div style="width: 110px; border: 2px solid #ec4899; border-radius: 4px; overflow: hidden; box-shadow: 2px 2px 0px #2d241e;">
+              <img src="${s.imageUrl}" style="width: 100%; display: block; object-fit: cover;">
+            </div>
+          </div>
+          <div style="flex: 1; min-width: 200px;">
+            <span style="background: #ec4899; color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 4px;">💍 SUGESTÃO: FOTO OFICIAL DE CASAMENTO</span>
+            <p style="font-size: 13px; color: #1e293b; margin-top: 6px;">O usuário casado com este personagem enviou uma foto própria para valer como <strong>foto oficial do casamento</strong> do casal.</p>
+            <p style="font-size: 13px; color: #475569; margin-top: 6px;"><strong>Comentário / Motivo:</strong> <em>"${escapeHtml(s.reason || 'Sem comentário')}"</em></p>
+            <div style="margin-top: 8px; font-size: 12px; color: #9d174d; font-weight: 600; background: #fce7f3; padding: 6px 10px; border-radius: 4px; border: 1px solid #fbcfe8;">
+              💡 Ao aceitar, esta foto passa a ser a foto oficial do casamento no site (sobrepõe a foto gerada pelas Ravenas; gerar uma nova foto depois desfaz o override).
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
   } else if (s.type === 'NEW_CHARACTER') {
     bodyContent = `
       <div style="margin: 10px 0; background: #fffdf5; border: 1.5px solid #2d241e; border-radius: 6px; padding: 12px;">

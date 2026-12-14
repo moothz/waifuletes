@@ -1281,6 +1281,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             }
 
             const updatedAt = json.data?.updatedAt || Date.now();
+            // A foto gerada agora vale: remove eventual foto personalizada local (sugestão MARRIAGE_PHOTO aprovada)
+            await haremService.removeCustomMarriagePhoto(char.id).catch(() => {});
             return reply.send({
               success: true,
               data: {
@@ -1391,6 +1393,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             }
 
             const updatedAt = json.data?.updatedAt || Date.now();
+            // A foto revertida agora vale: remove eventual foto personalizada local (sugestão MARRIAGE_PHOTO aprovada)
+            await haremService.removeCustomMarriagePhoto(ownedEntry.characterId).catch(() => {});
             return reply.send({
               success: true,
               data: {
@@ -1415,7 +1419,9 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
-   * Proxy de streaming da foto oficial de casamento (provida pela Ravena)
+   * Proxy de streaming da foto oficial de casamento.
+   * Foto personalizada local (sugestão MARRIAGE_PHOTO aprovada) tem prioridade;
+   * sem override local, faz proxy da foto gerada pela Ravena.
    */
   fastify.get('/api/web/marriage-photo/:characterId', {
     schema: {
@@ -1430,6 +1436,20 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
     handler: async (request, reply) => {
       const { characterId } = request.params as { characterId: string };
       const q = (request.query || {}) as { t?: string; v?: string };
+      const cacheControl = q.t || q.v ? 'no-cache, must-revalidate' : 'public, max-age=60, stale-while-revalidate=300';
+
+      // 1. Foto personalizada aprovada pela moderação (media/marriages/<characterId>.jpg)
+      const localPath = haremService.localMarriagePhotoPath(characterId);
+      try {
+        const localBuffer = await fs.readFile(localPath);
+        reply.header('Content-Type', 'image/jpeg');
+        reply.header('Cache-Control', cacheControl);
+        return reply.send(localBuffer);
+      } catch (_) {
+        // Sem override local: segue para o proxy da Ravena
+      }
+
+      // 2. Proxy da foto gerada pela Ravena AI
       const targetUrl = `${config.RAVENA_API_URL}/api/waifuletes/marriage-photo/${encodeURIComponent(characterId)}`;
 
       try {
@@ -1443,10 +1463,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
         const contentType = response.headers.get('content-type') || 'image/jpeg';
         reply.header('Content-Type', contentType);
-        reply.header(
-          'Cache-Control',
-          q.t || q.v ? 'no-cache, must-revalidate' : 'public, max-age=60, stale-while-revalidate=300'
-        );
+        reply.header('Cache-Control', cacheControl);
 
         const arrayBuffer = await response.arrayBuffer();
         return reply.send(Buffer.from(arrayBuffer));
@@ -3513,6 +3530,20 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               suggestion,
             },
           });
+        } else if (type === 'MARRIAGE_PHOTO') {
+          const suggestion = await suggestionService.submitMarriagePhotoSuggestion(
+            session.userId,
+            characterId,
+            imageBuffer,
+            reason
+          );
+          return reply.send({
+            success: true,
+            data: {
+              message: 'Sugestão de foto de casamento enviada para moderação!',
+              suggestion,
+            },
+          });
         } else if (type === 'RARITY') {
           const originCharacter = characterId ? await characterService.findCharacter(characterId) : null;
           const wasMarried = (characterId && originCharacter?.baseRarity !== 'LEGENDARY')
@@ -3881,6 +3912,24 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             message: act === 'DELETE'
               ? 'Sugestão de exclusão de foto enviada para moderação!'
               : (act === 'REPLACE' ? 'Sugestão de substituição de foto enviada para moderação!' : 'Sugestão de foto enviada com sucesso!'),
+            suggestion,
+          },
+        });
+      } else if (type === 'MARRIAGE_PHOTO') {
+        let buffer: Buffer | null = null;
+        if (imageBase64) {
+          buffer = Buffer.from(imageBase64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+        }
+        const suggestion = await suggestionService.submitMarriagePhotoSuggestion(
+          session.userId,
+          characterId,
+          buffer,
+          reason
+        );
+        return reply.send({
+          success: true,
+          data: {
+            message: 'Sugestão de foto de casamento enviada para moderação!',
             suggestion,
           },
         });

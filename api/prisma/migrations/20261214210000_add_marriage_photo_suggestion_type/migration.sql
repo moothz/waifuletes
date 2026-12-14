@@ -1,0 +1,2 @@
+-- AlterType
+ALTER TYPE "SuggestionType" ADD VALUE IF NOT EXISTS 'MARRIAGE_PHOTO';
