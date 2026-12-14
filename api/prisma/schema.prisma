@@ -316,6 +316,7 @@ enum SuggestionType {
   NEW_CHARACTER
   DELETE_CHARACTER
   EDIT
+  MARRIAGE_PHOTO
 }
 
 enum SuggestionStatus {

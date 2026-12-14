@@ -7,7 +7,7 @@ import { RarityAdvisorService } from './RarityAdvisorService.js';
 
 export interface SuggestionNotifyData {
   id: string;
-  type: 'RARITY' | 'IMAGE' | 'NEW_CHARACTER' | 'DELETE_CHARACTER' | 'EDIT';
+  type: 'RARITY' | 'IMAGE' | 'NEW_CHARACTER' | 'DELETE_CHARACTER' | 'EDIT' | 'MARRIAGE_PHOTO';
   characterId?: string | null;
   characterName?: string | null;
   series?: string | null;
@@ -167,6 +167,7 @@ export class TelegramNotificationService {
       if (data.type === 'RARITY') title = '⭐ <b>Sugestão de Alteração de Raridade!</b>';
       if (data.type === 'DELETE_CHARACTER') title = '🔞 <b>Denúncia de Personagem (Exclusão)!</b>';
       if (data.type === 'EDIT') title = '📝 <b>Sugestão de Edição de Dados do Personagem!</b>';
+      if (data.type === 'MARRIAGE_PHOTO') title = '💍 <b>Sugestão de Foto de Casamento!</b>';
 
       let text = `${title}\n\n`;
 
@@ -260,6 +261,8 @@ export class TelegramNotificationService {
           }
         } else if (data.type === 'DELETE_CHARACTER') {
           text += `🔞 <b>Ação Solicitada:</b> Remoção definitiva do personagem do catálogo\n`;
+        } else if (data.type === 'MARRIAGE_PHOTO') {
+          text += `💍 <b>Ação Proposta pelo Usuário:</b> Usar a foto enviada como foto oficial do casamento do casal\n`;
         }
       }
 

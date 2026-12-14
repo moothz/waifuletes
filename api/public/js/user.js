@@ -2322,9 +2322,11 @@ function renderChoosePhotoMarriageContainer(charId, marriageData) {
       <div style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
         <img id="choose-photo-marriage-preview-img" decoding="async" src="${marriageImgUrl}" style="width: 100px; height: 100px; object-fit: cover; border-radius: 6px; border: 2.5px solid ${marriageData.isPinned ? '#ec4899' : 'var(--border-retro)'}; box-shadow: var(--shadow-retro-sm);" onerror="handleImgError(this)">
         <div style="flex: 1; min-width: 160px;">
-          <div style="font-weight: 800; font-size: 13px; color: #ec4899;">Foto Oficial do Casal 💍</div>
+          <div style="font-weight: 800; font-size: 13px; color: #ec4899;">Foto Oficial do Casal 💍${marriageData.source === 'custom' ? ' <span style="background: #ec4899; color: #fff; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 3px; margin-left: 4px;">Personalizada</span>' : ''}</div>
           <p style="font-size: 11px; color: var(--text-muted); margin: 3px 0 8px 0;">
-            Gerada pelas Ravenas no momento do casamento ou via comando <code>!mu-foto</code>.
+            ${marriageData.source === 'custom'
+              ? 'Foto enviada por você e aprovada pela administração.'
+              : 'Gerada pelas Ravenas no momento do casamento ou via comando <code>!mu-foto</code>.'}
           </p>
           <button class="btn-retro btn-sm ${marriageData.isPinned ? 'btn-pink' : 'btn-gold'}" style="font-weight: 800;" onclick="submitPinnedPhoto('marriage')">
             ${marriageData.isPinned ? '✓ Foto Fixa Atual' : 'Fixar Foto do Casamento'}
@@ -2451,6 +2453,58 @@ async function handleChoosePhotoGenerateOrUndo() {
   }
 }
 
+function triggerUploadMarriagePhoto() {
+  const input = document.getElementById('upload-marriage-photo-input');
+  if (input) {
+    input.value = '';
+    input.click();
+  }
+}
+
+async function handleUploadMarriagePhotoFile(e) {
+  const file = e.target.files?.[0];
+  const charId = currentChoosePhotoCharId;
+  if (!file) return;
+  if (!charId) {
+    e.target.value = '';
+    return;
+  }
+  Api.showLoading('💍 Enviando Foto...', 'Sua foto será enviada para aprovação da administração.');
+  try {
+    let fileToSend = file;
+    if (typeof Api.compressImageFile === 'function') {
+      try {
+        fileToSend = await Api.compressImageFile(file, 1400, 1400, 0.88);
+      } catch (_) {}
+    }
+    if (fileToSend.size > 10 * 1024 * 1024) {
+      Api.showToast('A imagem enviada é muito grande! Compacte ela antes', '⚠️');
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('token', userSessionToken);
+    formData.append('type', 'MARRIAGE_PHOTO');
+    formData.append('characterId', charId);
+    formData.append('image', fileToSend, 'marriage_photo.jpg');
+
+    const res = await (Api.uploadWithProgress
+      ? Api.uploadWithProgress(`/api/web/user/${encodeURIComponent(userPublicId)}/suggestions`, formData)
+      : Api.post(`/api/web/user/${encodeURIComponent(userPublicId)}/suggestions`, formData));
+
+    if (res?.success) {
+      Api.showToast('💍 Foto enviada! A administração vai avaliar e ela poderá virar a foto oficial do casamento.', '✅');
+    } else {
+      Api.showToast(res?.error?.message || 'Falha ao enviar a foto.', '❌');
+    }
+  } catch (err) {
+    Api.showToast(err?.message || 'Erro de comunicação ao enviar a foto.', '❌');
+  } finally {
+    Api.hideLoading(true);
+    e.target.value = '';
+  }
+}
+
 async function openChoosePhotoModal(charId) {
   currentChoosePhotoCharId = charId;
   currentChoosePhotoCanUndo = false;
@@ -2493,6 +2547,17 @@ async function openChoosePhotoModal(charId) {
     const btnNewPhoto = document.getElementById('btn-copy-new-photo-cmd');
     if (btnNewPhoto) {
       btnNewPhoto.onclick = () => copyTextToClipboard(data.marriage?.newPhotoCommand || `!mu-foto nova ${charId}`);
+    }
+
+    // Botão verde "Enviar Foto": upload de foto personalizada para a foto oficial do casamento
+    const btnUploadMarriagePhoto = document.getElementById('btn-upload-marriage-photo');
+    if (btnUploadMarriagePhoto) {
+      btnUploadMarriagePhoto.onclick = () => triggerUploadMarriagePhoto();
+    }
+    const uploadMarriageInput = document.getElementById('upload-marriage-photo-input');
+    if (uploadMarriageInput && !uploadMarriageInput.dataset.bound) {
+      uploadMarriageInput.dataset.bound = '1';
+      uploadMarriageInput.addEventListener('change', handleUploadMarriagePhotoFile);
     }
 
     // Fotos do catálogo
@@ -5121,6 +5186,7 @@ async function loadUserSuggestions() {
       NEW_CHARACTER: '✨ Novo Personagem',
       DELETE_CHARACTER: '🔞 Denúncia / Remoção',
       EDIT: '📝 Edição de Dados',
+      MARRIAGE_PHOTO: '💍 Foto Casamento',
     };
 
     const statusBadges = {
@@ -5146,6 +5212,12 @@ async function loadUserSuggestions() {
         if (s.type === 'RARITY') detail += ` &rarr; Nova: ${escapeHtml(s.suggestedRarity || '')}`;
         if (s.type === 'IMAGE') {
           detail += ` &rarr; Sugestão de Foto`;
+          if (imgUrl) {
+            detail += ` <a href="${escapeHtml(imgUrl)}" target="_blank" rel="noopener noreferrer" style="margin-left: 6px; text-decoration: underline; font-size: 11px;">[Ver foto]</a>`;
+          }
+        }
+        if (s.type === 'MARRIAGE_PHOTO') {
+          detail += ` &rarr; Foto oficial de casamento personalizada`;
           if (imgUrl) {
             detail += ` <a href="${escapeHtml(imgUrl)}" target="_blank" rel="noopener noreferrer" style="margin-left: 6px; text-decoration: underline; font-size: 11px;">[Ver foto]</a>`;
           }
