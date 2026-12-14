@@ -6761,6 +6761,9 @@ async function openViewOffersModal(listingId, characterName) {
         if (Array.isArray(offered.farmItems) && offered.farmItems.length > 0) {
           parts.push(`<div><strong>Itens de Fazenda:</strong> ${offered.farmItems.map(it => `${Number(it.amount) || 0}x ${escapeHtml(it.name || it.itemId)}`).join(', ')}</div>`);
         }
+        if (Array.isArray(offered.shopItems) && offered.shopItems.length > 0) {
+          parts.push(`<div><strong>Itens Estéticos (borda/fundo):</strong> ${offered.shopItems.map(it => `${Number(it.amount) || 0}x ${escapeHtml(it.name || it.itemId)}`).join(', ')}</div>`);
+        }
         const zinthosVal = offerAmount(offered.zinthos);
         if (zinthosVal !== 0) {
           if (zinthosVal > 0) {
@@ -7194,6 +7197,7 @@ function resetLiveBuyerInventory() {
   liveBuyerInventory = emptyBuyerInventory();
   window.activeBuffGroups = [];
   window.activeFarmItems = [];
+  window.activeShopItems = [];
 }
 
 function updateOfferRunasQuote() {
@@ -7377,6 +7381,9 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
   const farmList = document.getElementById('offer-farm-list');
   if (farmList) farmList.innerHTML = '<div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;"><i class="fas fa-spinner fa-spin"></i> Carregando itens da fazenda ao vivo...</div>';
 
+  const shopList = document.getElementById('offer-shop-items-list');
+  if (shopList) shopList.innerHTML = '<div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;"><i class="fas fa-spinner fa-spin"></i> Carregando itens estéticos ao vivo...</div>';
+
   openModal('modal-market-offer');
 
   resetLiveBuyerInventory();
@@ -7520,6 +7527,50 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
           }).join('');
         }
       }
+
+      // 5. Popula Itens Estéticos do inventário da Lojinha (bordas e planos de fundo; consumíveis fora)
+      if (shopList) {
+        const rawShopItems = Array.isArray(liveBuyerInventory.shopItems) ? liveBuyerInventory.shopItems : [];
+        const offerableShopItems = rawShopItems
+          .filter(it => it && (it.category === 'BORDER' || it.category === 'BACKGROUND') && Number(it.availableCount ?? it.quantity ?? 0) > 0)
+          .sort((a, b) => (a.category === b.category ? String(a.name || '').localeCompare(String(b.name || '')) : String(a.category).localeCompare(String(b.category))));
+
+        window.activeShopItems = offerableShopItems;
+
+        if (offerableShopItems.length === 0) {
+          shopList.innerHTML = '<div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;">Nenhuma borda ou plano de fundo disponível para ofertar. Compre na Lojinha para ter itens de troca.</div>';
+        } else {
+          shopList.innerHTML = offerableShopItems.map((it, idx) => {
+            const maxQty = Math.max(1, Math.floor(Number(it.availableCount ?? it.quantity) || 1));
+            const isBorder = it.category === 'BORDER';
+            const borderColor = isBorder ? '#f59e0b' : '#38bdf8';
+            const icon = isBorder ? '🖼️' : '🎨';
+            const typeLabel = isBorder ? 'Borda' : 'Plano de fundo';
+            const equippedNote = isBorder && Number(it.equippedCount || 0) > 0
+              ? `<div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;"><strong>${Number(it.equippedCount)}</strong> em uso em waifus (não podem ser ofertadas)</div>`
+              : '';
+            return `
+              <div style="display: flex; align-items: center; justify-content: space-between; border: 2px solid ${borderColor}; padding: 8px 12px; border-radius: 4px; background: var(--bg-card); font-size: 12px;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  ${it.imageUrl ? `<img decoding="async" src="${escapeHtml(it.imageUrl)}" alt="" style="width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1px solid ${borderColor};" loading="lazy" onerror="this.style.display='none'">` : icon}
+                  <div>
+                    ${icon} <strong>${escapeHtml(it.name || it.itemId)}</strong>
+                    <span class="badge-tag" style="font-size: 10px; margin-left: 6px; padding: 1px 6px; border: 1px solid ${borderColor}; color: ${borderColor};">${typeLabel}</span>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;">Disponíveis para oferta: <strong>${maxQty}</strong></div>
+                    ${equippedNote}
+                  </div>
+                </div>
+                <div class="retro-qty-control" style="display: flex; gap: 4px; align-items: center;">
+                  <button type="button" class="btn-retro btn-sm" onclick="adjustOfferShopQty(${idx}, -1, ${maxQty})">-</button>
+                  <input type="number" min="0" max="${maxQty}" id="shop-qty-${idx}" value="0" style="width: 55px; text-align: center;" oninput="onInputOfferShopQty(${idx}, ${maxQty})">
+                  <button type="button" class="btn-retro btn-sm" onclick="adjustOfferShopQty(${idx}, 1, ${maxQty})">+</button>
+                  <button type="button" class="btn-retro btn-sm btn-gold" onclick="setOfferShopAll(${idx}, ${maxQty})" title="Oferecer tudo">Tudo</button>
+                </div>
+              </div>
+            `;
+          }).join('');
+        }
+      }
     } else {
       throw new Error(res.error?.message || 'Falha ao buscar inventário');
     }
@@ -7530,6 +7581,7 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
     if (petalitasBalanceEl) petalitasBalanceEl.textContent = '0';
     if (buffsList) buffsList.innerHTML = '<div style="font-size: 12px; color: var(--accent-red); padding: 12px; text-align: center;">Não foi possível carregar buffs ao vivo.</div>';
     if (farmList) farmList.innerHTML = '<div style="font-size: 12px; color: var(--accent-red); padding: 12px; text-align: center;">Não foi possível carregar itens da fazenda ao vivo.</div>';
+    if (shopList) shopList.innerHTML = '<div style="font-size: 12px; color: var(--accent-red); padding: 12px; text-align: center;">Não foi possível carregar itens estéticos ao vivo.</div>';
   }
 }
 
@@ -7778,6 +7830,28 @@ function onInputOfferFarmQty(farmIdx, max) {
   else if (val > max) input.value = max;
 }
 
+function adjustOfferShopQty(shopIdx, delta, max) {
+  const input = document.getElementById(`shop-qty-${shopIdx}`);
+  if (!input) return;
+  let val = parseInt(input.value, 10) || 0;
+  val = Math.max(0, Math.min(max, val + delta));
+  input.value = val;
+}
+
+function setOfferShopAll(shopIdx, max) {
+  const input = document.getElementById(`shop-qty-${shopIdx}`);
+  if (input) input.value = Math.max(0, max);
+}
+
+function onInputOfferShopQty(shopIdx, max) {
+  const input = document.getElementById(`shop-qty-${shopIdx}`);
+  if (!input) return;
+  let val = parseInt(input.value, 10);
+  if (isNaN(val)) return;
+  if (val < 0) input.value = 0;
+  else if (val > max) input.value = max;
+}
+
 function getSelectedOfferWaifusWithKeys() {
   return Array.from(document.querySelectorAll('input[name="offer-waifu-cb"]:checked')).map(cb => {
     const keys = Number(cb.dataset?.keys || cb.getAttribute('data-keys') || 1);
@@ -7876,6 +7950,21 @@ async function submitMarketOffer() {
     });
   }
 
+  const shopItems = [];
+  if (Array.isArray(window.activeShopItems)) {
+    window.activeShopItems.forEach((it, idx) => {
+      const qtyInput = document.getElementById(`shop-qty-${idx}`);
+      const qty = parseInt(qtyInput?.value, 10) || 0;
+      if (qty > 0) {
+        shopItems.push({
+          itemId: it.itemId,
+          name: it.name || it.itemId,
+          amount: qty,
+        });
+      }
+    });
+  }
+
   // Moedas: inteiros >= 0. Valores negativos/inválidos bloqueiam o envio;
   // frações são truncadas (e o campo é atualizado com o valor enviado).
   const amountFields = [
@@ -7904,8 +7993,8 @@ async function submitMarketOffer() {
   const runas = amounts.Runas;
   const petalitas = amounts.Petalitas;
 
-  if (!isFree && selectedWaifuIds.length === 0 && selectedBuffs.length === 0 && farmItems.length === 0 && zinthos <= 0 && runas <= 0 && petalitas <= 0) {
-    Api.showToast('Selecione ao menos um item, waifu, Zinthos, Runas ou Petalitas para oferecer (ou marque "Pedir de graça").', '⚠️');
+  if (!isFree && selectedWaifuIds.length === 0 && selectedBuffs.length === 0 && farmItems.length === 0 && shopItems.length === 0 && zinthos <= 0 && runas <= 0 && petalitas <= 0) {
+    Api.showToast('Selecione ao menos um item, waifu, Zinthos, Runas, Petalitas ou item estético para oferecer (ou marque "Pedir de graça").', '⚠️');
     return;
   }
 
@@ -7939,6 +8028,12 @@ async function submitMarketOffer() {
         details.push({
           label: 'Fazenda',
           value: farmItems.map(it => `${it.amount}x ${it.name}`).join(', '),
+        });
+      }
+      if (shopItems.length > 0) {
+        details.push({
+          label: 'Itens estéticos',
+          value: shopItems.map(it => `${it.amount}x ${it.name}`).join(', '),
         });
       }
     }
@@ -7984,6 +8079,7 @@ async function submitMarketOffer() {
         fishingBuffs: selectedBuffs,
         fishingBuffIds: selectedBuffs.map(b => b.id),
         farmItems,
+        shopItems,
       },
     });
 
@@ -8104,6 +8200,10 @@ function renderMySentOffersPage() {
       if (Array.isArray(offered.farmItems) && offered.farmItems.length > 0) {
         const farmCount = offered.farmItems.reduce((acc, it) => acc + (Number(it.amount) || 1), 0);
         parts.push(`${farmCount} item(ns) da fazenda`);
+      }
+      if (Array.isArray(offered.shopItems) && offered.shopItems.length > 0) {
+        const shopCount = offered.shopItems.reduce((acc, it) => acc + (Number(it.amount) || 1), 0);
+        parts.push(`${shopCount} item(ns) estético(s)`);
       }
       const zinthosVal = offerAmount(offered.zinthos);
       if (zinthosVal !== 0) parts.push(formatOfferCurrencyText(zinthosVal, '🪙', 'zinthos'));

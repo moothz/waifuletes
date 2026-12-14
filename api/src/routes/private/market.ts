@@ -23,6 +23,7 @@ export const privateMarketRoutes: FastifyPluginAsync = async (fastify) => {
       body: {
         type: 'object',
         required: ['userId', 'characterId', 'interest'],
+        additionalProperties: false,
         properties: {
           userId: { type: 'string' },
           characterId: { type: 'string' },

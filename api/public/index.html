@@ -32,7 +32,10 @@
             try { localStorage.setItem('waifu_user_public_id', publicId); } catch(e){}
           }
           if (publicId && token) {
-            window.location.replace('/user/' + encodeURIComponent(publicId));
+            var target = '/user/' + encodeURIComponent(publicId) + (window.location.search || '');
+            var qParam = sp.get('q') || sp.get('search') || sp.get('serie') || sp.get('series') || '';
+            if (qParam.trim()) target += '#catalogo/personagens';
+            window.location.replace(target);
           }
         }
       } catch (e) {}
