@@ -17,6 +17,7 @@ export interface CreateOfferData {
     fishingBuffs?: Array<{ id: number; originalName?: string; type?: string; description?: string }>;
     fishingBuffIds?: number[];
     farmItems?: Array<{ itemId: string; name?: string; amount: number }>;
+    shopItems?: Array<{ itemId: string; name?: string; amount: number }>;
     isFree?: boolean;
   };
 }
@@ -118,29 +119,11 @@ export class MarketService {
   }
 
   /**
-   * Formata um ShopItem para exposição nos classificados (sem dados internos).
+   * Cria um novo anúncio de venda nos classificados
    */
-  private formatShopItem(item: any) {
-    if (!item) return null;
-    return {
-      id: item.id,
-      name: item.name,
-      description: item.description ?? null,
-      category: item.category,
-      imageUrl: item.imageUrl ?? null,
-    };
-  }
-
-  /**
-   * Cria um novo anúncio de venda nos classificados (personagem ou item estético da Lojinha)
-   */
-  async createListing(userId: string, characterId: string | null | undefined, interest: string, options?: { itemId?: string }) {
-    const itemId = options?.itemId?.trim();
-    if (itemId) {
-      return this.createItemListing(userId, itemId, interest);
-    }
+  async createListing(userId: string, characterId: string, interest: string) {
     if (!characterId || !interest?.trim()) {
-      throw new DomainError('INVALID_INPUT', 'Personagem, item e interesse de troca são obrigatórios.');
+      throw new DomainError('INVALID_INPUT', 'Personagem e interesse de troca são obrigatórios.');
     }
 
     // 1. Checa se o usuário realmente tem o personagem no harém
@@ -235,63 +218,6 @@ export class MarketService {
   }
 
   /**
-   * Cria um anúncio de item estético (borda ou plano de fundo) nos classificados.
-   * Consumíveis não são ofertáveis. O anúncio transfere 1 unidade do inventário do vendedor.
-   */
-  private async createItemListing(userId: string, itemId: string, interest: string) {
-    return withBusinessSpan(
-      'market listing.create',
-      { 'waifu.user.id': userIdAttr(userId) },
-      async (span) => {
-        if (!interest?.trim()) {
-          throw new DomainError('INVALID_INPUT', 'Item e interesse de troca são obrigatórios.');
-        }
-
-        const item = await this.prisma.shopItem.findUnique({ where: { id: itemId } });
-        if (!item || !item.isActive) {
-          throw new DomainError('ITEM_NOT_FOUND', 'Item da Lojinha não encontrado ou indisponível.');
-        }
-        if (item.category === 'CONSUMABLE') {
-          throw new DomainError('CONSUMABLE_NOT_LISTABLE', 'Consumíveis não podem ser anunciados nos classificados. Apenas bordas e planos de fundo.');
-        }
-
-        const inventory = await this.prisma.userInventory.findUnique({
-          where: { userId_itemId: { userId, itemId } },
-        });
-        if (!inventory || inventory.quantity < 1) {
-          throw new DomainError('NOT_IN_INVENTORY', `Você não possui "${item.name}" no inventário para anunciar.`);
-        }
-
-        const existingListing = await this.prisma.marketListing.findFirst({
-          where: { userId, itemId, status: ListingStatus.ACTIVE },
-        });
-        if (existingListing) {
-          throw new DomainError('ALREADY_LISTED', 'Este item já possui um anúncio ativo nos classificados.');
-        }
-
-        const listing = await this.prisma.marketListing.create({
-          data: {
-            userId,
-            itemId,
-            interest: interest.trim(),
-            status: ListingStatus.ACTIVE,
-          },
-          include: {
-            item: true,
-            user: { select: { name: true, publicId: true } },
-          },
-        });
-
-        setAttrs({ 'waifu.market.listing_type': 'item', 'waifu.market.item_category': item.category });
-        return {
-          ...listing,
-          item: this.formatShopItem(listing.item),
-        };
-      }
-    );
-  }
-
-  /**
    * Cancela um anúncio criado pelo próprio usuário
    */
   async cancelListing(userId: string, listingId: string) {
@@ -354,7 +280,6 @@ export class MarketService {
           OR: [
             { character: { name: { contains: term, mode: 'insensitive' } } },
             { character: { series: { contains: term, mode: 'insensitive' } } },
-            { item: { name: { contains: term, mode: 'insensitive' } } },
             { interest: { contains: term, mode: 'insensitive' } },
           ],
         }));
@@ -363,7 +288,6 @@ export class MarketService {
         where.OR = [
           { character: { name: { contains: term, mode: 'insensitive' } } },
           { character: { series: { contains: term, mode: 'insensitive' } } },
-          { item: { name: { contains: term, mode: 'insensitive' } } },
           { interest: { contains: term, mode: 'insensitive' } },
         ];
       }
@@ -371,8 +295,7 @@ export class MarketService {
 
     let orderBy: any = { createdAt: 'desc' };
     if (options.sortBy === 'popularity') {
-      // Anúncios de item não têm personagem/claimCount: ordenação em memória mantém itens por último
-      orderBy = { createdAt: 'desc' };
+      orderBy = [{ character: { claimCount: 'desc' } }, { createdAt: 'desc' }];
     }
 
     const [total, listings] = await Promise.all([
@@ -386,7 +309,6 @@ export class MarketService {
           user: {
             select: { id: true, name: true, publicId: true },
           },
-          item: true,
           character: {
             include: {
               _count: {
@@ -404,9 +326,9 @@ export class MarketService {
     // Ordenação secundária por raridade, wishlist ou popularidade em memória se solicitado
     let sorted = listings;
     if (options.sortBy === 'wishlist') {
-      sorted = [...listings].sort((a, b) => (b.character?._count?.wishlists || 0) - (a.character?._count?.wishlists || 0));
+      sorted = [...listings].sort((a, b) => (b.character._count.wishlists || 0) - (a.character._count.wishlists || 0));
     } else if (options.sortBy === 'popularity') {
-      sorted = [...listings].sort((a, b) => (b.character?.claimCount || 0) - (a.character?.claimCount || 0));
+      sorted = [...listings].sort((a, b) => (b.character.claimCount || 0) - (a.character.claimCount || 0));
     } else if (options.sortBy === 'rarity') {
       const rarityRank: Record<string, number> = {
         MYTHIC: 6,
@@ -417,22 +339,16 @@ export class MarketService {
         COMMON: 1,
       };
       sorted = [...listings].sort((a, b) => {
-        const scoreB = b.character ? (b.character.isMythic ? rarityRank.MYTHIC : rarityRank[b.character.baseRarity] || 0) : -1;
-        const scoreA = a.character ? (a.character.isMythic ? rarityRank.MYTHIC : rarityRank[a.character.baseRarity] || 0) : -1;
+        const scoreB = b.character.isMythic ? rarityRank.MYTHIC : rarityRank[b.character.baseRarity] || 0;
+        const scoreA = a.character.isMythic ? rarityRank.MYTHIC : rarityRank[a.character.baseRarity] || 0;
         if (scoreB !== scoreA) return scoreB - scoreA;
-        const kB = (b.character as any)?.haremEntries?.find((h: any) => h.userId === b.userId)?.keys || 1;
-        const kA = (a.character as any)?.haremEntries?.find((h: any) => h.userId === a.userId)?.keys || 1;
+        const kB = (b.character as any).haremEntries?.find((h: any) => h.userId === b.userId)?.keys || 1;
+        const kA = (a.character as any).haremEntries?.find((h: any) => h.userId === a.userId)?.keys || 1;
         return kB - kA;
       });
     }
 
     const formattedListings = sorted.map((l) => {
-      if (l.item) {
-        return {
-          ...l,
-          item: this.formatShopItem(l.item),
-        };
-      }
       const ownerHarem = (l.character as any).haremEntries?.find((h: any) => h.userId === l.userId);
       const keys = ownerHarem?.keys || 1;
       const isSoulmate = keys >= 10;
@@ -464,7 +380,6 @@ export class MarketService {
       where: { userId, status: ListingStatus.ACTIVE },
       orderBy: { createdAt: 'desc' },
       include: {
-        item: true,
         character: {
           include: {
             haremEntries: {
@@ -488,12 +403,6 @@ export class MarketService {
     });
 
     return listings.map((l) => {
-      if (l.item) {
-        return {
-          ...l,
-          item: this.formatShopItem(l.item),
-        };
-      }
       const keys = (l.character as any).haremEntries?.[0]?.keys || 1;
       const isSoulmate = keys >= 10;
       return {
@@ -572,7 +481,6 @@ export class MarketService {
         listing: {
           include: {
             character: true,
-            item: true,
             user: { select: { id: true, name: true, publicId: true } },
           },
         },
@@ -584,7 +492,6 @@ export class MarketService {
       listing: {
         ...o.listing,
         character: this.formatCharacter(o.listing.character),
-        item: this.formatShopItem(o.listing.item),
       },
     }));
   }
@@ -656,7 +563,7 @@ export class MarketService {
       orderBy: { createdAt: 'desc' },
       include: {
         buyer: { select: { id: true, name: true, publicId: true } },
-        listing: { include: { character: true, item: true } },
+        listing: { include: { character: true } },
       },
     });
 
@@ -665,7 +572,6 @@ export class MarketService {
       listing: {
         ...o.listing,
         character: this.formatCharacter(o.listing.character),
-        item: this.formatShopItem(o.listing.item),
       },
     }));
   }
@@ -732,6 +638,22 @@ export class MarketService {
     }
     if (farmMap.size > 50) invalid('Você pode ofertar no máximo 50 itens da fazenda diferentes por proposta.');
 
+    const shopMap = new Map<string, { itemId: string; name?: string; amount: number }>();
+    if (Array.isArray(items.shopItems)) {
+      for (const it of items.shopItems) {
+        const itemId = String(it?.itemId || '').trim();
+        if (!itemId) invalid('Item estético sem identificador.');
+        const amount = posInt(it?.amount ?? it?.quantity, 'itens estéticos');
+        const prev = shopMap.get(itemId);
+        shopMap.set(itemId, {
+          itemId,
+          name: typeof it?.name === 'string' ? it.name.slice(0, 80) : prev?.name,
+          amount: (prev?.amount || 0) + amount,
+        });
+      }
+    }
+    if (shopMap.size > 20) invalid('Você pode ofertar no máximo 20 itens estéticos diferentes por proposta.');
+
     return {
       isFree: Boolean(items.isFree),
       zinthos: nonNegInt(items.zinthos, 'Zinthos'),
@@ -742,6 +664,7 @@ export class MarketService {
       fishingBuffs,
       fishingBuffIds: [...buffIdSet],
       farmItems: [...farmMap.values()],
+      shopItems: [...shopMap.values()],
     };
   }
 
@@ -755,7 +678,7 @@ export class MarketService {
     data = { ...data, offeredItems: this.sanitizeOfferedItems(data?.offeredItems) };
     const listing = await this.prisma.marketListing.findUnique({
       where: { id: listingId },
-      include: { character: true, item: true },
+      include: { character: true },
     });
 
     if (!listing || listing.status !== ListingStatus.ACTIVE) {
@@ -778,8 +701,7 @@ export class MarketService {
     }
 
     // Valida cota diária de trocas/casamento para o comprador receber o personagem anunciado.
-    // Anúncios de item estético (borda/fundo) não consomem cota de casamento.
-    if (this.cooldownService && listing.character) {
+    if (this.cooldownService) {
       const buyerCharRarity = (listing.character.baseRarity || 'COMMON') as Rarity;
       const buyerCheck = await this.cooldownService.canMarryDaily(buyerId, buyerCharRarity, true);
       if (!buyerCheck.allowed) {
@@ -915,6 +837,55 @@ export class MarketService {
       }
     }
 
+    // Valida itens estéticos ofertados (bordas e planos de fundo do inventário local da Lojinha).
+    // Consumíveis não são ofertáveis; o comprador precisa ter a quantidade disponível (descontando bordas equipadas).
+    const offeredShopItems: Array<{ itemId: string; name?: string; amount: number }> = Array.isArray(data.offeredItems?.shopItems)
+      ? data.offeredItems.shopItems
+      : [];
+    if (offeredShopItems.length > 0) {
+      const shopItemIds = offeredShopItems.map((it) => it.itemId);
+      const [shopItems, buyerInventory, equippedBorders] = await Promise.all([
+        this.prisma.shopItem.findMany({
+          where: { id: { in: shopItemIds } },
+        }),
+        this.prisma.userInventory.findMany({
+          where: { userId: buyerId, itemId: { in: shopItemIds } },
+        }),
+        this.prisma.haremEntry.groupBy({
+          by: ['equippedBorderId'],
+          where: { userId: buyerId, equippedBorderId: { in: shopItemIds } },
+          _count: { _all: true },
+        }),
+      ]);
+      const shopItemMap = new Map(shopItems.map((it) => [it.id, it]));
+      const inventoryMap = new Map(buyerInventory.map((inv) => [inv.itemId, inv.quantity]));
+      const equippedMap = new Map<string, number>();
+      for (const row of equippedBorders) {
+        if (row.equippedBorderId) equippedMap.set(row.equippedBorderId, row._count._all);
+      }
+      for (const reqItem of offeredShopItems) {
+        const item = shopItemMap.get(reqItem.itemId);
+        if (!item || !item.isActive) {
+          throw new DomainError('ITEM_NOT_FOUND', `Item estético (${reqItem.name || reqItem.itemId}) não encontrado ou indisponível na Lojinha.`);
+        }
+        if (!LISTABLE_SHOP_CATEGORIES.includes(item.category as (typeof LISTABLE_SHOP_CATEGORIES)[number])) {
+          throw new DomainError('CONSUMABLE_NOT_OFFERABLE', 'Consumíveis não podem ser ofertados nos classificados. Apenas bordas e planos de fundo.');
+        }
+        const currentQty = inventoryMap.get(reqItem.itemId) || 0;
+        const equippedQty = item.category === 'BORDER' ? (equippedMap.get(reqItem.itemId) || 0) : 0;
+        const availableQty = Math.max(0, currentQty - equippedQty);
+        if (availableQty < reqItem.amount) {
+          throw new DomainError(
+            'INSUFFICIENT_SHOP_ITEMS',
+            equippedQty > 0
+              ? `Item estético insuficiente (${item.name}: você possui ${availableQty} disponível(is) — ${equippedQty} em uso em waifus — e tentou ofertar ${reqItem.amount}).`
+              : `Item estético insuficiente (${item.name}: você possui ${currentQty}, tentou ofertar ${reqItem.amount}).`
+          );
+        }
+      }
+      setAttrs({ 'waifu.market.offered_shop_items': offeredShopItems.length });
+    }
+
     const offer = await this.prisma.marketOffer.create({
       data: {
         listingId,
@@ -926,11 +897,11 @@ export class MarketService {
         notifiedSeller: false,
       },
       include: {
-        listing: { include: { character: true, item: true } },
+        listing: { include: { character: true } },
       },
     });
 
-    const listingLabel = listing.character?.name || listing.item?.name || 'seu anúncio';
+    const listingLabel = listing.character.name;
     const buyerUser = await this.prisma.user.findUnique({ where: { id: buyerId }, select: { name: true, publicId: true } });
     this.notificationService
       .notifyMarketEvent(
@@ -1088,7 +1059,7 @@ export class MarketService {
     const offer = await this.prisma.marketOffer.findUnique({
       where: { id: offerId },
       include: {
-        listing: { include: { character: true, item: true, user: { select: { name: true, publicId: true } } } },
+        listing: { include: { character: true, user: { select: { name: true, publicId: true } } } },
         buyer: true,
       },
     });
@@ -1121,7 +1092,6 @@ export class MarketService {
     }
 
     const listing = offer.listing;
-    const isItemListed = Boolean(listing.item);
     // Relê o status do anúncio depois da trava (o include acima pode estar defasado)
     const freshListing = await this.prisma.marketListing.findUnique({
       where: { id: listing.id },
@@ -1148,7 +1118,7 @@ export class MarketService {
       );
     }
 
-    if (!isItemListed && (listing.character?.isMythic || (listing.character as any)?.baseRarity === 'MYTHIC')) {
+    if (listing.character.isMythic || (listing.character as any).baseRarity === 'MYTHIC') {
       await this.prisma.marketListing.update({
         where: { id: listing.id },
         data: { status: ListingStatus.CANCELLED },
@@ -1161,41 +1131,22 @@ export class MarketService {
       throw new DomainError('CANNOT_TRADE_MYTHIC', 'Personagens Míticos pertencem exclusivamente ao seu criador e não podem ser negociados nos classificados.');
     }
 
-    // 1. Valida se o Vendedor ainda possui o personagem anunciado (ou o item do inventário, nos anúncios de borda/fundo)
-    if (isItemListed) {
-      const sellerInventory = await this.prisma.userInventory.findUnique({
-        where: { userId_itemId: { userId: sellerId, itemId: listing.itemId as string } },
-      });
+    // 1. Valida se o Vendedor ainda possui o personagem anunciado
+    const sellerHarem = await this.prisma.haremEntry.findFirst({
+      where: { userId: sellerId, characterId: listing.characterId },
+    });
 
-      if (!sellerInventory || sellerInventory.quantity < 1) {
-        await this.prisma.marketListing.update({
-          where: { id: listing.id },
-          data: { status: ListingStatus.CANCELLED },
-        });
-        await this.prisma.marketOffer.updateMany({
-          where: { id: offer.id, status: OfferStatus.PROCESSING },
-          data: UNLISTED_OFFER_REJECTION_DATA,
-        });
-        await rejectPendingOffersForListings(this.prisma, [listing.id], offer.id);
-        throw new DomainError('SELLER_LOST_ITEM', 'Você não possui mais este item no inventário.');
-      }
-    } else {
-      const sellerHarem = await this.prisma.haremEntry.findFirst({
-        where: { userId: sellerId, characterId: listing.characterId as string },
+    if (!sellerHarem) {
+      await this.prisma.marketListing.update({
+        where: { id: listing.id },
+        data: { status: ListingStatus.CANCELLED },
       });
-
-      if (!sellerHarem) {
-        await this.prisma.marketListing.update({
-          where: { id: listing.id },
-          data: { status: ListingStatus.CANCELLED },
-        });
-        await this.prisma.marketOffer.updateMany({
-          where: { id: offer.id, status: OfferStatus.PROCESSING },
-          data: UNLISTED_OFFER_REJECTION_DATA,
-        });
-        await rejectPendingOffersForListings(this.prisma, [listing.id], offer.id);
-        throw new DomainError('SELLER_LOST_WAIFU', 'Você não possui mais o personagem deste anúncio.');
-      }
+      await this.prisma.marketOffer.updateMany({
+        where: { id: offer.id, status: OfferStatus.PROCESSING },
+        data: UNLISTED_OFFER_REJECTION_DATA,
+      });
+      await rejectPendingOffersForListings(this.prisma, [listing.id], offer.id);
+      throw new DomainError('SELLER_LOST_WAIFU', 'Você não possui mais o personagem deste anúncio.');
     }
 
     // 2. Valida se o Comprador ainda possui as Waifus ofertadas
@@ -1248,10 +1199,53 @@ export class MarketService {
       }
     }
 
+    // 2.05. Valida se o Comprador ainda possui os Itens Estéticos ofertados (descontando bordas equipadas)
+    const offeredShopItems: Array<{ itemId: string; name?: string; amount: number }> = Array.isArray((offer.offeredItems as any)?.shopItems)
+      ? (offer.offeredItems as any).shopItems
+      : [];
+    if (offeredShopItems.length > 0) {
+      const shopItemIds = offeredShopItems.map((it) => it.itemId);
+      const [buyerInventory, equippedBorders] = await Promise.all([
+        this.prisma.userInventory.findMany({
+          where: { userId: offer.buyerId, itemId: { in: shopItemIds } },
+        }),
+        this.prisma.haremEntry.groupBy({
+          by: ['equippedBorderId'],
+          where: { userId: offer.buyerId, equippedBorderId: { in: shopItemIds } },
+          _count: { _all: true },
+        }),
+      ]);
+      const inventoryMap = new Map(buyerInventory.map((inv) => [inv.itemId, inv.quantity]));
+      const equippedMap = new Map<string, number>();
+      for (const row of equippedBorders) {
+        if (row.equippedBorderId) equippedMap.set(row.equippedBorderId, row._count._all);
+      }
+      const missing = offeredShopItems.find((it) => {
+        const available = Math.max(0, (inventoryMap.get(it.itemId) || 0) - (equippedMap.get(it.itemId) || 0));
+        return available < it.amount;
+      });
+      if (missing) {
+        await this.prisma.marketOffer.update({
+          where: { id: offer.id },
+          data: {
+            status: OfferStatus.CANCELLED,
+            cancelReason: 'Falta de itens no momento: O proponente não possui mais os itens estéticos ofertados no inventário.',
+            notifiedBuyer: false,
+            buyerNotifiedStatus: 'CANCELLED',
+          },
+        });
+        setOutcome('rejected', 'offered_shop_items_missing');
+        return {
+          success: false,
+          cancelled: true,
+          reason: 'Não foi possível aceitar a oferta: o usuário não possui mais os itens estéticos oferecidos. A oferta foi cancelada automaticamente.',
+        };
+      }
+    }
+
     // 2.1. Valida cotas diárias de casamento e trocas nos classificados.
-    // Anúncios de item estético não consomem cota; as cotas continuam valendo para as waifus ofertadas na proposta.
-    const buyerCharRarity = ((listing.character?.baseRarity || 'COMMON') as Rarity);
-    if (this.cooldownService && listing.character) {
+    const buyerCharRarity = ((listing.character.baseRarity || 'COMMON') as Rarity);
+    if (this.cooldownService) {
       // Valida se o comprador pode receber o personagem anunciado
       const buyerCheck = await this.cooldownService.canMarryDaily(offer.buyerId, buyerCharRarity, true);
       if (!buyerCheck.allowed) {
@@ -1472,34 +1466,39 @@ export class MarketService {
           });
         }
 
-        // Anúncio de item estético: transfere 1 unidade do inventário do vendedor para o comprador
-        // e remove toda referência de equipamento do vendedor a este item (fundo do harém/coleções e bordas do harém).
-        if (listing.itemId) {
+        // Transfere os itens estéticos ofertados (bordas e planos de fundo) do comprador para o vendedor
+        for (const reqItem of offeredShopItems) {
+          const equippedCount = await tx.haremEntry.count({
+            where: { userId: offer.buyerId, equippedBorderId: reqItem.itemId },
+          });
           const movedItem = await tx.userInventory.updateMany({
-            where: { userId: sellerId, itemId: listing.itemId, quantity: { gte: 1 } },
-            data: { quantity: { decrement: 1 } },
+            where: { userId: offer.buyerId, itemId: reqItem.itemId, quantity: { gte: reqItem.amount + equippedCount } },
+            data: { quantity: { decrement: reqItem.amount } },
           });
           if (movedItem.count !== 1) {
-            throw new DomainError('SELLER_LOST_ITEM', 'O vendedor não possui mais este item no inventário.');
+            throw new DomainError('BUYER_LOST_SHOP_ITEM', 'O proponente não possui mais um dos itens estéticos ofertados disponíveis.');
+          }
+
+          // Se era um plano de fundo e o saldo do comprador chegou a zero, desequipa do perfil e coleções
+          const remaining = await tx.userInventory.findUnique({
+            where: { userId_itemId: { userId: offer.buyerId, itemId: reqItem.itemId } },
+            select: { quantity: true },
+          });
+          if (!remaining || remaining.quantity <= 0) {
+            await tx.user.updateMany({
+              where: { id: offer.buyerId, equippedBackgroundId: reqItem.itemId },
+              data: { equippedBackgroundId: null },
+            });
+            await tx.userCollection.updateMany({
+              where: { userId: offer.buyerId, equippedBackgroundId: reqItem.itemId },
+              data: { equippedBackgroundId: null },
+            });
           }
 
           await tx.userInventory.upsert({
-            where: { userId_itemId: { userId: offer.buyerId, itemId: listing.itemId } },
-            create: { userId: offer.buyerId, itemId: listing.itemId, quantity: 1 },
-            update: { quantity: { increment: 1 } },
-          });
-
-          await tx.user.updateMany({
-            where: { id: sellerId, equippedBackgroundId: listing.itemId },
-            data: { equippedBackgroundId: null },
-          });
-          await tx.userCollection.updateMany({
-            where: { userId: sellerId, equippedBackgroundId: listing.itemId },
-            data: { equippedBackgroundId: null },
-          });
-          await tx.haremEntry.updateMany({
-            where: { userId: sellerId, equippedBorderId: listing.itemId },
-            data: { equippedBorderId: null },
+            where: { userId_itemId: { userId: sellerId, itemId: reqItem.itemId } },
+            create: { userId: sellerId, itemId: reqItem.itemId, quantity: reqItem.amount },
+            update: { quantity: { increment: reqItem.amount } },
           });
         }
 
@@ -1596,11 +1595,9 @@ export class MarketService {
           throw new DomainError('INVALID_STATUS', 'A proposta foi cancelada durante o processamento.');
         }
 
-        // Cancela outros anúncios ativos do mesmo alvo (mesmo personagem ou mesmo item do mesmo vendedor)
+        // Cancela outros anúncios ativos do mesmo personagem deste vendedor
         const sameTargetListings = await tx.marketListing.findMany({
-          where: listing.itemId
-            ? { userId: sellerId, itemId: listing.itemId, id: { not: listing.id }, status: ListingStatus.ACTIVE }
-            : { characterId: listing.characterId as string, id: { not: listing.id }, status: ListingStatus.ACTIVE },
+          where: { characterId: listing.characterId, id: { not: listing.id }, status: ListingStatus.ACTIVE },
           select: { id: true },
         });
         if (sameTargetListings.length > 0) {
@@ -1762,7 +1759,7 @@ export class MarketService {
       }
     }
 
-    const acceptedLabel = listing.character?.name || listing.item?.name || 'o anúncio';
+    const acceptedLabel = listing.character.name;
     this.notificationService
       .notifyMarketEvent(
         offer.buyerId,
@@ -1907,7 +1904,6 @@ export class MarketService {
             { listing: { character: { name: { contains: search, mode: 'insensitive' } } } },
             { listing: { character: { series: { contains: search, mode: 'insensitive' } } } },
             { listing: { character: { id: { contains: search, mode: 'insensitive' } } } },
-            { listing: { item: { name: { contains: search, mode: 'insensitive' } } } },
             { seller: { name: { contains: search, mode: 'insensitive' } } },
             { seller: { id: { contains: search } } },
             { buyer: { name: { contains: search, mode: 'insensitive' } } },
@@ -1928,7 +1924,6 @@ export class MarketService {
           listing: {
             include: {
               character: true,
-              item: true,
             },
           },
           seller: {
@@ -1976,7 +1971,6 @@ export class MarketService {
         seller: offer.seller,
         buyer: offer.buyer,
         character: this.formatCharacter(offer.listing.character),
-        item: this.formatShopItem(offer.listing.item),
         listingInterest: offer.listing.interest,
         offeredItems: {
           ...offered,
@@ -2007,7 +2001,7 @@ export class MarketService {
     const offer = await this.prisma.marketOffer.findUnique({
       where: { id: offerId },
       include: {
-        listing: { include: { character: true, item: true, user: { select: { id: true, name: true, publicId: true } } } },
+        listing: { include: { character: true, user: { select: { id: true, name: true, publicId: true } } } },
         buyer: true,
         seller: true,
       },
@@ -2026,30 +2020,18 @@ export class MarketService {
 
     const listing = offer.listing;
     const charId = listing.characterId;
-    const revertLabel = listing.character?.name || listing.item?.name || 'a negociação';
+    const revertLabel = listing.character.name;
 
-    // 1. Valida se o Comprador ainda possui o alvo anunciado (personagem no harém ou item no inventário)
-    if (listing.itemId) {
-      const buyerInventory = await this.prisma.userInventory.findUnique({
-        where: { userId_itemId: { userId: offer.buyerId, itemId: listing.itemId } },
-      });
-      if (!buyerInventory || buyerInventory.quantity < 1) {
-        throw new DomainError(
-          'INVALID_STATE',
-          `Não é possível reverter: o comprador (${offer.buyer.name}) já não possui mais o item ${listing.item!.name} no inventário (já trocou ou usou).`
-        );
-      }
-    } else {
-      const buyerHarem = await this.prisma.haremEntry.findFirst({
-        where: { characterId: charId as string },
-      });
+    // 1. Valida se o Comprador ainda possui o alvo anunciado (personagem no harém)
+    const buyerHarem = await this.prisma.haremEntry.findFirst({
+      where: { characterId: charId },
+    });
 
-      if (!buyerHarem || buyerHarem.userId !== offer.buyerId) {
-        throw new DomainError(
-          'INVALID_STATE',
-          `Não é possível reverter: o comprador (${offer.buyer.name}) já não possui mais o personagem ${listing.character!.name} no harém (já trocou ou divorciou).`
-        );
-      }
+    if (!buyerHarem || buyerHarem.userId !== offer.buyerId) {
+      throw new DomainError(
+        'INVALID_STATE',
+        `Não é possível reverter: o comprador (${offer.buyer.name}) já não possui mais o personagem ${listing.character.name} no harém (já trocou ou divorciou).`
+      );
     }
 
     // 2. Valida se o Vendedor ainda possui as Waifus ofertadas
@@ -2122,41 +2104,61 @@ export class MarketService {
 
     // 5. Executa a reversão atômica no banco de dados
     await this.prisma.$transaction(async (tx) => {
-      // Devolve o alvo anunciado ao dono original
-      if (listing.itemId) {
-        // Anúncio de item estético: devolve 1 unidade do inventário do comprador para o vendedor
+      // Devolve o personagem anunciado para o vendedor original (com chaves resetadas)
+      await tx.haremEntry.update({
+        where: { characterId: charId },
+        data: {
+          userId: offer.sellerId,
+          collectionId: null,
+          equippedBorderId: null,
+          isFavorite: false,
+          keys: 1,
+        },
+      });
+
+      await tx.soulmate.deleteMany({
+        where: { characterId: charId },
+      });
+
+      await tx.characterCovet.updateMany({
+        where: { characterId: charId },
+        data: { ownerId: offer.sellerId },
+      });
+
+      // Devolve os itens estéticos ofertados (bordas e planos de fundo) do vendedor para o comprador
+      const offeredShopItems: Array<{ itemId: string; name?: string; amount: number }> = Array.isArray(offered.shopItems) ? offered.shopItems : [];
+      for (const reqItem of offeredShopItems) {
+        const equippedCount = await tx.haremEntry.count({
+          where: { userId: offer.sellerId, equippedBorderId: reqItem.itemId },
+        });
         const returned = await tx.userInventory.updateMany({
-          where: { userId: offer.buyerId, itemId: listing.itemId, quantity: { gte: 1 } },
-          data: { quantity: { decrement: 1 } },
+          where: { userId: offer.sellerId, itemId: reqItem.itemId, quantity: { gte: reqItem.amount + equippedCount } },
+          data: { quantity: { decrement: reqItem.amount } },
         });
         if (returned.count !== 1) {
-          throw new DomainError('INVALID_STATE', 'O comprador não possui mais o item anunciado no inventário.');
+          throw new DomainError(
+            'INVALID_STATE',
+            `Não é possível reverter: o vendedor (${offer.seller.name}) já não possui mais o item estético ${reqItem.name || reqItem.itemId} disponível no inventário (já trocou ou equipou).`
+          );
+        }
+        const remaining = await tx.userInventory.findUnique({
+          where: { userId_itemId: { userId: offer.sellerId, itemId: reqItem.itemId } },
+          select: { quantity: true },
+        });
+        if (!remaining || remaining.quantity <= 0) {
+          await tx.user.updateMany({
+            where: { id: offer.sellerId, equippedBackgroundId: reqItem.itemId },
+            data: { equippedBackgroundId: null },
+          });
+          await tx.userCollection.updateMany({
+            where: { userId: offer.sellerId, equippedBackgroundId: reqItem.itemId },
+            data: { equippedBackgroundId: null },
+          });
         }
         await tx.userInventory.upsert({
-          where: { userId_itemId: { userId: offer.sellerId, itemId: listing.itemId } },
-          create: { userId: offer.sellerId, itemId: listing.itemId, quantity: 1 },
-          update: { quantity: { increment: 1 } },
-        });
-      } else {
-        // Devolve o personagem anunciado para o vendedor original (com chaves resetadas)
-        await tx.haremEntry.update({
-          where: { characterId: charId as string },
-          data: {
-            userId: offer.sellerId,
-            collectionId: null,
-            equippedBorderId: null,
-            isFavorite: false,
-            keys: 1,
-          },
-        });
-
-        await tx.soulmate.deleteMany({
-          where: { characterId: charId as string },
-        });
-
-        await tx.characterCovet.updateMany({
-          where: { characterId: charId as string },
-          data: { ownerId: offer.sellerId },
+          where: { userId_itemId: { userId: offer.buyerId, itemId: reqItem.itemId } },
+          create: { userId: offer.buyerId, itemId: reqItem.itemId, quantity: reqItem.amount },
+          update: { quantity: { increment: reqItem.amount } },
         });
       }
 
@@ -2255,7 +2257,7 @@ export class MarketService {
         offer.sellerId,
         'SYSTEM',
         `🔄 Negociação de ${revertLabel} revertida`,
-        `A negociação de ${revertLabel} foi revertida pela administração. O item retornou ao seu inventário.`,
+        `A negociação de ${revertLabel} foi revertida pela administração. O personagem retornou ao seu harém.`,
         {
           listingId: listing.id,
           characterId: charId,
@@ -2282,7 +2284,7 @@ export class MarketService {
 
     return {
       success: true,
-      message: `Negociação revertida com sucesso! ${revertLabel} retornou ao inventário/harém de ${offer.seller.name}.`,
+      message: `Negociação revertida com sucesso! ${revertLabel} retornou ao harém de ${offer.seller.name}.`,
     };
   }
 }

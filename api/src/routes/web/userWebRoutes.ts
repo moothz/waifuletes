@@ -529,7 +529,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         },
         orderBy: { createdAt: 'desc' },
         include: {
-          item: true,
           character: {
             include: {
               _count: {
@@ -545,9 +544,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         interest: l.interest,
         createdAt: l.createdAt,
         character: marketService.formatCharacter(l.character),
-        item: l.item
-          ? { id: l.item.id, name: l.item.name, category: l.item.category, imageUrl: l.item.imageUrl || null }
-          : null,
       }));
 
       return reply.send({
@@ -4048,7 +4044,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         where: { userId: user.id, status: 'ACTIVE' },
         orderBy: { createdAt: 'desc' },
         include: {
-          item: true,
           character: {
             include: {
               _count: { select: { wishlists: true } },
@@ -4062,19 +4057,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       });
 
       const formatted = listings.map((l) => {
-        if (l.item) {
-          return {
-            id: l.id,
-            interest: l.interest,
-            createdAt: l.createdAt,
-            item: {
-              id: l.item.id,
-              name: l.item.name,
-              category: l.item.category,
-              imageUrl: l.item.imageUrl || null,
-            },
-          };
-        }
         const keys = (l.character as any).haremEntries?.[0]?.keys || 1;
         const isSoulmate = keys >= 10;
         return {
@@ -4145,31 +4127,22 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       },
       body: {
         type: 'object',
-        required: ['token', 'interest'],
+        required: ['token', 'characterId', 'interest'],
         additionalProperties: false,
         properties: {
           token: { type: 'string' },
           characterId: { type: 'string' },
-          itemId: { type: 'string' },
           interest: { type: 'string', maxLength: 500 },
         },
       },
     },
     handler: async (request, reply) => {
       const { publicId } = request.params as { publicId: string };
-      const { token, characterId, itemId, interest } = request.body as {
+      const { token, characterId, interest } = request.body as {
         token: string;
-        characterId?: string;
-        itemId?: string;
+        characterId: string;
         interest: string;
       };
-
-      if (!characterId && !itemId) {
-        return reply.status(400).send({
-          success: false,
-          error: { code: 'INVALID_INPUT', message: 'Informe characterId (personagem) ou itemId (borda/plano de fundo) para anunciar.' },
-        });
-      }
 
       const session = publicId === 'token-session'
         ? await webSessionService.validateTokenOnly(token)
@@ -4181,7 +4154,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const listing = await marketService.createListing(session.userId, characterId, interest, { itemId });
+      const listing = await marketService.createListing(session.userId, characterId, interest);
       return reply.send({ success: true, data: listing });
     },
   });
@@ -4310,10 +4283,31 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           });
         }
         const invData = (await invRes.json()) as any;
+
+        // Inventário estético local (bordas e planos de fundo da Lojinha) para uso como moeda de troca
+        let shopItems: any[] = [];
+        try {
+          const shopInv = await shopService.getUserInventory(session.userId);
+          shopItems = (shopInv.items || [])
+            .filter((it: any) => it.item && (it.item.category === 'BACKGROUND' || it.item.category === 'BORDER'))
+            .map((it: any) => ({
+              itemId: it.itemId,
+              name: it.item.name,
+              category: it.item.category,
+              imageUrl: it.item.imageUrl || null,
+              quantity: it.quantity,
+              availableCount: it.availableCount,
+              equippedCount: it.equippedCount,
+            }));
+        } catch {
+          shopItems = [];
+        }
+
         return reply.send({
           success: true,
           data: {
             ...invData,
+            shopItems,
             marketFeatures: {
               allowRunasOffer: config.MARKET_ALLOW_RUNAS_OFFER,
               allowFarmItemsOffer: config.MARKET_ALLOW_FARM_ITEMS_OFFER,
@@ -4369,6 +4363,20 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
                 items: {
                   type: 'object',
                   required: ['itemId', 'amount'],
+                  properties: {
+                    itemId: { type: 'string', maxLength: 100 },
+                    name: { type: 'string', maxLength: 120 },
+                    amount: { type: 'integer', minimum: 1 },
+                  },
+                },
+              },
+              shopItems: {
+                type: 'array',
+                maxItems: 20,
+                items: {
+                  type: 'object',
+                  required: ['itemId', 'amount'],
+                  additionalProperties: false,
                   properties: {
                     itemId: { type: 'string', maxLength: 100 },
                     name: { type: 'string', maxLength: 120 },

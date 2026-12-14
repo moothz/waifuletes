@@ -2518,22 +2518,6 @@ async function loadAdminTrades() {
             </div>
           </div>
         `;
-      } else if (trade.item) {
-        const isBorder = trade.item.category === 'BORDER';
-        const catLabel = isBorder ? '🎨 Borda' : '🖼️ Plano de fundo';
-        const itemImg = trade.item.imageUrl || '';
-        subjectHtml = `
-          <div style="display: flex; align-items: center; gap: 10px;">
-            ${itemImg
-              ? `<img src="${escapeHtml(itemImg)}" style="width: 44px; height: 44px; object-fit: cover; border-radius: 4px; border: 1.5px solid #f59e0b;" onerror="this.style.display='none'">`
-              : `<div style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; font-size: 22px;">${isBorder ? '🎨' : '🖼️'}</div>`}
-            <div>
-              <div style="font-weight: 800; font-size: 14px; color: #f59e0b;">${escapeHtml(trade.item.name)}</div>
-              <div style="font-size: 11px; color: var(--text-muted);">${catLabel} — item da Lojinha</div>
-              ${trade.listingInterest ? `<div style="font-size: 11px; color: var(--accent-gold); font-style: italic;">Pediu: "${escapeHtml(trade.listingInterest)}"</div>` : ''}
-            </div>
-          </div>
-        `;
       } else {
         const char = trade.character || {};
         const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
@@ -3458,7 +3442,7 @@ async function loadAdminPublicChat() {
       });
       if (m.kind === 'LISTING') {
         const l = refs.listings ? refs.listings[m.listingId] : null;
-        const label = `📌 Classificado: ${l ? (l.character?.name || l.item?.name || 'indisponível') : 'indisponível'}`;
+        const label = `📌 Classificado: ${l ? l.character.name : 'indisponível'}`;
         return text ? `${text}\n${label}` : label;
       }
       return text;

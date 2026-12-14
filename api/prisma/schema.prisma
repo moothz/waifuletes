@@ -374,18 +374,14 @@ enum OfferStatus {
 model MarketListing {
   id             String         @id @default(cuid())
   userId         String
-  /// Anúncio de personagem: referencia o Character anunciado (mutuamente exclusivo com itemId)
-  characterId    String?
-  /// Anúncio de item estético (BORDER/BACKGROUND): referencia o ShopItem anunciado (mutuamente exclusivo com characterId)
-  itemId         String?        @map("item_id")
+  characterId    String
   interest       String         // O que o vendedor busca (texto livre)
   status         ListingStatus  @default(ACTIVE)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
   user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  character      Character?     @relation(fields: [characterId], references: [id], onDelete: Cascade)
-  item           ShopItem?      @relation("MarketListingItem", fields: [itemId], references: [id], onDelete: Cascade)
+  character      Character      @relation(fields: [characterId], references: [id], onDelete: Cascade)
   offers         MarketOffer[]
   notifications  MarketListingNotification[]
   chatMessages   ChatMessage[]
@@ -393,7 +389,6 @@ model MarketListing {
   @@index([status, createdAt(sort: Desc)])
   @@index([userId, status])
   @@index([characterId])
-  @@index([itemId], map: "market_listings_item_id_idx")
   @@map("market_listings")
 }
 
@@ -689,7 +684,6 @@ model ShopItem {
   equippedUsers       User[]           @relation("UserEquippedBackground")
   equippedCollections UserCollection[] @relation("CollectionEquippedBackground")
   equippedEntries     HaremEntry[]     @relation("HaremEquippedBorder")
-  marketListings      MarketListing[]  @relation("MarketListingItem")
 
   @@index([category, isActive, sortOrder])
   @@map("shop_items")

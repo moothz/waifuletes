@@ -6,7 +6,6 @@
   const MarketSellModal = {
     _initialized: false,
     _activeCharacter: null,
-    _activeItem: null,
     _activeKeys: 1,
     _activeSoulmate: false,
     _token: '',
@@ -148,10 +147,9 @@
 
     open(options = {}) {
       const char = options.character;
-      const item = options.item;
-      if (!item && (!char || !char.id)) return;
+      if (!char || !char.id) return;
 
-      if (!item && (char.isMythic || char.baseRarity === 'MYTHIC' || char.rarity === 'MYTHIC')) {
+      if (char.isMythic || char.baseRarity === 'MYTHIC' || char.rarity === 'MYTHIC') {
         this._toast('Personagens Míticos pertencem exclusivamente ao criador e não podem ser anunciados nos classificados.', '⚠️');
         return;
       }
@@ -162,8 +160,7 @@
       }
 
       const overlay = this._ensureDom();
-      this._activeCharacter = item ? null : char;
-      this._activeItem = item || null;
+      this._activeCharacter = char;
       this._token = options.token;
       this._publicId = options.publicId || 'token-session';
       this._onSuccess = typeof options.onSuccess === 'function' ? options.onSuccess : null;
@@ -174,39 +171,6 @@
       const imgEl = document.getElementById('quick-sell-char-img');
       const inputEl = document.getElementById('quick-sell-interest');
       const submitBtn = document.getElementById('btn-quick-sell-submit');
-
-      if (item) {
-        // Modo item: anuncia 1 unidade de uma borda/plano de fundo do inventário
-        const isBorder = item.category === 'BORDER';
-        this._activeKeys = 1;
-        this._activeSoulmate = false;
-        this._updateKeysWarning(1, false);
-        if (nameEl) nameEl.textContent = item.name || 'Item';
-        if (seriesEl) seriesEl.textContent = isBorder ? '🎨 Borda' : '🖼️ Plano de fundo';
-        if (imgEl) {
-          if (item.imageUrl) {
-            imgEl.src = item.imageUrl;
-            imgEl.alt = item.name || 'Item';
-            imgEl.style.display = '';
-          } else {
-            imgEl.style.display = 'none';
-          }
-        }
-        if (inputEl) {
-          inputEl.value = '';
-          inputEl.placeholder = isBorder
-            ? 'Ex: Valor mínimo: 15.000z, outras bordas ou waifus...'
-            : 'Ex: Valor mínimo: 100.000z, outros fundos ou waifus...';
-        }
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = 'Publicar Anúncio ✨';
-        }
-        overlay.classList.remove('hidden');
-        document.body.classList.add('modal-open');
-        requestAnimationFrame(() => inputEl?.focus());
-        return;
-      }
 
       const initialKeys = Number(options.keys ?? char.keys ?? 1);
       const initialSoulmate = Boolean(options.isSoulmate ?? char.isSoulmate ?? initialKeys >= 10);
@@ -272,7 +236,7 @@
     },
 
     async submit() {
-      if (this._isSubmitting || (!this._activeCharacter && !this._activeItem)) return;
+      if (this._isSubmitting || !this._activeCharacter) return;
 
       const inputEl = document.getElementById('quick-sell-interest');
       const submitBtn = document.getElementById('btn-quick-sell-submit');
@@ -316,13 +280,14 @@
 
       try {
         const publicId = encodeURIComponent(this._publicId || 'token-session');
-        const payload = this._activeItem
-          ? { token: this._token, itemId: this._activeItem.id, interest }
-          : { token: this._token, characterId: this._activeCharacter.id, interest };
         const res = await fetch(`/api/web/user/${publicId}/market/listings`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({
+            token: this._token,
+            characterId: this._activeCharacter.id,
+            interest,
+          }),
         });
 
         const data = await res.json().catch(() => ({}));
@@ -330,7 +295,7 @@
         if (res.ok && data?.success) {
           const cb = this._onSuccess;
           this.close();
-          this._toast(this._activeItem ? 'Item anunciado nos classificados com sucesso!' : 'Personagem anunciado nos classificados com sucesso!', '✨');
+          this._toast('Personagem anunciado nos classificados com sucesso!', '✨');
           if (cb) cb(data.data);
           return;
         }
