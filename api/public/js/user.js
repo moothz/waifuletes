@@ -77,6 +77,13 @@ let publicHaremFilterState = {
   pages: new Map(),
 };
 
+// Classificados da aba pública de outro jogador: lista bruta + filtro local (busca + raridade)
+let publicMarketListings = [];
+let publicMarketFilterState = {
+  search: '',
+  rarity: '',
+};
+
 // Filtro local (busca + raridade + ordem) por pasta de coleção, aplicado só dentro da sanfona
 const collectionLocalFilters = new Map();
 
@@ -741,6 +748,41 @@ function setupEventListeners() {
       publicHaremFilterState.rarity = publicHaremRaritySelect.value;
       publicHaremFilterState.pages.clear();
       renderPublicHarem(userSessionData?.harem || []);
+    });
+  }
+
+  // Busca nos Classificados públicos (aba do outro jogador)
+  let publicMarketSearchTimer = null;
+  const publicMarketSearchInput = document.getElementById('public-market-search-input');
+  const btnClearPublicMarketSearch = document.getElementById('btn-clear-public-market-search');
+  if (publicMarketSearchInput) {
+    publicMarketSearchInput.addEventListener('input', () => {
+      clearTimeout(publicMarketSearchTimer);
+      if (btnClearPublicMarketSearch) {
+        if (publicMarketSearchInput.value.trim()) btnClearPublicMarketSearch.classList.remove('hidden');
+        else btnClearPublicMarketSearch.classList.add('hidden');
+      }
+      publicMarketSearchTimer = setTimeout(() => {
+        publicMarketFilterState.search = publicMarketSearchInput.value.trim();
+        renderPublicMarketListings(publicMarketListings);
+      }, 300);
+    });
+  }
+
+  if (btnClearPublicMarketSearch) {
+    btnClearPublicMarketSearch.addEventListener('click', () => {
+      if (publicMarketSearchInput) publicMarketSearchInput.value = '';
+      btnClearPublicMarketSearch.classList.add('hidden');
+      publicMarketFilterState.search = '';
+      renderPublicMarketListings(publicMarketListings);
+    });
+  }
+
+  const publicMarketRaritySelect = document.getElementById('public-market-rarity-select');
+  if (publicMarketRaritySelect) {
+    publicMarketRaritySelect.addEventListener('change', () => {
+      publicMarketFilterState.rarity = publicMarketRaritySelect.value;
+      renderPublicMarketListings(publicMarketListings);
     });
   }
 
@@ -4149,12 +4191,13 @@ async function loadPublicUserListings() {
 }
 
 function renderPublicMarketListings(listings) {
+  publicMarketListings = Array.isArray(listings) ? listings : [];
   const grid = document.getElementById('public-market-grid');
   const countBadge = document.getElementById('public-market-count');
-  if (countBadge) countBadge.textContent = String(listings ? listings.length : 0);
+  if (countBadge) countBadge.textContent = String(publicMarketListings.length);
 
   if (!grid) return;
-  if (!listings || listings.length === 0) {
+  if (publicMarketListings.length === 0) {
     grid.innerHTML = `
       <div style="grid-column: 1 / -1; text-align: center; padding: 40px 20px; background: var(--bg-card-subtle, rgba(0,0,0,0.05)); border: var(--border-retro); border-radius: 8px;">
         <div style="font-size: 32px; margin-bottom: 10px;">🏷️</div>
@@ -4167,11 +4210,45 @@ function renderPublicMarketListings(listings) {
     return;
   }
 
-  grid.innerHTML = '';
-  listings.forEach(listing => {
-    if (listing?.id) {
-      marketListingsMap.set(listing.id, listing);
+  // Filtro local (busca por nome/série + raridade), no mesmo espírito do filtro do harém público
+  const searchText = (publicMarketFilterState.search || '').trim();
+  const rarityFilter = (publicMarketFilterState.rarity || '').trim().toUpperCase();
+  const hasFilter = Boolean(searchText || rarityFilter);
+  const matches = (listing) => {
+    const char = listing?.character;
+    if (!char) return false;
+    if (rarityFilter) {
+      const r = (char.baseRarity || char.rarity || 'COMMON').toUpperCase();
+      if (r !== rarityFilter) return false;
     }
+    if (searchText) {
+      return matchesTextFilter(searchText, char.name, char.series, ...(Array.isArray(char.otherSeries) ? char.otherSeries : []));
+    }
+    return true;
+  };
+  const filtered = hasFilter ? publicMarketListings.filter(matches) : publicMarketListings;
+
+  grid.innerHTML = '';
+  if (hasFilter && filtered.length === 0) {
+    const summary = escapeHtml(searchText || (RARITY_CONFIG[rarityFilter]?.label || rarityFilter));
+    grid.innerHTML = `
+      <div style="grid-column: 1 / -1; text-align: center; padding: 40px 20px; background: var(--bg-card-subtle, rgba(0,0,0,0.05)); border: var(--border-retro); border-radius: 8px;">
+        <div style="font-size: 32px; margin-bottom: 10px;">🔍</div>
+        <h4 style="font-weight: 800; margin-bottom: 6px;">Nenhum anúncio encontrado</h4>
+        <p style="font-size: 13px; color: var(--text-muted); margin: 0;">
+          Nenhum classificado de ${escapeHtml(document.getElementById('public-market-user-name')?.textContent || 'este usuário')} corresponde a "${summary}".
+        </p>
+      </div>
+    `;
+    return;
+  }
+
+  // Popula o mapa de anúncios com todos (mesmo os filtrados) para o modal de oferta
+  publicMarketListings.forEach(listing => {
+    if (listing?.id) marketListingsMap.set(listing.id, listing);
+  });
+
+  filtered.forEach(listing => {
     const char = listing.character;
     const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
     const isOwnListing = Boolean(userSessionData && userSessionData.publicId === userPublicId && userSessionData.isAdmin);
@@ -4241,7 +4318,21 @@ async function handlePublicOfferClick(listingId, charName, charImg, interest) {
     interest = interest !== undefined ? interest : (l.interest || 'Sem preferências');
   }
 
-  if (userSessionToken && userSessionData?.isAdmin) {
+  // Dono logado na própria página OU visitante logado (sessão em cookie) abre o modal de oferta direto,
+  // sem precisar voltar aos classificados globais e buscar o personagem (feedback #58).
+  const auth = getActiveAuthUser();
+  if (auth.token && (auth.isOwner || visitorSessionData)) {
+    if (!auth.isOwner) {
+      // O perfil slim do visitante não traz o array de harém; busca sob demanda para o modal listar as waifus.
+      if (!Array.isArray(visitorSessionData.harem)) {
+        try {
+          const hRes = await Api.get(`/api/web/user/${encodeURIComponent(auth.publicId)}/harem?token=${encodeURIComponent(auth.token)}&limit=1000&sort=keys`);
+          if (hRes?.success && Array.isArray(hRes.data?.data)) {
+            visitorSessionData.harem = hRes.data.data;
+          }
+        } catch (_) {}
+      }
+    }
     openOfferModal(listingId, charName, charImg, interest);
     return;
   }
