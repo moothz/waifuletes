@@ -61,6 +61,31 @@ function needsHaremPrices(sortMode) {
   return sortMode === 'price-desc' || sortMode === 'price-asc' || sortMode === 'divorce-desc' || sortMode === 'divorce-asc';
 }
 
+// Aguarda dois frames para o browser pintar o estado de loading antes do
+// trabalho pesado (render síncrono do harém ou fetch de preços pela rede).
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
+
+// Loading do Harém: esconde os cards e mostra spinner enquanto a nova ordem
+// é processada, no mesmo padrão do catálogo da index ("Carregando catálogo...").
+// O render posterior (renderPrivateHarem) repõe os cards e as seções.
+function setHaremLoading(isLoading) {
+  const grid = document.getElementById('harem-grid');
+  const pagination = document.getElementById('harem-pagination');
+  const favSection = document.getElementById('private-favorites-section');
+  const colTitle = document.getElementById('private-collections-title');
+  const colContainer = document.getElementById('private-collections-container');
+  const generalTitle = document.getElementById('private-harem-general-title');
+  if (!isLoading) return;
+  if (grid) grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px;"><i class="fas fa-spinner fa-spin"></i> Reordenando harém...</div>';
+  pagination?.classList.add('hidden');
+  favSection?.classList.add('hidden');
+  colTitle?.classList.add('hidden');
+  colContainer?.classList.add('hidden');
+  generalTitle?.classList.add('hidden');
+}
+
 const HAREM_SORT_OPTIONS = [
   { value: 'date-desc', label: '💍 Casamento: mais recentes' },
   { value: 'date-asc', label: '💍 Casamento: mais antigos' },
@@ -706,6 +731,10 @@ function setupEventListeners() {
     haremSortSelect.addEventListener('change', async () => {
       haremFilterState.sort = haremSortSelect.value;
       haremFilterState.pages.clear();
+      // Feedback imediato (mesmo padrão do catálogo da index): esconde os cards
+      // e mostra spinner antes do fetch de preços / render pesado.
+      setHaremLoading(true);
+      await nextFrame();
       if (needsHaremPrices(haremFilterState.sort) && !haremMarketPricesCache) {
         await loadHaremMarketPrices();
       }
@@ -2946,7 +2975,12 @@ function createHaremCollectionAccordion({ domId, col, total, entries, filter, ha
         onSort: async (value) => {
           local.sort = value;
           filter.pages.delete(col.id);
-          if (needsHaremPrices(value) && !haremMarketPricesCache) {
+          const needsPrices = needsHaremPrices(value) && !haremMarketPricesCache;
+          if (needsPrices) {
+            // Mesmo feedback do harém geral: spinner + cards ocultos enquanto busca preços
+            grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px;"><i class="fas fa-spinner fa-spin"></i> Reordenando pasta...</div>';
+            pager.classList.add('hidden');
+            await nextFrame();
             await loadHaremMarketPrices();
           }
           renderGrid();
@@ -3101,6 +3135,10 @@ function renderPrivateHarem(harem) {
   const colBadge = document.getElementById('collections-count-badge');
   const generalTitle = document.getElementById('private-harem-general-title');
   const haremPagination = document.getElementById('harem-pagination');
+
+  // O setHaremLoading esconde o container de coleções durante a reordenação;
+  // aqui ele volta (as sanfonas são repostas logo abaixo).
+  colContainer?.classList.remove('hidden');
 
   // Atualiza cache de entradas para acesso rápido nas opções
   haremEntryCache.clear();
