@@ -52,6 +52,7 @@ const IGNORED_CONSTANTS: Record<string, string> = {
   SOULMATE_RANKING_BONUS_RATE: 'bônus de ranking do Soulmate sobre o personagem inteiro (não mexe em Zinthos)',
   UNLISTED_OFFER_REJECTION_REASON: 'texto do motivo de recusa de oferta',
   UNLISTED_OFFER_REJECTION_DATA: 'campos gravados na oferta recusada, sem valor de moeda',
+  LISTABLE_SHOP_CATEGORIES: 'categorias de ShopItem ofertáveis como moeda de troca nos classificados (borda/fundo), sem valor de moeda',
   RUN_LOCK_TTL_SECONDS: 'trava de execução da taxa de hospedagem (infraestrutura)',
   DONE_LOCK_TTL_SECONDS: 'marca de "já executado hoje" da taxa de hospedagem (infraestrutura)',
   TX_TIMEOUT_MS: 'timeout da transação da taxa de hospedagem (infraestrutura)',

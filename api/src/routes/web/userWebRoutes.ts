@@ -4128,6 +4128,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       body: {
         type: 'object',
         required: ['token', 'characterId', 'interest'],
+        additionalProperties: false,
         properties: {
           token: { type: 'string' },
           characterId: { type: 'string' },
@@ -4282,10 +4283,31 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           });
         }
         const invData = (await invRes.json()) as any;
+
+        // Inventário estético local (bordas e planos de fundo da Lojinha) para uso como moeda de troca
+        let shopItems: any[] = [];
+        try {
+          const shopInv = await shopService.getUserInventory(session.userId);
+          shopItems = (shopInv.items || [])
+            .filter((it: any) => it.item && (it.item.category === 'BACKGROUND' || it.item.category === 'BORDER'))
+            .map((it: any) => ({
+              itemId: it.itemId,
+              name: it.item.name,
+              category: it.item.category,
+              imageUrl: it.item.imageUrl || null,
+              quantity: it.quantity,
+              availableCount: it.availableCount,
+              equippedCount: it.equippedCount,
+            }));
+        } catch {
+          shopItems = [];
+        }
+
         return reply.send({
           success: true,
           data: {
             ...invData,
+            shopItems,
             marketFeatures: {
               allowRunasOffer: config.MARKET_ALLOW_RUNAS_OFFER,
               allowFarmItemsOffer: config.MARKET_ALLOW_FARM_ITEMS_OFFER,
@@ -4341,6 +4363,20 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
                 items: {
                   type: 'object',
                   required: ['itemId', 'amount'],
+                  properties: {
+                    itemId: { type: 'string', maxLength: 100 },
+                    name: { type: 'string', maxLength: 120 },
+                    amount: { type: 'integer', minimum: 1 },
+                  },
+                },
+              },
+              shopItems: {
+                type: 'array',
+                maxItems: 20,
+                items: {
+                  type: 'object',
+                  required: ['itemId', 'amount'],
+                  additionalProperties: false,
                   properties: {
                     itemId: { type: 'string', maxLength: 100 },
                     name: { type: 'string', maxLength: 120 },
