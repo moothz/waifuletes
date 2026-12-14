@@ -221,6 +221,52 @@ describe('🔗 Filtros de busca por série via links & Links para cônjuge', () 
     expect(env.replacedUrls[0]).toBe('https://waifuletes.test/user/pub_user_123?q=Re%3AZero#catalogo/personagens');
   });
 
+  it('index.html preserva ?q= no redirect inline do usuário logado para /user/:publicId (regressão do #170)', () => {
+    const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf-8');
+    const inlineMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    expect(inlineMatch).not.toBeNull();
+    const inlineJs = inlineMatch![1];
+
+    const env = createDomEnv('https://waifuletes.test/?q=Re%3AZero');
+    env.document.cookie = 'waifu_user_public_id=pub_user_123; waifu_session=tok_secret_123';
+
+    const ctx = vm.createContext({
+      window: env.windowObj,
+      document: env.document,
+      localStorage: env.localStorage,
+      URLSearchParams,
+      URL,
+      console,
+    });
+    vm.runInContext(inlineJs, ctx);
+
+    expect(env.replacedUrls.length).toBe(1);
+    expect(env.replacedUrls[0]).toBe('/user/pub_user_123?q=Re%3AZero#catalogo/personagens');
+  });
+
+  it('index.html sem ?q= redireciona o usuário logado para /user/:publicId sem hash', () => {
+    const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf-8');
+    const inlineMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    expect(inlineMatch).not.toBeNull();
+    const inlineJs = inlineMatch![1];
+
+    const env = createDomEnv('https://waifuletes.test/');
+    env.document.cookie = 'waifu_user_public_id=pub_user_123; waifu_session=tok_secret_123';
+
+    const ctx = vm.createContext({
+      window: env.windowObj,
+      document: env.document,
+      localStorage: env.localStorage,
+      URLSearchParams,
+      URL,
+      console,
+    });
+    vm.runInContext(inlineJs, ctx);
+
+    expect(env.replacedUrls.length).toBe(1);
+    expect(env.replacedUrls[0]).toBe('/user/pub_user_123');
+  });
+
   it('character.js renderiza nome da série como link para busca (/?q=...) e nome do cônjuge como link para perfil (/user/:publicId)', () => {
     const charJs = fs.readFileSync(path.join(publicDir, 'js/character.js'), 'utf-8');
     const env = createDomEnv('https://waifuletes.test/c/rem-rezero');
