@@ -625,10 +625,14 @@
                 <button type="button" class="btn-retro btn-sm ${equipped ? '' : 'btn-gold'}" style="width:100%;font-weight:800;" data-inv-bg="${esc(item.id)}">
                   ${equipped ? '❌ Remover do Harém' : '🖼️ Equipar no Harém'}
                 </button>
+                <button type="button" class="btn-retro btn-sm" style="width:100%;margin-top:6px;" data-sell-item="${esc(item.id)}">
+                  📢 Vender nos Classificados
+                </button>
               </div>
             </div>
           `;
           card.querySelector('[data-inv-bg]')?.addEventListener('click', () => equipBackgroundItem(equipped ? null : item.id));
+          card.querySelector('[data-sell-item]')?.addEventListener('click', () => sellItemOnMarket(item));
           bgGrid.appendChild(card);
         });
       }
@@ -663,15 +667,41 @@
               <div class="card-name">${esc(item.name)}</div>
               <div class="card-series" style="white-space:normal;font-size:11px;">${esc(item.description || '')}</div>
               ${eqNames ? `<div style="margin-top:6px;">${eqNames}</div>` : '<div style="font-size:11px;color:var(--text-muted);margin-top:6px;">Nenhuma personagem equipada</div>'}
+              <div class="card-actions" style="margin-top:8px;">
+                <button type="button" class="btn-retro btn-sm" style="width:100%;" data-sell-item="${esc(item.id)}">
+                  📢 Vender nos Classificados
+                </button>
+              </div>
             </div>
           `;
           card.querySelectorAll('[data-unequip-char]').forEach((btn) => {
             btn.addEventListener('click', () => equipBorderOnCharacter(btn.dataset.unequipChar, null));
           });
+          card.querySelector('[data-sell-item]')?.addEventListener('click', () => sellItemOnMarket(item));
           borderGrid.appendChild(card);
         });
       }
     }
+  }
+
+  // Anuncia 1 unidade de uma borda/plano de fundo do inventário nos classificados
+  function sellItemOnMarket(item) {
+    const token = getToken();
+    if (!token) {
+      Api.showToast('Conecte sua conta para anunciar itens nos classificados!', '🔒');
+      return;
+    }
+    if (!window.MarketSellModal) {
+      Api.showToast('Componente de anúncio indisponível. Recarregue a página.', '❌');
+      return;
+    }
+    window.MarketSellModal.open({
+      item,
+      token,
+      onSuccess: () => {
+        if (inventoryState.loaded) loadInventoryTab();
+      },
+    });
   }
 
   async function equipBackgroundItem(itemId) {

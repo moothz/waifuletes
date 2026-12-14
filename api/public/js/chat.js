@@ -362,7 +362,7 @@
     function setListing(listing) {
       state.listingId = listing ? listing.id : null;
       if (listing) {
-        chip.innerHTML = `<span><i class="fas fa-tag"></i> ${esc(listing.character?.name || 'Classificado')}</span><button type="button" title="Remover">&times;</button>`;
+        chip.innerHTML = `<span><i class="fas fa-tag"></i> ${esc(listing.character?.name || listing.item?.name || 'Classificado')}</span><button type="button" title="Remover">&times;</button>`;
         chip.querySelector('button').addEventListener('click', () => setListing(null));
         chip.classList.remove('hidden');
       } else {
@@ -485,7 +485,7 @@
         return;
       }
       chip.classList.remove('hidden');
-      chip.innerHTML = '<span class="chat-listing-pick-hint">Escolha o anúncio para enviar:</span>' + active.map(l => `<button type="button" class="chat-listing-option" data-listing="${esc(l.id)}"><i class="fas fa-tag"></i> ${esc(l.character?.name || 'Classificado')}</button>`).join('') + '<button type="button" class="chat-listing-cancel" title="Cancelar">&times;</button>';
+      chip.innerHTML = '<span class="chat-listing-pick-hint">Escolha o anúncio para enviar:</span>' + active.map(l => `<button type="button" class="chat-listing-option" data-listing="${esc(l.id)}"><i class="fas fa-tag"></i> ${esc(l.character?.name || l.item?.name || 'Classificado')}</button>`).join('') + '<button type="button" class="chat-listing-cancel" title="Cancelar">&times;</button>';
       chip.querySelector('.chat-listing-cancel').addEventListener('click', () => setListing(null));
       chip.querySelectorAll('.chat-listing-option').forEach(btn => {
         btn.addEventListener('click', () => {

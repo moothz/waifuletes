@@ -229,6 +229,7 @@ export class ChatService {
               interest: true,
               user: { select: { publicId: true } },
               character: { select: { id: true, name: true, series: true, baseRarity: true, imageUrls: true } },
+              item: { select: { id: true, name: true, category: true, imageUrl: true } },
             },
           })
         : [],
@@ -249,13 +250,23 @@ export class ChatService {
             status: l.status,
             interest: l.interest,
             sellerPublicId: l.user.publicId,
-            character: {
-              id: l.character.id,
-              name: l.character.name,
-              series: l.character.series,
-              baseRarity: l.character.baseRarity,
-              imageUrl: this.characterService.formatImageUrl(l.character.id, l.character.imageUrls[0]),
-            },
+            character: l.character
+              ? {
+                  id: l.character.id,
+                  name: l.character.name,
+                  series: l.character.series,
+                  baseRarity: l.character.baseRarity,
+                  imageUrl: this.characterService.formatImageUrl(l.character.id, l.character.imageUrls[0]),
+                }
+              : null,
+            item: l.item
+              ? {
+                  id: l.item.id,
+                  name: l.item.name,
+                  category: l.item.category,
+                  imageUrl: l.item.imageUrl || null,
+                }
+              : null,
           },
         ])
       ),

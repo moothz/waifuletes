@@ -14,30 +14,40 @@ export const privateMarketRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook('preHandler', verifyApiKey);
 
   /**
-   * POST /market/listing - Anuncia uma waifu nos classificados via comando WhatsApp
+   * POST /market/listing - Anuncia uma waifu ou item estético (borda/fundo) nos classificados via comando WhatsApp
    */
   fastify.post('/market/listing', {
     schema: {
-      description: 'Anuncia um personagem nos classificados globais via comando bot',
+      description: 'Anuncia um personagem ou item da Lojinha (borda/plano de fundo) nos classificados globais via comando bot',
       tags: ['Mercado (Privado)'],
       body: {
         type: 'object',
-        required: ['userId', 'characterId', 'interest'],
+        required: ['userId', 'interest'],
+        additionalProperties: false,
         properties: {
           userId: { type: 'string' },
           characterId: { type: 'string' },
+          itemId: { type: 'string' },
           interest: { type: 'string', maxLength: 500 },
         },
       },
     },
     handler: async (request, reply) => {
-      const { userId, characterId, interest } = request.body as {
+      const { userId, characterId, itemId, interest } = request.body as {
         userId: string;
-        characterId: string;
+        characterId?: string;
+        itemId?: string;
         interest: string;
       };
 
-      const listing = await marketService.createListing(userId, characterId, interest);
+      if (!characterId && !itemId) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'INVALID_INPUT', message: 'Informe characterId (personagem) ou itemId (borda/plano de fundo) para anunciar.' },
+        });
+      }
+
+      const listing = await marketService.createListing(userId, characterId, interest, { itemId });
       return reply.send({ success: true, data: listing });
     },
   });

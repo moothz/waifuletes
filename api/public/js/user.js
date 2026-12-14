@@ -4172,6 +4172,10 @@ function renderPublicMarketListings(listings) {
     if (listing?.id) {
       marketListingsMap.set(listing.id, listing);
     }
+    if (listing.item && !listing.character) {
+      grid.appendChild(createMarketItemListingCard(listing));
+      return;
+    }
     const char = listing.character;
     const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
     const isOwnListing = Boolean(userSessionData && userSessionData.publicId === userPublicId && userSessionData.isAdmin);
@@ -6409,6 +6413,9 @@ async function openMyListingForCharacter(characterId) {
 }
 
 function createMyListingCard(listing) {
+  if (listing.item && !listing.character) {
+    return createMyItemListingCard(listing);
+  }
   const char = listing.character;
   const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
   const pendingOffersCount = (listing.offers || []).length;
@@ -6903,9 +6910,121 @@ async function executeRejectMarketOffer(offerId, listingId, characterName, reaso
 
 window.promptRejectMarketOffer = promptRejectMarketOffer;
 
+// Cartão de anúncio de item estético (borda/plano de fundo) nos classificados globais
+function createMarketItemListingCard(listing) {
+  const item = listing.item;
+  const isBorder = item.category === 'BORDER';
+  const sellerName = listing.user?.name || 'Jogador';
+  const isOwnListing = Boolean(userSessionData && listing.user?.publicId === userSessionData.publicId);
+  const catLabel = isBorder ? '🎨 Borda' : '🖼️ Plano de fundo';
+  const catColor = isBorder ? '#f59e0b' : '#38bdf8';
+
+  const listingAge = formatListingAge(listing.createdAt);
+  const ageHtml = listingAge ? listingAge.html : '';
+
+  const visual = item.imageUrl
+    ? `<img loading="lazy" decoding="async" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" onerror="handleImgError(this)">`
+    : `<div style="font-size: 40px; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 140px;">${isBorder ? '🎨' : '🖼️'}</div>`;
+
+  const card = document.createElement('div');
+  card.className = 'waifu-card shop-card';
+  card.innerHTML = `
+    <div class="card-img-wrapper">
+      ${visual}
+      <div class="badge-rarity" style="border-color: ${catColor}; color: ${catColor};">
+        ${catLabel}
+      </div>
+      ${isOwnListing ? `<div class="badge-married" style="background: #3b82f6; color: white; top: 8px; left: 8px;">SEU ANÚNCIO</div>` : ''}
+      ${labelBadgeHtml(listing.user?.publicId)}
+    </div>
+    <div class="card-info">
+      <div class="card-name">${escapeHtml(item.name)}</div>
+      <div class="card-series">Item da Lojinha — 1 unidade</div>
+      <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+        <i class="fas fa-user-tag"></i> Vendedor: <strong>${escapeHtml(sellerName)}</strong>
+      </div>
+      ${ageHtml}
+      <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 8px 0; border: var(--border-retro); word-break: break-word;">
+        <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
+      </div>
+      <div class="card-actions" style="margin-top: 8px;">
+        ${isOwnListing ? `
+          <button class="btn-retro btn-sm" style="width: 100%; opacity: 0.8;" disabled>
+            <i class="fas fa-check"></i> Seu Anúncio
+          </button>
+        ` : `
+          <button class="btn-retro btn-sm btn-gold" style="width: 100%;" onclick="openOfferModalById('${listing.id}')">
+            <i class="fas fa-handshake"></i> Fazer Oferta
+          </button>
+        `}
+      </div>
+    </div>
+  `;
+  return card;
+}
+
+// Cartão de anúncio de item estético na aba "Meus anúncios"
+function createMyItemListingCard(listing) {
+  const item = listing.item;
+  const pendingOffersCount = (listing.offers || []).length;
+  const hasOffers = pendingOffersCount > 0;
+  const isBorder = item.category === 'BORDER';
+  const catLabel = isBorder ? '🎨 Borda' : '🖼️ Plano de fundo';
+  const catColor = isBorder ? '#f59e0b' : '#38bdf8';
+
+  const offersBtnClass = hasOffers ? 'btn-has-offers' : '';
+  const offersBtnText = hasOffers
+    ? `<i class="fas fa-bell"></i> <strong>Ver Ofertas (${pendingOffersCount})</strong>`
+    : `<i class="fas fa-envelope-open"></i> Ver Ofertas (0)`;
+
+  const listingAge = formatListingAge(listing.createdAt);
+  const ageHtml = listingAge ? listingAge.html : '';
+
+  const visual = item.imageUrl
+    ? `<img loading="lazy" decoding="async" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.name)}" onerror="handleImgError(this)">`
+    : `<div style="font-size: 40px; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 140px;">${isBorder ? '🎨' : '🖼️'}</div>`;
+
+  const card = document.createElement('div');
+  card.className = `waifu-card shop-card${hasOffers ? ' has-pending-offers' : ''}`;
+  card.style.borderColor = hasOffers ? '#f59e0b' : catColor;
+  card.innerHTML = `
+    <div class="card-img-wrapper">
+      ${visual}
+      <div class="badge-rarity" style="border-color: ${catColor}; color: ${catColor};">
+        ${catLabel}
+      </div>
+      ${hasOffers ? `<div class="badge-married" style="background: #f59e0b; color: black; font-weight: 800; top: 8px; left: 8px; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);">${pendingOffersCount} 🫰</div>` : ''}
+    </div>
+    <div class="card-info">
+      <div class="card-name">${escapeHtml(item.name)}</div>
+      <div class="card-series">Item da Lojinha — 1 unidade</div>
+      ${ageHtml}
+      <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 6px 0; border: var(--border-retro);">
+        <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
+      </div>
+      <div class="card-actions" style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
+        <button class="btn-retro btn-sm ${offersBtnClass}" style="width: 100%;" data-action="view-offers">
+          ${offersBtnText}
+        </button>
+        <button class="btn-retro btn-sm btn-danger" style="width: 100%;" data-action="cancel-listing">
+          <i class="fas fa-times-circle"></i> Cancelar Anúncio
+        </button>
+      </div>
+    </div>
+  `;
+  bindDataActions(card, {
+    'view-offers': () => openViewOffersModal(listing.id, item.name),
+    'cancel-listing': (event, el) => cancelMyListing(listing.id, el),
+  });
+  return card;
+}
+
 function createMarketListingCard(listing) {
   if (listing?.id) {
     marketListingsMap.set(listing.id, listing);
+  }
+  if (listing.item && !listing.character) {
+    return createMarketItemListingCard(listing);
   }
   const char = listing.character;
   const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
@@ -7184,7 +7303,10 @@ function openOfferModalById(listingId) {
     return;
   }
   const char = listing.character || {};
-  openOfferModal(listing.id, char.name || 'Personagem', getCharImg(char), listing.interest || 'Sem preferências');
+  const item = listing.item;
+  const name = item ? item.name : (char.name || 'Personagem');
+  const img = item ? (item.imageUrl || '') : getCharImg(char);
+  openOfferModal(listing.id, name, img, listing.interest || 'Sem preferências');
 }
 window.openOfferModalById = openOfferModalById;
 
