@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../utils/imageOptimizer.js';
 import { CharacterService, slugify } from './CharacterService.js';
+import { localMarriagePhotoPath } from './HaremService.js';
 import { TelegramNotificationService } from './TelegramNotificationService.js';
 import { NotificationService } from './NotificationService.js';
 import { RarityAdvisorService } from './RarityAdvisorService.js';
@@ -493,6 +494,132 @@ export class SuggestionService {
 
       // Dispara parecer da IA em background (sem travar a interface do usuário)
       this.triggerBackgroundAiEvaluation(suggestion.id);
+
+      return suggestion;
+    });
+  }
+
+  /**
+   * Envia uma sugestão de foto personalizada para a foto oficial do casamento.
+   * Exige estar casado com o personagem; a moderação aprova no /admin (ou Telegram)
+   * e a foto enviada passa a valer como foto oficial do casal no site.
+   */
+  async submitMarriagePhotoSuggestion(
+    userId: string,
+    characterId: string,
+    imageBuffer?: Buffer | null,
+    reason?: string
+  ) {
+    return withBusinessSpan(
+      'suggestion submit',
+      {
+        'waifu.suggestion.type': 'MARRIAGE_PHOTO',
+        'waifu.upload.bytes': imageBuffer?.length,
+        'waifu.user.id': userIdAttr(userId),
+      },
+      () => this.submitMarriagePhotoSuggestionImpl(userId, characterId, imageBuffer, reason)
+    );
+  }
+
+  private async submitMarriagePhotoSuggestionImpl(
+    userId: string,
+    characterId: string,
+    imageBuffer?: Buffer | null,
+    reason?: string
+  ) {
+    const character = await this.characterService.findCharacter(characterId);
+    if (!character) {
+      throw new DomainError('CHARACTER_NOT_FOUND', 'Personagem não encontrado.', 404);
+    }
+
+    if (!imageBuffer || imageBuffer.length === 0) {
+      throw new DomainError('IMAGE_REQUIRED', 'Buffer de imagem não fornecido ou vazio.', 400);
+    }
+
+    const user = await this.prisma.user.findFirst({
+      where: { OR: [{ id: userId }, { publicId: userId }] },
+      select: { id: true, name: true },
+    });
+    if (!user) {
+      throw new DomainError('USER_NOT_FOUND', 'Usuário não encontrado.', 404);
+    }
+
+    // Só o cônjuge casado com o personagem pode propor a foto oficial do casamento
+    const haremEntry = await this.prisma.haremEntry.findFirst({
+      where: { userId: user.id, characterId: character.id },
+      select: { id: true },
+    });
+    if (!haremEntry) {
+      throw new DomainError(
+        'NOT_IN_HAREM',
+        'Você precisa estar casado com este personagem para enviar a foto oficial do casamento.',
+        404
+      );
+    }
+
+    await this.assertUserNotBlocked(user.id);
+
+    const imgHash = createHash('md5').update(imageBuffer).digest('hex');
+    const fingerprint = createHash('sha256')
+      .update(`marriage_photo:${user.id}:${character.id}:${imgHash}`)
+      .digest('hex');
+
+    return this.executeWithDebounce(fingerprint, async () => {
+      if (imageBuffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+        throw new DomainError('PAYLOAD_TOO_LARGE', 'A imagem enviada é muito grande! Compacte ela antes', 413);
+      }
+      const optimized = await optimizeImageUnder1Mb(imageBuffer);
+      const fileName = `${randomUUID()}.${optimized.ext}`;
+      const suggestionsDir = path.resolve(config.MEDIA_DIR, 'suggestions');
+
+      await fs.mkdir(suggestionsDir, { recursive: true });
+      const filePath = path.join(suggestionsDir, fileName);
+      await fs.writeFile(filePath, optimized.buffer);
+
+      const relPath = `suggestions/${fileName}`;
+
+      const suggestion = await this.prisma.characterSuggestion.create({
+        data: {
+          characterId: character.id,
+          userId: user.id,
+          type: 'MARRIAGE_PHOTO',
+          status: 'PENDING',
+          imageUrl: relPath,
+          reason: reason ? reason.trim() : null,
+        },
+        include: {
+          character: {
+            select: { id: true, name: true, series: true, baseRarity: true, imageUrls: true },
+          },
+        },
+      });
+
+      const marriageInfo = await this.getCharacterMarriage(character.id, user.id);
+
+      // Notifica Telegram
+      await this.telegramService.notifySuggestion({
+        id: suggestion.id,
+        type: 'MARRIAGE_PHOTO',
+        characterId: character.id,
+        imageUrl: relPath,
+        reason: reason ? reason.trim() : null,
+        userName: user.name || userId,
+        userId: user.id,
+        character: {
+          id: character.id,
+          name: character.name,
+          series: character.series,
+          baseRarity: character.baseRarity,
+          gender: character.gender,
+          description: character.description,
+          tags: character.tags,
+          imageUrl: this.characterService.getRandomImageUrl(character.id, character.imageUrls),
+          rank: character.rank,
+          waifuRank: character.waifuRank,
+        },
+        marriedUser: marriageInfo.marriedUser,
+        isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+      }).catch((err) => console.error('Telegram notification error:', err));
 
       return suggestion;
     });
@@ -1446,6 +1573,22 @@ export class SuggestionService {
         changesSummary.push('Nova foto adicionada à galeria');
         successMessage = `Nova foto aplicada a ${suggestion.character.name}!`;
       }
+    } else if (suggestion.type === 'MARRIAGE_PHOTO' && suggestion.character) {
+      // Foto personalizada aprovada: vira a foto oficial do casamento do personagem
+      // (media/marriages/<characterId>.jpg), com prioridade sobre a foto gerada pela Ravena.
+      if (!suggestion.imageUrl) {
+        throw new DomainError('IMAGE_APPLY_FAILED', 'Sugestão de foto de casamento sem imagem para aplicar.', 500);
+      }
+      const sourcePath = path.resolve(config.MEDIA_DIR, suggestion.imageUrl);
+      const targetFilePath = localMarriagePhotoPath(config.MEDIA_DIR, suggestion.character.id);
+      try {
+        await fs.mkdir(path.dirname(targetFilePath), { recursive: true });
+        await fs.copyFile(sourcePath, targetFilePath);
+      } catch (err: any) {
+        throw new DomainError('IMAGE_APPLY_FAILED', `Falha ao processar foto de casamento: ${err.message}`, 500);
+      }
+      changesSummary.push('Foto oficial do casamento atualizada com a foto enviada pelo jogador');
+      successMessage = `Foto de casamento de ${suggestion.character.name} atualizada com a foto enviada!`;
     } else if (suggestion.type === 'NEW_CHARACTER') {
       const charName = suggestion.characterName || 'Personagem Sem Nome';
       const baseSlug = slugify(charName) || `char-${Date.now()}`;

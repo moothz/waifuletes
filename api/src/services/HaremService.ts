@@ -1,9 +1,28 @@
 import { PrismaClient } from '@prisma/client';
+import fsSync from 'node:fs';
+import path from 'node:path';
 import { CharacterService } from './CharacterService.js';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 
 export const MARRIAGE_PHOTO = 'marriage';
+
+/**
+ * Sanitiza o characterId para uso como nome de arquivo (ids são slugs, mas a rota
+ * aceita parâmetro arbitrário; evita traversal em ../marriages/<id>.jpg).
+ */
+export function sanitizeCharacterIdForFile(characterId: string): string {
+  return String(characterId || '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'unknown';
+}
+
+/**
+ * Caminho local da foto de casamento personalizada (override da foto gerada pela Ravena).
+ * Aprovada pela moderação via sugestão MARRIAGE_PHOTO; tem prioridade no proxy
+ * /api/web/marriage-photo/:characterId sobre a cópia da ravena-ai.
+ */
+export function localMarriagePhotoPath(mediaDir: string, characterId: string): string {
+  return path.resolve(mediaDir, 'marriages', `${sanitizeCharacterIdForFile(characterId)}.jpg`);
+}
 
 export class HaremService {
   constructor(
@@ -146,6 +165,34 @@ export class HaremService {
   }
 
   /**
+   * Caminho local da foto de casamento personalizada aprovada pela moderação
+   */
+  localMarriagePhotoPath(characterId: string): string {
+    return localMarriagePhotoPath(config.MEDIA_DIR, characterId);
+  }
+
+  /**
+   * Grava a foto personalizada de casamento (após aprovação da sugestão MARRIAGE_PHOTO)
+   */
+  async saveCustomMarriagePhoto(characterId: string, buffer: Buffer): Promise<string> {
+    const filePath = this.localMarriagePhotoPath(characterId);
+    await fsSync.promises.mkdir(path.dirname(filePath), { recursive: true });
+    await fsSync.promises.writeFile(filePath, buffer);
+    return filePath;
+  }
+
+  /**
+   * Remove a foto personalizada local (usada quando uma nova foto é gerada/revertida na Ravena,
+   * para que a foto gerada volte a valer no proxy)
+   */
+  async removeCustomMarriagePhoto(characterId: string): Promise<boolean> {
+    const filePath = this.localMarriagePhotoPath(characterId);
+    if (!fsSync.existsSync(filePath)) return false;
+    await fsSync.promises.unlink(filePath).catch(() => {});
+    return true;
+  }
+
+  /**
    * Imagem do card: foto fixa (se válida) ou aleatória
    */
   resolveCardImageUrl(characterId: string, imageUrls: string[], pinnedPhoto?: string | null): string {
@@ -159,9 +206,13 @@ export class HaremService {
   }
 
   /**
-   * Consulta na ravena-ai se existe foto de casamento para o personagem
+   * Consulta se existe foto de casamento para o personagem
+   * (foto personalizada local aprovada pela moderação tem prioridade sobre a Ravena)
    */
   async hasMarriagePhoto(characterId: string): Promise<boolean> {
+    if (fsSync.existsSync(this.localMarriagePhotoPath(characterId))) {
+      return true;
+    }
     try {
       const res = await fetch(
         `${config.RAVENA_API_URL}/api/waifuletes/marriage-photo/${encodeURIComponent(characterId)}`,
@@ -221,7 +272,8 @@ export class HaremService {
   async getPhotoOptions(userId: string, characterId: string) {
     const entry = await this.findOwnedEntry(userId, characterId);
     const char = entry.character;
-    const marriageExists = await this.hasMarriagePhoto(char.id);
+    const hasCustom = fsSync.existsSync(this.localMarriagePhotoPath(char.id));
+    const marriageExists = hasCustom || (await this.hasMarriagePhoto(char.id));
     const pinned = entry.pinnedPhoto && (entry.pinnedPhoto === MARRIAGE_PHOTO || char.imageUrls.includes(entry.pinnedPhoto))
       ? entry.pinnedPhoto
       : null;
@@ -240,7 +292,10 @@ export class HaremService {
         exists: marriageExists,
         url: marriageExists ? this.marriagePhotoUrl(char.id) : null,
         isPinned: pinned === MARRIAGE_PHOTO,
-        hint: marriageExists
+        source: hasCustom ? 'custom' : (marriageExists ? 'ravena' : null),
+        hint: hasCustom
+          ? 'Foto personalizada aprovada pela administração. Gerar uma nova foto volta a valer a foto das Ravenas.'
+          : marriageExists
           ? `Para gerar uma nova foto: !mu-foto nova ${char.id}`
           : `Sem foto de casamento. Peça às ravenas: !mu-foto ${char.id}`,
         newPhotoCommand: `!mu-foto nova ${char.id}`,

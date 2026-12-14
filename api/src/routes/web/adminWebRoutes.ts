@@ -469,6 +469,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
               'IMAGE_REPLACE',
               'IMAGE_ADD',
               'IMAGE_DELETE',
+              'MARRIAGE_PHOTO',
               'REPORT_REMOVE',
               'EDIT',
               'NEW_CHARACTER',
