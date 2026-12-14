@@ -2311,6 +2311,9 @@
           <div style="margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-retro); font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px;">
             <span>💡 Quer tentar uma foto de casamento nova?</span>
             <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <button type="button" class="btn-retro btn-sm btn-emerald" id="btn-upload-marriage-photo" style="font-size: 11px; padding: 3px 9px; font-weight: 800;" title="Enviar sua própria foto para valer como foto oficial do casamento (após aprovação da administração)">
+                <i class="fas fa-upload"></i> Enviar Foto
+              </button>
               <button type="button" class="btn-retro btn-sm btn-gold" id="btn-generate-new-marriage-photo" style="font-size: 11px; padding: 3px 9px; font-weight: 800;">
                 <i class="fas fa-magic"></i> Nova foto
               </button>
@@ -2319,6 +2322,7 @@
               </button>
             </div>
           </div>
+          <input type="file" id="upload-marriage-photo-input" accept="image/*" style="display: none;">
         </div>
 
         <!-- Seção: Fotos Oficiais do Catálogo -->
@@ -2639,7 +2643,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261129-chat-casamento"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261214-market-filtro-items"></script>
+  <script src="/js/user.js?v=20261214-foto-casamento"></script>
   <script src="/js/shop.js?v=20261212-col-bg"></script>
   <script src="/js/chat.js?v=20261212-col-bg"></script>
 </body>
