@@ -658,6 +658,13 @@ body.dark-mode .btn-wish-active:hover {
   box-shadow: 1px 1px 0px rgba(0,0,0,0.2);
 }
 
+/* Pílula de filtro sem itens pendentes: apagada (cinza + opacity) para
+   destacar as que têm contagem. A pílula ativa mantém o destaque. */
+.retro-pill.pill-dim:not(.active) {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
 .retro-select {
   padding: 6px 12px;
   border: var(--border-retro);
