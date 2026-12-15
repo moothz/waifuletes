@@ -17,6 +17,9 @@ describe('💍 Regras de Sugestão de Raridade para Personagens Casados', () => 
   let testUserToken = '';
   let adminToken = '';
   let marriedCharId = 'test_married_char_rule';
+  let originalMarriedRarity = 'COMMON';
+  let originalMarriedSeries = '';
+  let originalMarriedDescription: string | null = null;
   let singleCharId = 'test_single_char_rule';
   let createdNewLegendarySuggestionId = '';
   let createdMarriedEpicSuggestionId = '';
@@ -77,6 +80,12 @@ describe('💍 Regras de Sugestão de Raridade para Personagens Casados', () => 
     const marryJson = await marryCandidateRes.json();
     if (marryJson.data?.data?.[0]) {
       marriedCharId = marryJson.data.data[0].id;
+      const snapRes = await fetch(`${BASE_URL}/characters/${encodeURIComponent(marriedCharId)}`);
+      const snapJson = await snapRes.json();
+      const snap = snapJson.data || marryJson.data.data[0];
+      originalMarriedRarity = snap.baseRarity || 'COMMON';
+      originalMarriedSeries = snap.series || '';
+      originalMarriedDescription = snap.description ?? null;
       // Casa via rota de admin
       await fetch(`${BASE_URL}/api/admin/users/${encodeURIComponent(testUserId)}/marry`, {
         method: 'POST',
@@ -117,8 +126,22 @@ describe('💍 Regras de Sugestão de Raridade para Personagens Casados', () => 
       }
     }
 
-    // Desfaz o casamento do teste para não deixar o personagem preso
+    // Restaura raridade/série/descrição originais e desfaz o casamento do teste
     if (marriedCharId) {
+      if (adminToken) {
+        await fetch(`${BASE_URL}/api/admin/characters/${encodeURIComponent(marriedCharId)}`, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            baseRarity: originalMarriedRarity,
+            ...(originalMarriedSeries ? { series: originalMarriedSeries } : {}),
+            description: originalMarriedDescription ?? '',
+          }),
+        }).catch(() => {});
+      }
       await forceDivorce(BASE_URL, API_KEY, testUserId, marriedCharId);
     }
 

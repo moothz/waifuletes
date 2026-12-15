@@ -24,6 +24,7 @@ describe('👑 Transcendência (POST /api/web/user/:publicId/transcend)', () => 
   const charLegendId = `test_transcend_legend_${suffix}`;
   const charMythicId = `test_transcend_mythic_${suffix}`;
   const charForaDoHaremId = `test_transcend_fora_${suffix}`;
+  const charNovaId = `test_transcend_nova_${suffix}`;
 
   let userComSlotPublicId = '';
   let userSemSlotPublicId = '';
@@ -137,7 +138,7 @@ describe('👑 Transcendência (POST /api/web/user/:publicId/transcend)', () => 
       });
       await server.prisma.character.deleteMany({
         where: {
-          id: { in: [charEpicId, charLegendId, charMythicId, charForaDoHaremId] },
+          id: { in: [charEpicId, charLegendId, charMythicId, charForaDoHaremId, charNovaId] },
         },
       });
       await server.prisma.user.deleteMany({
@@ -269,7 +270,6 @@ describe('👑 Transcendência (POST /api/web/user/:publicId/transcend)', () => 
 
   it('nega nova transcendência depois que o slot acabou', async () => {
     // O usuário transcender uma vez: restou 1 slot total, 1 mítico próprio usado → 0 livres
-    const charNovaId = `test_transcend_nova_${suffix}`;
     await server.prisma.character.create({
       data: {
         id: charNovaId,
@@ -279,26 +279,28 @@ describe('👑 Transcendência (POST /api/web/user/:publicId/transcend)', () => 
         gender: 'FEMALE',
       },
     });
-    await server.prisma.haremEntry.create({
-      data: {
-        userId: userComSlotId,
+    try {
+      await server.prisma.haremEntry.create({
+        data: {
+          userId: userComSlotId,
+          characterId: charNovaId,
+          claimedInGroup: 'test_group_transcend',
+          keys: 1,
+        },
+      });
+
+      const session = await webSession.createUserSession(userComSlotId);
+      const { status, body } = await transcender(session.publicId, {
+        token: session.token,
         characterId: charNovaId,
-        claimedInGroup: 'test_group_transcend',
-        keys: 1,
-      },
-    });
-
-    const session = await webSession.createUserSession(userComSlotId);
-    const { status, body } = await transcender(session.publicId, {
-      token: session.token,
-      characterId: charNovaId,
-      confirmation: 'Cederei o slot mítico para que Nova Épica transcenda!',
-    });
-    expect(status).toBe(403);
-    expect(body.error?.code).toBe('NO_MYTHIC_SLOTS');
-
-    // Limpeza da personagem extra
-    await server.prisma.haremEntry.deleteMany({ where: { characterId: charNovaId } });
-    await server.prisma.character.delete({ where: { id: charNovaId } });
+        confirmation: 'Cederei o slot mítico para que Nova Épica transcenda!',
+      });
+      expect(status).toBe(403);
+      expect(body.error?.code).toBe('NO_MYTHIC_SLOTS');
+    } finally {
+      // Limpeza garantida da personagem extra mesmo em caso de falha de asserção
+      await server.prisma.haremEntry.deleteMany({ where: { characterId: charNovaId } }).catch(() => {});
+      await server.prisma.character.deleteMany({ where: { id: charNovaId } }).catch(() => {});
+    }
   });
 });

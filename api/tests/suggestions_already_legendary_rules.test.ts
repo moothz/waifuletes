@@ -17,6 +17,8 @@ describe('⭐ Personagem JÁ Lendário: nenhuma trava de casamento deve ser apli
   let adminToken = '';
   let legendaryMarriedCharId = '';
   let originalCandidateRarity = 'LEGENDARY';
+  let originalCandidateSeries = '';
+  let originalCandidateDescription: string | null = null;
   const createdSuggestionIds: string[] = [];
 
   beforeAll(async () => {
@@ -66,13 +68,23 @@ describe('⭐ Personagem JÁ Lendário: nenhuma trava de casamento deve ser apli
     // 4. Garante um personagem LENDÁRIO já casado (casa com um lendário; se não houver, promove um comum)
     const legendaryRes = await fetch(`${BASE_URL}/characters?limit=1&maritalStatus=single&rarity=LEGENDARY`);
     const legendaryJson = await legendaryRes.json();
-    legendaryMarriedCharId = legendaryJson.data?.data?.[0]?.id || '';
+    let candidate = legendaryJson.data?.data?.[0];
 
-    if (!legendaryMarriedCharId) {
+    if (!candidate) {
       const candidateRes = await fetch(`${BASE_URL}/characters?limit=1&page=2&maritalStatus=single&rarity=COMMON`);
       const candidateJson = await candidateRes.json();
-      legendaryMarriedCharId = candidateJson.data?.data?.[0]?.id || '';
-      originalCandidateRarity = candidateJson.data?.data?.[0]?.baseRarity || 'COMMON';
+      candidate = candidateJson.data?.data?.[0];
+    }
+
+    if (candidate?.id) {
+      legendaryMarriedCharId = candidate.id;
+      // Salva snapshot completo do personagem antes de qualquer mutação para rollback garantido no afterAll
+      const snapshotRes = await fetch(`${BASE_URL}/characters/${encodeURIComponent(legendaryMarriedCharId)}`);
+      const snapshotJson = await snapshotRes.json();
+      const snap = snapshotJson.data || candidate;
+      originalCandidateRarity = snap.baseRarity || 'LEGENDARY';
+      originalCandidateSeries = snap.series || '';
+      originalCandidateDescription = snap.description ?? null;
     }
 
     if (legendaryMarriedCharId && adminToken) {
@@ -86,14 +98,16 @@ describe('⭐ Personagem JÁ Lendário: nenhuma trava de casamento deve ser apli
       });
 
       // Assegura que o personagem alvo está em LENDÁRIO antes das sugestões
-      await fetch(`${BASE_URL}/api/admin/characters/${encodeURIComponent(legendaryMarriedCharId)}`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${adminToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ baseRarity: 'LEGENDARY' }),
-      });
+      if (originalCandidateRarity !== 'LEGENDARY') {
+        await fetch(`${BASE_URL}/api/admin/characters/${encodeURIComponent(legendaryMarriedCharId)}`, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ baseRarity: 'LEGENDARY' }),
+        });
+      }
     }
   });
 
@@ -107,14 +121,19 @@ describe('⭐ Personagem JÁ Lendário: nenhuma trava de casamento deve ser apli
     }
 
     if (legendaryMarriedCharId) {
-      if (originalCandidateRarity !== 'LEGENDARY' && adminToken) {
+      // Restaura integralmente os campos originais do personagem real (série, biografia e raridade)
+      if (adminToken) {
         await fetch(`${BASE_URL}/api/admin/characters/${encodeURIComponent(legendaryMarriedCharId)}`, {
           method: 'PUT',
           headers: {
             Authorization: `Bearer ${adminToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ baseRarity: originalCandidateRarity }),
+          body: JSON.stringify({
+            baseRarity: originalCandidateRarity,
+            ...(originalCandidateSeries ? { series: originalCandidateSeries } : {}),
+            description: originalCandidateDescription ?? '',
+          }),
         }).catch(() => {});
       }
       await forceDivorce(BASE_URL, API_KEY, testUserId, legendaryMarriedCharId);

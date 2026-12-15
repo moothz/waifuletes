@@ -863,12 +863,20 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
             OR: [
               { id: { startsWith: 'versao-lendaria-oficial' } },
               { name: 'Versão Lendária Oficial' },
+              { id: { startsWith: 'test_' } },
+              { series: 'Teste Transcendência' },
             ],
           },
           select: { id: true },
         });
         if (testChars.length > 0) {
           deletedCharacterIds = testChars.map((c) => c.id);
+          await tx.mythicAscension.deleteMany({
+            where: { characterId: { in: deletedCharacterIds } },
+          });
+          await tx.haremEntry.deleteMany({
+            where: { characterId: { in: deletedCharacterIds } },
+          });
           const charRes = await tx.character.deleteMany({
             where: { id: { in: deletedCharacterIds } },
           });

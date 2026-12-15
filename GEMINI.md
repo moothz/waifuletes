@@ -112,7 +112,9 @@ waifuletes/
 - **Testes devem simular o comportamento real do usuário/frontend:** Endpoints da API (especialmente rotas web públicas e autenticadas) devem possuir testes que invoquem a rota HTTP (via `fastify.inject()` ou `fetch` no servidor de teste), reproduzindo fielmente as chamadas do cliente web (ex: `DELETE` com `?token=...` sem body).
 
 ### 7.2. Tolerância Zero para Sujeira de Teste na Base de Dados
-- **Limpeza Obrigatória de Testes:** É expressamente proibido deixar resíduos de testes na base de dados de desenvolvimento ou produção.
+- **Limpeza Obrigatória de Testes:** É expressamente proibido deixar resíduos de alteração ou criação na base de dados real ou de desenvolvimento.
+- **Rollback Obrigatório de Dados Reais Alterados:** Todo teste que modificar qualquer campo de um personagem ou registro real do catálogo (nome, série, biografia/descrição, raridade, gênero, tags, fotos, etc. — incluindo via aprovação de sugestões `EDIT`/`RARITY`) **DEVE** salvar o snapshot original no `beforeAll` e restaurar **todos** os campos alterados no `afterAll` / `finally`.
+- **Apagar Todos os Registros Criados para Teste:** Todo registro criado exclusivamente para teste (personagens `test_*`, ascensões míticas, usuários, grupos, sugestões, listagens, etc.) **DEVE** ser removido em blocos `try / finally` e no `afterAll`, além de estar coberto pelo endpoint `POST /admin/cleanup-test-data`.
 - **Desfazer Casamentos:** Todo teste que realizar casamentos (`/marry`) DEVE obrigatoriamente desfazê-los no `afterAll` ou `finally`, decrementando `claimCount` do personagem para que ele volte ao estado solteiro e possa ser utilizado por jogadores reais.
 - **Remover Usuários e Grupos de Teste:** Usuários criados em testes (ex: `test_*`, `another_user_*`, `seed_*`, `roll_tester_*`) e seus grupos DEVEM ser excluídos ao final de cada suíte (`afterAll`), utilizando os helpers de limpeza (`cleanupUser`, `cleanupTestDatabase`).
 - **Apagar Sugestões de Teste:** Sugestões enviadas para validar criação, alteração ou debounce DEVEM ser excluídas do banco e ter eventuais mensagens de Telegram canceladas no encerramento do teste.
