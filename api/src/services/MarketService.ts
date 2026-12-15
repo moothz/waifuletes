@@ -501,6 +501,12 @@ export class MarketService {
    * Retorna as ofertas de um anúncio específico para o vendedor com detalhes das waifus ofertadas
    */
   async getListingOffers(sellerId: string, listingId: string) {
+    return withBusinessSpan('market offer.list', { 'waifu.user.id': userIdAttr(sellerId) }, () =>
+      this.getListingOffersImpl(sellerId, listingId)
+    );
+  }
+
+  private async getListingOffersImpl(sellerId: string, listingId: string) {
     const listing = await this.prisma.marketListing.findUnique({
       where: { id: listingId },
     });
@@ -538,9 +544,24 @@ export class MarketService {
       chars.forEach((c) => waifuMap.set(c.id, this.formatCharacter(c)));
     }
 
+    // Chaves que cada comprador tem do personagem ofertado (pra view detalhada do modal)
+    const keysMap = new Map<string, number>();
+    if (allWaifuIds.size > 0) {
+      const buyerIds = Array.from(new Set(offers.map((o) => o.buyerId)));
+      const entries = await this.prisma.haremEntry.findMany({
+        where: { userId: { in: buyerIds }, characterId: { in: Array.from(allWaifuIds) } },
+        select: { userId: true, characterId: true, keys: true },
+      });
+      entries.forEach((e) => keysMap.set(`${e.userId}:${e.characterId}`, e.keys));
+    }
+
     return offers.map((o) => {
       const offered = (o.offeredItems as any) || {};
-      const waifus = (offered.waifuIds || []).map((id: string) => waifuMap.get(id) || { id, name: id });
+      const waifus = (offered.waifuIds || []).map((id: string) => {
+        const base = waifuMap.get(id) || { id, name: id };
+        const keys = keysMap.get(`${o.buyerId}:${id}`);
+        return keys != null ? { ...base, keys } : base;
+      });
       return {
         ...o,
         offeredItems: {

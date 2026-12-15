@@ -6814,12 +6814,95 @@ function formatOfferCurrencyHtml(value, symbol, label, color) {
     : amountHtml;
 }
 
+// ── Ofertas recebidas: modo de visualização (simplificado × detalhado) ──
+// Feedback #69: o vendedor quer conferir rápido os valores (chaves) de cada waifu
+// ofertada. O toggle fica no modal, só aparece quando há waifus na proposta e a
+// escolha persiste em localStorage. O modo detalhado também vale para o modal de
+// confirmação, que reinjeta o mesmo itemsHtml.
+const OFFERS_VIEW_MODE_KEY = 'waifuletes_offers_view_mode';
+let currentOffersListing = null; // { listingId, characterName, offers }
+
+function getOffersViewMode() {
+  try {
+    return localStorage.getItem(OFFERS_VIEW_MODE_KEY) === 'simple' ? 'simple' : 'detailed';
+  } catch (e) {
+    return 'detailed';
+  }
+}
+
+function setOffersViewMode(mode) {
+  try {
+    localStorage.setItem(OFFERS_VIEW_MODE_KEY, mode === 'simple' ? 'simple' : 'detailed');
+  } catch (e) {
+    /* storage bloqueado: o modo vale só para esta sessão */
+  }
+}
+
+function renderOffersViewToggle() {
+  const host = document.getElementById('offers-view-toggle');
+  if (!host) return;
+  host.innerHTML = '';
+  const offers = (currentOffersListing && currentOffersListing.offers) || [];
+  const hasWaifus = offers.some((o) => {
+    const it = o.offeredItems || {};
+    return (
+      (Array.isArray(it.waifus) && it.waifus.length > 0) ||
+      (Array.isArray(it.waifuIds) && it.waifuIds.length > 0)
+    );
+  });
+  if (!hasWaifus) return;
+  const mode = getOffersViewMode();
+  const mkBtn = (label, value, title) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn-retro btn-sm';
+    b.textContent = label;
+    b.title = title;
+    b.style.cssText = value === mode ? 'background:#f59e0b;color:#000;' : 'opacity:.6;';
+    b.addEventListener('click', () => {
+      setOffersViewMode(value);
+      renderOffersViewToggle(); // reposiciona o destaque do botão ativo
+      renderOffersList();
+    });
+    return b;
+  };
+  host.appendChild(mkBtn('🔍 Detalhado', 'detailed', 'Imagem, nome e chaves de cada waifu ofertada'));
+  host.appendChild(mkBtn('≡ Simples', 'simple', 'Só o nome de cada waifu ofertada'));
+}
+
+// Card detalhado de uma waifu ofertada: imagem, nome, série e chaves (💖 quando o
+// vínculo é de Alma Gêmea — 10+ chaves, mesma convenção do harém).
+function offerWaifuDetailedHtml(w) {
+  const id = w.id || w.name;
+  const name = w.name || id;
+  const img = getCharImg(w);
+  const series = w.series || '';
+  const keys = Number(w.keys);
+  const hasKeys = Number.isFinite(keys) && keys > 0;
+  const soulmate = hasKeys && keys >= 10;
+  const keysBadge = hasKeys
+    ? `<span class="badge-tag" style="background:${soulmate ? '#ec4899' : '#f59e0b'};color:${soulmate ? '#fff' : '#000'};white-space:nowrap;" title="${soulmate ? 'Vínculo de Alma Gêmea' : 'Chaves do personagem'}">${soulmate ? '💖 Soulmate' : `🔑 ${keys}`}</span>`
+    : '';
+  return `<div style="display:flex;align-items:center;gap:8px;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.35);border-radius:8px;padding:6px 8px;">
+      <button type="button" style="border:none;background:none;padding:0;cursor:pointer;line-height:0;" ${waifuPreviewDataAttrs(id, name, img, series, w.baseRarity || '')}>
+        <img src="${escapeHtml(img)}" alt="${escapeHtml(name)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;background:rgba(0,0,0,.25);" onerror="this.style.visibility='hidden';">
+      </button>
+      <div style="flex:1;min-width:0;">
+        <div style="font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}</div>
+        ${series ? `<div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(series)}</div>` : ''}
+      </div>
+      ${keysBadge}
+    </div>`;
+}
+
 async function openViewOffersModal(listingId, characterName) {
   currentOffersMap.clear();
+  currentOffersListing = null;
   const container = document.getElementById('offers-list-container');
   const title = document.getElementById('view-offers-char-title');
   title.textContent = `Propostas para: ${characterName}`;
   container.innerHTML = '<div style="text-align: center; padding: 20px;">Buscando ofertas...</div>';
+  renderOffersViewToggle();
   openModal('modal-market-view-offers');
 
   try {
@@ -6828,124 +6911,141 @@ async function openViewOffersModal(listingId, characterName) {
       container.innerHTML = '<div style="text-align: center; padding: 20px; color: var(--text-muted);">Nenhuma oferta recebida para este anúncio ainda.</div>';
       return;
     }
-
-    container.innerHTML = '';
-    res.data.forEach(offer => {
-      const offered = offer.offeredItems || {};
-      const buyerName = offer.buyer?.name || 'Jogador Anônimo';
-      const buyerLabelHtml = inlineLabelBadgeHtml(offer.buyer?.publicId);
-      const isPending = offer.status === 'PENDING';
-
-      let itemsHtml = '';
-      if (offered.isFree) {
-        itemsHtml = '<div style="color: #10b981; font-weight: 700;">🎁 Pediu de graça (Doação)</div>';
-      } else {
-        const parts = [];
-        if (Array.isArray(offered.waifus) && offered.waifus.length > 0) {
-          parts.push(`<div><strong>Waifus (${offered.waifus.length}):</strong> ${offered.waifus.map(w => {
-            return `<button type="button" class="badge-tag" style="background:#8b5cf6;color:#fff;border:none;cursor:pointer;margin:2px;padding:3px 8px;font-size:12px;" ${waifuPreviewDataAttrs(w.id, w.name || w.id, getCharImg(w), w.series || '', w.baseRarity || '')}><i class="fas fa-image"></i> ${escapeHtml(w.name || w.id)}</button>`;
-          }).join(' ')}</div>`);
-        } else if (Array.isArray(offered.waifuIds) && offered.waifuIds.length > 0) {
-          parts.push(`<div><strong>Waifus (${offered.waifuIds.length}):</strong> ${offered.waifuIds.map(wId => {
-            return `<button type="button" class="badge-tag" style="background:#8b5cf6;color:#fff;border:none;cursor:pointer;margin:2px;padding:3px 8px;font-size:12px;" ${waifuPreviewDataAttrs(wId, wId, '', '', '')}><i class="fas fa-image"></i> ${escapeHtml(wId)}</button>`;
-          }).join(' ')}</div>`);
-        }
-        // Exibe qualquer valor diferente de zero (inclusive negativos/fracionados, destacados)
-        // para que o vendedor nunca aceite uma oferta com valores ocultos.
-        const runasVal = offerAmount(offered.runas);
-        if (runasVal !== 0) {
-          parts.push(`<div><strong>Moeda Global (Runas):</strong> ${formatOfferCurrencyHtml(runasVal, 'ᚱ', 'Runas', '#38bdf8')}</div>`);
-        }
-        const petalitasVal = offerAmount(offered.petalitas);
-        if (petalitasVal !== 0) {
-          parts.push(`<div><strong>Moeda da Fazenda (Petalitas):</strong> ${formatOfferCurrencyHtml(petalitasVal, '🌸', 'Petalitas', '#ec4899')}</div>`);
-        }
-        if (Array.isArray(offered.fishes) && offered.fishes.length > 0) {
-          const fishSummary = {};
-          offered.fishes.forEach(f => {
-            const k = f.name || 'Peixe';
-            fishSummary[k] = (fishSummary[k] || 0) + 1;
-          });
-          const fishStr = Object.entries(fishSummary).map(([name, count]) => `${count}x ${escapeHtml(name)}`).join(', ');
-          parts.push(`<div><strong>Peixes (${offered.fishes.length}):</strong> ${fishStr}</div>`);
-        }
-        if (Array.isArray(offered.fishingBuffs) && offered.fishingBuffs.length > 0) {
-          parts.push(`<div><strong>Buffs de Pesca (${offered.fishingBuffs.length}):</strong> ${offered.fishingBuffs.map(b => {
-            const bName = b.originalName || b.type || 'Buff';
-            const bDesc = b.description || getLocalBuffDescription(b.type);
-            return `<b>${escapeHtml(bName)}</b> <span style="color:var(--text-muted); font-size:11px;">(${escapeHtml(bDesc)})</span>`;
-          }).join(', ')}</div>`);
-        }
-        if (Array.isArray(offered.farmItems) && offered.farmItems.length > 0) {
-          parts.push(`<div><strong>Itens de Fazenda:</strong> ${offered.farmItems.map(it => `${Number(it.amount) || 0}x ${escapeHtml(it.name || it.itemId)}`).join(', ')}</div>`);
-        }
-        if (Array.isArray(offered.shopItems) && offered.shopItems.length > 0) {
-          parts.push(`<div><strong>Itens Estéticos (borda/fundo):</strong> ${offered.shopItems.map(it => `${Number(it.amount) || 0}x ${escapeHtml(it.name || it.itemId)}`).join(', ')}</div>`);
-        }
-        const zinthosVal = offerAmount(offered.zinthos);
-        if (zinthosVal !== 0) {
-          if (zinthosVal > 0) {
-            const netZinthos = Math.floor(zinthosVal * 0.95);
-            parts.push(`<div><strong>Moeda (Zinthos a receber):</strong> ${formatOfferCurrencyHtml(netZinthos, '🪙', 'Zinthos', '#f59e0b')} <span style="font-size: 11px; color: var(--text-muted);">(descontada taxa de negociação de 5% sobre ${zinthosVal.toLocaleString('pt-BR')})</span></div>`);
-          } else {
-            parts.push(`<div><strong>Moeda (Zinthos):</strong> ${formatOfferCurrencyHtml(zinthosVal, '🪙', 'Zinthos', '#f59e0b')}</div>`);
-          }
-        }
-        itemsHtml = parts.join('<div style="margin-top: 4px;"></div>') || '<span style="color: var(--text-muted);">Nenhum item especificado</span>';
-      }
-
-      currentOffersMap.set(offer.id, {
-        offer,
-        listingId,
-        characterName,
-        itemsHtml,
-      });
-
-      let statusBadge = `<span class="badge-tag" style="background: #eab308; color: #000;">Pendente</span>`;
-      if (offer.status === 'ACCEPTED') statusBadge = `<span class="badge-tag" style="background: #22c55e; color: #fff;">Aceita 🎉</span>`;
-      if (offer.status === 'REJECTED') statusBadge = `<span class="badge-tag" style="background: #64748b; color: #fff;">Recusada</span>`;
-      if (offer.status === 'CANCELLED') statusBadge = `<span class="badge-tag" style="background: #ef4444; color: #fff;">Cancelada</span>`;
-
-      const card = document.createElement('div');
-      card.dataset.offerId = offer.id;
-      card.style.background = 'var(--bg-card)';
-      card.style.border = 'var(--border-retro)';
-      card.style.borderRadius = 'var(--radius-retro)';
-      card.style.padding = '12px 14px';
-
-      card.innerHTML = `
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
-          <span style="font-weight: 800; font-size: 14px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px;"><i class="fas fa-user"></i> ${escapeHtml(buyerName)}${buyerLabelHtml}</span>
-          ${statusBadge}
-        </div>
-        <div style="font-size: 13px; margin-bottom: 8px;">
-          ${itemsHtml}
-        </div>
-        ${offer.message ? `<div style="font-size: 12px; color: var(--text-muted); font-style: italic; margin-bottom: 8px;">"${escapeHtml(offer.message)}"</div>` : ''}
-        ${offer.cancelReason ? `<div style="font-size: 12px; color: var(--accent-red); font-weight: bold; margin-bottom: 8px;">${offer.status === 'REJECTED' ? 'Motivo da recusa' : 'Motivo do cancelamento'}: ${escapeHtml(offer.cancelReason)}</div>` : ''}
-        ${isPending ? `
-          <div style="display: flex; gap: 8px; margin-top: 10px;">
-            <button class="btn-retro btn-sm btn-gold" style="flex: 1;" data-action="accept-offer">
-              <i class="fas fa-check"></i> Aceitar Oferta
-            </button>
-            <button class="btn-retro btn-sm btn-danger" style="flex: 1;" data-action="reject-offer">
-              <i class="fas fa-times"></i> Negar
-            </button>
-          </div>
-        ` : ''}
-      `;
-      bindDataActions(card, {
-        'accept-offer': () => promptAcceptMarketOffer(offer.id),
-        'reject-offer': () => rejectMarketOffer(offer.id, listingId, characterName),
-      });
-      if (offerAcceptsInFlight.has(offer.id)) {
-        card.querySelectorAll('button[data-action]').forEach(b => { b.disabled = true; });
-      }
-      container.appendChild(card);
-    });
+    currentOffersListing = { listingId, characterName, offers: res.data };
+    renderOffersViewToggle();
+    renderOffersList();
   } catch (err) {
     container.innerHTML = '<div style="text-align: center; padding: 20px; color: var(--accent-red);">Erro ao carregar propostas.</div>';
   }
+}
+
+// Re-renderiza a lista de ofertas no modo escolhido (sem re-fetch): o toggle chama
+// isto direto e o modal de confirmação reinjeta o mesmo itemsHtml.
+function renderOffersList() {
+  const container = document.getElementById('offers-list-container');
+  if (!container || !currentOffersListing) return;
+  const { listingId, characterName, offers } = currentOffersListing;
+  const mode = getOffersViewMode();
+
+  container.innerHTML = '';
+  offers.forEach(offer => {
+    const offered = offer.offeredItems || {};
+    const buyerName = offer.buyer?.name || 'Jogador Anônimo';
+    const buyerLabelHtml = inlineLabelBadgeHtml(offer.buyer?.publicId);
+    const isPending = offer.status === 'PENDING';
+
+    let itemsHtml = '';
+    if (offered.isFree) {
+      itemsHtml = '<div style="color: #10b981; font-weight: 700;">🎁 Pediu de graça (Doação)</div>';
+    } else {
+      const parts = [];
+      if (Array.isArray(offered.waifus) && offered.waifus.length > 0) {
+        const label = `<strong>Waifus (${offered.waifus.length}):</strong>`;
+        if (mode === 'detailed') {
+          parts.push(`<div>${label}<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">${offered.waifus.map(w => offerWaifuDetailedHtml(w)).join('')}</div></div>`);
+        } else {
+          parts.push(`<div>${label} ${offered.waifus.map(w => {
+            return `<button type="button" class="badge-tag" style="background:#8b5cf6;color:#fff;border:none;cursor:pointer;margin:2px;padding:3px 8px;font-size:12px;" ${waifuPreviewDataAttrs(w.id, w.name || w.id, getCharImg(w), w.series || '', w.baseRarity || '')}><i class="fas fa-image"></i> ${escapeHtml(w.name || w.id)}</button>`;
+          }).join(' ')}</div>`);
+        }
+      } else if (Array.isArray(offered.waifuIds) && offered.waifuIds.length > 0) {
+        parts.push(`<div><strong>Waifus (${offered.waifuIds.length}):</strong> ${offered.waifuIds.map(wId => {
+          return `<button type="button" class="badge-tag" style="background:#8b5cf6;color:#fff;border:none;cursor:pointer;margin:2px;padding:3px 8px;font-size:12px;" ${waifuPreviewDataAttrs(wId, wId, '', '', '')}><i class="fas fa-image"></i> ${escapeHtml(wId)}</button>`;
+        }).join(' ')}</div>`);
+      }
+      // Exibe qualquer valor diferente de zero (inclusive negativos/fracionados, destacados)
+      // para que o vendedor nunca aceite uma oferta com valores ocultos.
+      const runasVal = offerAmount(offered.runas);
+      if (runasVal !== 0) {
+        parts.push(`<div><strong>Moeda Global (Runas):</strong> ${formatOfferCurrencyHtml(runasVal, 'ᚱ', 'Runas', '#38bdf8')}</div>`);
+      }
+      const petalitasVal = offerAmount(offered.petalitas);
+      if (petalitasVal !== 0) {
+        parts.push(`<div><strong>Moeda da Fazenda (Petalitas):</strong> ${formatOfferCurrencyHtml(petalitasVal, '🌸', 'Petalitas', '#ec4899')}</div>`);
+      }
+      if (Array.isArray(offered.fishes) && offered.fishes.length > 0) {
+        const fishSummary = {};
+        offered.fishes.forEach(f => {
+          const k = f.name || 'Peixe';
+          fishSummary[k] = (fishSummary[k] || 0) + 1;
+        });
+        const fishStr = Object.entries(fishSummary).map(([name, count]) => `${count}x ${escapeHtml(name)}`).join(', ');
+        parts.push(`<div><strong>Peixes (${offered.fishes.length}):</strong> ${fishStr}</div>`);
+      }
+      if (Array.isArray(offered.fishingBuffs) && offered.fishingBuffs.length > 0) {
+        parts.push(`<div><strong>Buffs de Pesca (${offered.fishingBuffs.length}):</strong> ${offered.fishingBuffs.map(b => {
+          const bName = b.originalName || b.type || 'Buff';
+          const bDesc = b.description || getLocalBuffDescription(b.type);
+          return `<b>${escapeHtml(bName)}</b> <span style="color:var(--text-muted); font-size:11px;">(${escapeHtml(bDesc)})</span>`;
+        }).join(', ')}</div>`);
+      }
+      if (Array.isArray(offered.farmItems) && offered.farmItems.length > 0) {
+        parts.push(`<div><strong>Itens de Fazenda:</strong> ${offered.farmItems.map(it => `${Number(it.amount) || 0}x ${escapeHtml(it.name || it.itemId)}`).join(', ')}</div>`);
+      }
+      if (Array.isArray(offered.shopItems) && offered.shopItems.length > 0) {
+        parts.push(`<div><strong>Itens Estéticos (borda/fundo):</strong> ${offered.shopItems.map(it => `${Number(it.amount) || 0}x ${escapeHtml(it.name || it.itemId)}`).join(', ')}</div>`);
+      }
+      const zinthosVal = offerAmount(offered.zinthos);
+      if (zinthosVal !== 0) {
+        if (zinthosVal > 0) {
+          const netZinthos = Math.floor(zinthosVal * 0.95);
+          parts.push(`<div><strong>Moeda (Zinthos a receber):</strong> ${formatOfferCurrencyHtml(netZinthos, '🪙', 'Zinthos', '#f59e0b')} <span style="font-size: 11px; color: var(--text-muted);">(descontada taxa de negociação de 5% sobre ${zinthosVal.toLocaleString('pt-BR')})</span></div>`);
+        } else {
+          parts.push(`<div><strong>Moeda (Zinthos):</strong> ${formatOfferCurrencyHtml(zinthosVal, '🪙', 'Zinthos', '#f59e0b')}</div>`);
+        }
+      }
+      itemsHtml = parts.join('<div style="margin-top: 4px;"></div>') || '<span style="color: var(--text-muted);">Nenhum item especificado</span>';
+    }
+
+    currentOffersMap.set(offer.id, {
+      offer,
+      listingId,
+      characterName,
+      itemsHtml,
+    });
+
+    let statusBadge = `<span class="badge-tag" style="background: #eab308; color: #000;">Pendente</span>`;
+    if (offer.status === 'ACCEPTED') statusBadge = `<span class="badge-tag" style="background: #22c55e; color: #fff;">Aceita 🎉</span>`;
+    if (offer.status === 'REJECTED') statusBadge = `<span class="badge-tag" style="background: #64748b; color: #fff;">Recusada</span>`;
+    if (offer.status === 'CANCELLED') statusBadge = `<span class="badge-tag" style="background: #ef4444; color: #fff;">Cancelada</span>`;
+
+    const card = document.createElement('div');
+    card.dataset.offerId = offer.id;
+    card.style.background = 'var(--bg-card)';
+    card.style.border = 'var(--border-retro)';
+    card.style.borderRadius = 'var(--radius-retro)';
+    card.style.padding = '12px 14px';
+
+    card.innerHTML = `
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+        <span style="font-weight: 800; font-size: 14px; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px;"><i class="fas fa-user"></i> ${escapeHtml(buyerName)}${buyerLabelHtml}</span>
+        ${statusBadge}
+      </div>
+      <div style="font-size: 13px; margin-bottom: 8px;">
+        ${itemsHtml}
+      </div>
+      ${offer.message ? `<div style="font-size: 12px; color: var(--text-muted); font-style: italic; margin-bottom: 8px;">"${escapeHtml(offer.message)}"</div>` : ''}
+      ${offer.cancelReason ? `<div style="font-size: 12px; color: var(--accent-red); font-weight: bold; margin-bottom: 8px;">${offer.status === 'REJECTED' ? 'Motivo da recusa' : 'Motivo do cancelamento'}: ${escapeHtml(offer.cancelReason)}</div>` : ''}
+      ${isPending ? `
+        <div style="display: flex; gap: 8px; margin-top: 10px;">
+          <button class="btn-retro btn-sm btn-gold" style="flex: 1;" data-action="accept-offer">
+            <i class="fas fa-check"></i> Aceitar Oferta
+          </button>
+          <button class="btn-retro btn-sm btn-danger" style="flex: 1;" data-action="reject-offer">
+            <i class="fas fa-times"></i> Negar
+          </button>
+        </div>
+      ` : ''}
+    `;
+    bindDataActions(card, {
+      'accept-offer': () => promptAcceptMarketOffer(offer.id),
+      'reject-offer': () => rejectMarketOffer(offer.id, listingId, characterName),
+    });
+    if (offerAcceptsInFlight.has(offer.id)) {
+      card.querySelectorAll('button[data-action]').forEach(b => { b.disabled = true; });
+    }
+    container.appendChild(card);
+  });
 }
 
 // Atributos data-* para abrir a pré-visualização de uma waifu ofertada. O resumo da oferta
