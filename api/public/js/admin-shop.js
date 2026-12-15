@@ -181,12 +181,13 @@
     slice.forEach((item) => {
       const tr = document.createElement('tr');
       const catBadge = item.category === 'CONSUMABLE' ? '🧪 Consumível' : item.category === 'BACKGROUND' ? '🖼️ Background' : '✨ Borda';
+      const donationBadge = item.config && item.config.donationOnly === true ? ' <span style="font-weight:800;color:#e11d48;" title="Exclusivo de doação: não à venda, não negociável nos classificados">🎁 Doação</span>' : '';
       const shortId = item.id && item.id.length > 5 ? `${item.id.slice(0, 5)}...` : (item.id || '');
       const totalPurchased = Number(item.totalPurchased || 0);
       tr.innerHTML = `
         <td style="width:74px;max-width:74px;font-family:monospace;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:help;" title="${esc(item.id)}">${esc(shortId)}</td>
         <td style="font-weight:700;">${esc(item.name)}</td>
-        <td>${catBadge}</td>
+        <td>${catBadge}${donationBadge}</td>
         <td style="font-weight:800;color:#7c3aed;">${Number(item.price || 0).toLocaleString('pt-BR')}</td>
         <td style="text-align:center;">${item.weeklyLimit ?? '—'}</td>
         <td style="text-align:center;">${item.maxOwned ?? '∞'}</td>
