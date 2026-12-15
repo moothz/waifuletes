@@ -1028,7 +1028,6 @@ async function handleSaveCharacterEdit(e) {
 // ========================================================
 async function loadSuggestions() {
   const container = document.getElementById('suggestions-list');
-  const pendingBadge = document.getElementById('pending-badge');
 
   try {
     const query = new URLSearchParams({
@@ -1042,11 +1041,6 @@ async function loadSuggestions() {
 
     const suggestions = res?.data?.data || [];
     currentDisplayedSuggestions = suggestions;
-    
-    // Atualiza badge de pendentes se disponível
-    if (suggestionFilterStatus === 'PENDING' && (!suggestionFilterType || suggestionFilterType === 'all')) {
-      pendingBadge.textContent = res?.data?.total ?? suggestions.length;
-    }
 
     container.innerHTML = '';
     if (suggestions.length === 0) {
@@ -1056,14 +1050,53 @@ async function loadSuggestions() {
           <p style="font-weight: 700;">Nenhuma sugestão encontrada com status "${suggestionFilterStatus}".</p>
         </div>
       `;
-      return;
+    } else {
+      suggestions.forEach(s => {
+        container.appendChild(createSuggestionItem(s));
+      });
     }
-
-    suggestions.forEach(s => {
-      container.appendChild(createSuggestionItem(s));
-    });
   } catch (err) {
     console.error('Erro ao carregar sugestões:', err);
+  }
+
+  // Badge de pendentes + pílulas de tipo se atualizam a cada reload
+  // (approve/reject chamam loadSuggestions, então o contador cai sozinho)
+  refreshSuggestionTypeCounts();
+}
+
+// ========================================================
+// PÍLULAS DE TIPO + BADGE DE PENDENTES (Moderação de Sugestões)
+// ========================================================
+async function refreshSuggestionTypeCounts() {
+  const pendingBadge = document.getElementById('pending-badge');
+  const typePills = document.querySelectorAll('#suggestion-type-pills .retro-pill');
+
+  try {
+    const res = await Api.get('/api/admin/suggestions/type-counts', {
+      'Authorization': `Bearer ${adminToken}`
+    });
+
+    const counts = res?.data?.byType || {};
+    const total = res?.data?.total ?? 0;
+
+    if (pendingBadge) pendingBadge.textContent = total;
+
+    typePills.forEach(pill => {
+      const type = pill.dataset.type || 'all';
+      if (!pill.dataset.baseLabel) pill.dataset.baseLabel = pill.textContent.trim();
+      const base = pill.dataset.baseLabel;
+      const n = type === 'all' ? total : (counts[type] || 0);
+
+      if (n > 0) {
+        pill.textContent = `${base} (${n})`;
+        pill.classList.remove('pill-dim');
+      } else {
+        pill.textContent = base;
+        pill.classList.add('pill-dim');
+      }
+    });
+  } catch (err) {
+    console.error('Erro ao atualizar contagem de tipos de sugestão:', err);
   }
 }
 

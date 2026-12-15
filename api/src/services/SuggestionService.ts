@@ -1318,6 +1318,75 @@ export class SuggestionService {
   }
 
   /**
+   * Contagem de sugestões PENDING por tipo de filtro da aba de moderação.
+   * Reusa a mesma semântica de listSuggestions (subdivisão de IMAGE em
+   * REPLACE/ADD/DELETE e divisão RARITY/EDIT via classifyEditSuggestionChanges)
+   * para que os contadores das pílulas batam com o que cada filtro exibe.
+   */
+  async getPendingTypeCounts() {
+    const pending = await this.prisma.characterSuggestion.findMany({
+      where: { status: 'PENDING' },
+      select: {
+        id: true,
+        type: true,
+        description: true,
+        currentRarity: true,
+        suggestedRarity: true,
+        suggestedName: true,
+        suggestedSeries: true,
+        suggestedGender: true,
+        suggestedDescription: true,
+        suggestedTags: true,
+        character: {
+          select: {
+            name: true,
+            series: true,
+            baseRarity: true,
+            gender: true,
+            description: true,
+            tags: true,
+          },
+        },
+      },
+    });
+
+    const byType: Record<string, number> = {
+      all: pending.length,
+      IMAGE_REPLACE: 0,
+      IMAGE_ADD: 0,
+      IMAGE_DELETE: 0,
+      MARRIAGE_PHOTO: 0,
+      REPORT_REMOVE: 0,
+      RARITY: 0,
+      NEW_CHARACTER: 0,
+      EDIT: 0,
+    };
+
+    for (const s of pending) {
+      if (s.type === 'IMAGE') {
+        const desc = s.description || '';
+        if (desc.includes('"action":"REPLACE"')) byType.IMAGE_REPLACE++;
+        else if (desc.includes('"action":"DELETE"')) byType.IMAGE_DELETE++;
+        else byType.IMAGE_ADD++;
+      } else if (s.type === 'MARRIAGE_PHOTO') {
+        byType.MARRIAGE_PHOTO++;
+      } else if (s.type === 'DELETE_CHARACTER') {
+        byType.REPORT_REMOVE++;
+      } else if (s.type === 'NEW_CHARACTER') {
+        byType.NEW_CHARACTER++;
+      } else if (s.type === 'RARITY') {
+        byType.RARITY++;
+      } else if (s.type === 'EDIT') {
+        const { rarityChanged, generalChanged } = this.classifyEditSuggestionChanges(s);
+        if (rarityChanged) byType.RARITY++;
+        if (generalChanged || !rarityChanged) byType.EDIT++;
+      }
+    }
+
+    return { total: pending.length, byType };
+  }
+
+  /**
    * Lista sugestões de um usuário específico
    */
   async listUserSuggestions(userId: string) {

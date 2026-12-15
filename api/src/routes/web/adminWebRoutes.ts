@@ -498,6 +498,21 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Contagem de sugestões pendentes por tipo (pílulas de filtro da moderação)
+   */
+  fastify.get('/api/admin/suggestions/type-counts', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Retorna a contagem de sugestões PENDING por tipo de filtro e o total',
+      tags: ['Admin (Web)'],
+    },
+    handler: async (_request, reply) => {
+      const counts = await suggestionService.getPendingTypeCounts();
+      return reply.send({ success: true, data: counts });
+    },
+  });
+
+  /**
    * Aprovar e aplicar sugestão
    */
   fastify.post('/api/admin/suggestions/:id/approve', {
