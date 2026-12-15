@@ -917,6 +917,8 @@ export class RollService {
             likeCount: chosen.likeCount,
             claimCount: chosen.claimCount,
             wishlistCount: (chosen as any)._count?.wishlists ?? 0,
+            rank: chosen.rank ?? null,
+            waifuRank: chosen.waifuRank ?? null,
           },
           isMythic: Boolean(chosen.isMythic),
           mythicRollRefunded,
