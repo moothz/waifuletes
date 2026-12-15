@@ -5,6 +5,15 @@ export type ShopBorderStyle = 'solid' | 'dashed' | 'dotted' | 'double' | 'groove
 export type ShopBorderColorMode = 'solid' | 'gradient' | 'animated_gradient';
 export type ShopBorderGlowMode = 'none' | 'static' | 'pulse';
 export type ShopConsumableEffect = 'ADD_ROLLS' | 'RESET_CLAIM_COOLDOWNS' | 'UPGRADE_RARITY';
+export type ShopDonorTier = 1 | 2 | 3;
+export type ShopBorderOrnament = 'none' | 'studs' | 'gems' | 'sparkles' | 'coins' | 'filigree';
+
+export interface ShopBorderSides {
+  top: ShopBorderStyle;
+  right: ShopBorderStyle;
+  bottom: ShopBorderStyle;
+  left: ShopBorderStyle;
+}
 
 export interface ShopBackgroundConfig {
   bgType: ShopBackgroundType;
@@ -12,6 +21,10 @@ export interface ShopBackgroundConfig {
   previewLight: string;
   previewDark: string;
   accentColor: string;
+  /** Itens exclusivos de doação: não à venda, não negociáveis nos classificados. */
+  donationOnly?: boolean;
+  /** Nível de complexidade/enfeite (1 simples, 2 elaborada, 3 joia rara). */
+  tier?: ShopDonorTier;
 }
 
 export interface ShopBorderConfig {
@@ -23,6 +36,14 @@ export interface ShopBorderConfig {
   borderColor2: string;
   glowMode: ShopBorderGlowMode;
   glowColor: string;
+  /** Itens exclusivos de doação: não à venda, não negociáveis nos classificados. */
+  donationOnly?: boolean;
+  tier?: ShopDonorTier;
+  /** Quando true, cada lado pode ter estilo (e cor) próprios em vez de um estilo único. */
+  perSide?: boolean;
+  sides?: ShopBorderSides;
+  sideColors?: Partial<Record<'top' | 'right' | 'bottom' | 'left', string>>;
+  ornament?: ShopBorderOrnament;
 }
 
 export interface ShopConsumableConfig {
@@ -73,6 +94,41 @@ export const SHOP_BORDER_GLOW_PRICES: Record<ShopBorderGlowMode, number> = {
   static: 10_000,
   pulse: 50_000,
 };
+
+/**
+ * Preços de REFERÊNCIA dos itens de doação (nunca são cobrados — a compra é
+ * bloqueada). Usados apenas para conversão de overflow em Zinthos ao conceder
+ * um item de doação que o usuário já possui (grantItemExternal).
+ */
+export const SHOP_DONOR_REFERENCE_PRICES = {
+  BACKGROUND_TIER1: 1_000_000,
+  BACKGROUND_TIER2: 2_500_000,
+  BACKGROUND_TIER3: 5_000_000,
+  BORDER_TIER1: 250_000,
+  BORDER_TIER2: 500_000,
+  BORDER_TIER3: 1_000_000,
+} as const;
+
+export const DONOR_TIER_LABELS: Record<ShopDonorTier, string> = {
+  1: 'Nv. 1 — Simples',
+  2: 'Nv. 2 — Elaborada',
+  3: 'Nv. 3 — Joia Rara',
+};
+
+/** Paletas exclusivas dos itens de doação (tema dinheiro/diamantes/joias). */
+export const DONOR_BORDER_PALETTES = {
+  don_gold: { label: 'Ouro Lingote', borderColor: '#f59e0b', borderColor2: '#fbbf24', glowColor: '#fde047' },
+  don_diamond: { label: 'Diamante Gelo', borderColor: '#38bdf8', borderColor2: '#a5f3fc', glowColor: '#e0f2fe' },
+  don_jewel: { label: 'Cofre de Joias', borderColor: '#e11d48', borderColor2: '#10b981', glowColor: '#fb7185' },
+  don_money: { label: 'Verde Cédula', borderColor: '#16a34a', borderColor2: '#a3e635', glowColor: '#4ade80' },
+} as const;
+
+/** True quando o config do item marca-o como exclusivo de doação. */
+export function isDonationOnlyConfig(config: unknown): boolean {
+  return Boolean(
+    config && typeof config === 'object' && (config as Record<string, unknown>).donationOnly === true
+  );
+}
 
 export const SHOP_CONSUMABLE_DEFAULTS = {
   DICE_PACK_PRICE: 100_000,
@@ -543,10 +599,327 @@ function buildConsumableItems(): SeedShopItem[] {
   ];
 }
 
+// ==================== ITENS EXCLUSIVOS DE DOAÇÃO ====================
+// Concedidos apenas por admin ou via endpoint externo (Ravena-AI ao chegar
+// nova doação). Aparecem na Lojinha com botão desabilitado "Recompensa Doação"
+// e NÃO podem ser ofertados como moeda de troca nos classificados.
+
+function buildDonationBackgroundItems(): SeedShopItem[] {
+  const defs: Array<{
+    id: string;
+    name: string;
+    description: string;
+    tier: ShopDonorTier;
+    previewLight: string;
+    previewDark: string;
+    accentColor: string;
+  }> = [
+    // --- Nível 1: textura simples ---
+    {
+      id: 'bg_don_banknote',
+      name: 'Cédula Imperial',
+      description: 'Textura de cédula gravada em linhas finas cruzadas, verde-bilhete e dourado. Nv. 1.',
+      tier: 1,
+      previewLight: '#f0fdf0',
+      previewDark: '#0c1f14',
+      accentColor: '#16a34a',
+    },
+    {
+      id: 'bg_don_coinweave',
+      name: 'Trama de Moedas',
+      description: 'Moedas douradas entrelaçadas em tecitura de briques, bronze e champanhe. Nv. 1.',
+      tier: 1,
+      previewLight: '#fef3c7',
+      previewDark: '#221604',
+      accentColor: '#d97706',
+    },
+    // --- Nível 2: textura + padrão + brilho ---
+    {
+      id: 'bg_don_diamondquilt',
+      name: 'Açoada de Diamante',
+      description: 'Açoada diagonal de diamantes com poeira cintilante, gelo azul e branco. Nv. 2.',
+      tier: 2,
+      previewLight: '#f0f9ff',
+      previewDark: '#0c1a2a',
+      accentColor: '#38bdf8',
+    },
+    {
+      id: 'bg_don_vaultdoor',
+      name: 'Cofre de Tesouro',
+      description: 'Anéis concêntricos de cofre com rebites dourados, aço fumê e ouro. Nv. 2.',
+      tier: 2,
+      previewLight: '#e2e8f0',
+      previewDark: '#1a212c',
+      accentColor: '#f59e0b',
+    },
+    {
+      id: 'bg_don_jewelvelvet',
+      name: 'Veludo das Joias',
+      description: 'Veludo escarlate e ameixa com gemas incrustadas cintilando, rubi e esmeralda. Nv. 2.',
+      tier: 2,
+      previewLight: '#fdf2f8',
+      previewDark: '#1c0a14',
+      accentColor: '#e11d48',
+    },
+    // --- Nível 3: textura rica + animação + enfeite ---
+    {
+      id: 'bg_don_goldrush',
+      name: 'Febre do Ouro',
+      description: 'Ondas fluidas de ouro derretido com poeira de moedas dançando sobre o fundo. Nv. 3.',
+      tier: 3,
+      previewLight: '#fef9c3',
+      previewDark: '#2a1c05',
+      accentColor: '#eab308',
+    },
+    {
+      id: 'bg_don_diamondfire',
+      name: 'Fogo de Diamante',
+      description: 'Campo prismático de diamantes com reflexos de arco-íris em movimento contínuo. Nv. 3.',
+      tier: 3,
+      previewLight: '#f0f9ff',
+      previewDark: '#0a1526',
+      accentColor: '#7dd3fc',
+    },
+    {
+      id: 'bg_don_treasuretide',
+      name: 'Maré de Tesouros',
+      description: 'Gradiente joia profundo com ondas douradas e gemas cintilantes em maré viva. Nv. 3.',
+      tier: 3,
+      previewLight: '#d1fae5',
+      previewDark: '#071f1a',
+      accentColor: '#10b981',
+    },
+  ];
+
+  return defs.map((bg, idx) => ({
+    id: bg.id,
+    name: bg.name,
+    description: bg.description,
+    category: ShopItemCategory.BACKGROUND,
+    price:
+      bg.tier === 1
+        ? SHOP_DONOR_REFERENCE_PRICES.BACKGROUND_TIER1
+        : bg.tier === 2
+          ? SHOP_DONOR_REFERENCE_PRICES.BACKGROUND_TIER2
+          : SHOP_DONOR_REFERENCE_PRICES.BACKGROUND_TIER3,
+    weeklyLimit: null,
+    maxOwned: 1,
+    cooldownSeconds: null,
+    imageUrl: null,
+    config: {
+      bgType: 'textured',
+      cssClass: `harem-${bg.id.replace(/_/g, '-')}`,
+      previewLight: bg.previewLight,
+      previewDark: bg.previewDark,
+      accentColor: bg.accentColor,
+      donationOnly: true,
+      tier: bg.tier,
+    },
+    sortOrder: 300 + idx,
+    isActive: true,
+  }));
+}
+
+function buildDonationBorderItems(): SeedShopItem[] {
+  const defs: Array<{
+    id: string;
+    name: string;
+    description: string;
+    tier: ShopDonorTier;
+    palette: keyof typeof DONOR_BORDER_PALETTES;
+    sides: ShopBorderSides;
+    colorMode: ShopBorderColorMode;
+    ornament: ShopBorderOrnament;
+    glowMode: ShopBorderGlowMode;
+    sideColors?: Partial<Record<'top' | 'right' | 'bottom' | 'left', string>>;
+  }> = [
+    // --- Nível 1: lados uniformes, enfeite leve, sem brilho ---
+    {
+      id: 'border_don_gold_studs',
+      name: 'Rebites de Ouro',
+      description: 'Borda sólida em lingote com rebites dourados nos cantos. Nv. 1.',
+      tier: 1,
+      palette: 'don_gold',
+      sides: { top: 'solid', right: 'solid', bottom: 'solid', left: 'solid' },
+      colorMode: 'solid',
+      ornament: 'studs',
+      glowMode: 'none',
+    },
+    {
+      id: 'border_don_diamond_dots',
+      name: 'Pontos de Diamante',
+      description: 'Borda pontilhada em diamante gelo com faíscas nos cantos. Nv. 1.',
+      tier: 1,
+      palette: 'don_diamond',
+      sides: { top: 'dotted', right: 'dotted', bottom: 'dotted', left: 'dotted' },
+      colorMode: 'solid',
+      ornament: 'sparkles',
+      glowMode: 'none',
+    },
+    {
+      id: 'border_don_money_coins',
+      name: 'Fileira de Moedas',
+      description: 'Borda sólida verde-cédula com moedas ao longo das bordas. Nv. 1.',
+      tier: 1,
+      palette: 'don_money',
+      sides: { top: 'solid', right: 'solid', bottom: 'solid', left: 'solid' },
+      colorMode: 'solid',
+      ornament: 'coins',
+      glowMode: 'none',
+    },
+    {
+      id: 'border_don_jewel_groove',
+      name: 'Entalhe de Joias',
+      description: 'Borda entalhada rubi-esmeralda com gemas nos cantos. Nv. 1.',
+      tier: 1,
+      palette: 'don_jewel',
+      sides: { top: 'groove', right: 'groove', bottom: 'groove', left: 'groove' },
+      colorMode: 'solid',
+      ornament: 'gems',
+      glowMode: 'none',
+    },
+    // --- Nível 2: lados mistos, enfeite médio, brilho estático ---
+    {
+      id: 'border_don_vault_mix',
+      name: 'Mistura de Cofre',
+      description: 'Cofre forjado: topo dupla, lados sólidos alternando ouro e lingote, base entalhada. Nv. 2.',
+      tier: 2,
+      palette: 'don_gold',
+      sides: { top: 'double', right: 'solid', bottom: 'groove', left: 'solid' },
+      colorMode: 'solid',
+      ornament: 'studs',
+      glowMode: 'static',
+      sideColors: { top: '#f59e0b', right: '#fbbf24', bottom: '#f59e0b', left: '#fbbf24' },
+    },
+    {
+      id: 'border_don_gemframe',
+      name: 'Moldura Gemada',
+      description: 'Moldura de joalheria: sólido e pontilhado alternando rubi e esmeralda. Nv. 2.',
+      tier: 2,
+      palette: 'don_jewel',
+      sides: { top: 'solid', right: 'dotted', bottom: 'solid', left: 'dotted' },
+      colorMode: 'solid',
+      ornament: 'gems',
+      glowMode: 'static',
+      sideColors: { top: '#e11d48', right: '#10b981', bottom: '#e11d48', left: '#10b981' },
+    },
+    {
+      id: 'border_don_cashline',
+      name: 'Linha de Caixa-Forte',
+      description: 'Tracejado e sólido verde-cédula com moedas correndo pelas bordas. Nv. 2.',
+      tier: 2,
+      palette: 'don_money',
+      sides: { top: 'dashed', right: 'solid', bottom: 'dashed', left: 'solid' },
+      colorMode: 'solid',
+      ornament: 'coins',
+      glowMode: 'static',
+      sideColors: { top: '#16a34a', right: '#a3e635', bottom: '#16a34a', left: '#a3e635' },
+    },
+    {
+      id: 'border_don_icequilt',
+      name: 'Açoada Gélida',
+      description: 'Açoada de diamante: sólido e dupla alternando gelo, com anel cintilante animado. Nv. 2.',
+      tier: 2,
+      palette: 'don_diamond',
+      sides: { top: 'solid', right: 'double', bottom: 'solid', left: 'double' },
+      colorMode: 'animated_gradient',
+      ornament: 'sparkles',
+      glowMode: 'static',
+    },
+    // --- Nível 3: todos os lados diferentes, enfeite rico, brilho pulsante ---
+    {
+      id: 'border_don_crown',
+      name: 'Coroa do Tesouro',
+      description: 'Coroa imperial: dupla de ouro, sólido de diamante, base entalhada e anel animado com gemas. Nv. 3.',
+      tier: 3,
+      palette: 'don_gold',
+      sides: { top: 'double', right: 'solid', bottom: 'groove', left: 'solid' },
+      colorMode: 'animated_gradient',
+      ornament: 'gems',
+      glowMode: 'pulse',
+      sideColors: { top: '#f59e0b', right: '#38bdf8', bottom: '#f59e0b', left: '#38bdf8' },
+    },
+    {
+      id: 'border_don_midas',
+      name: 'Toque de Midas',
+      description: 'Ouro puro em quatro estilos diferentes — entalhe, tracejado, dupla e pontos — com anel gradiente. Nv. 3.',
+      tier: 3,
+      palette: 'don_gold',
+      sides: { top: 'groove', right: 'dashed', bottom: 'double', left: 'dotted' },
+      colorMode: 'gradient',
+      ornament: 'coins',
+      glowMode: 'pulse',
+    },
+    {
+      id: 'border_don_prism',
+      name: 'Prisma Real',
+      description: 'Prisma de diamante: sólido e entalhe alternando gelo, com anel arco-íris animado e faíscas. Nv. 3.',
+      tier: 3,
+      palette: 'don_diamond',
+      sides: { top: 'solid', right: 'groove', bottom: 'solid', left: 'groove' },
+      colorMode: 'animated_gradient',
+      ornament: 'sparkles',
+      glowMode: 'pulse',
+    },
+    {
+      id: 'border_don_sovereign',
+      name: 'Cetro Soberano',
+      description: 'Máxima joalheria: dupla e pontilhado rubi-ouro-esmeralda com filigrana nos cantos e anel gradiente. Nv. 3.',
+      tier: 3,
+      palette: 'don_jewel',
+      sides: { top: 'double', right: 'dotted', bottom: 'double', left: 'dotted' },
+      colorMode: 'gradient',
+      ornament: 'filigree',
+      glowMode: 'pulse',
+      sideColors: { top: '#e11d48', right: '#f59e0b', bottom: '#10b981', left: '#f59e0b' },
+    },
+  ];
+
+  return defs.map((bd, idx) => {
+    const palette = DONOR_BORDER_PALETTES[bd.palette];
+    return {
+      id: bd.id,
+      name: bd.name,
+      description: bd.description,
+      category: ShopItemCategory.BORDER,
+      price:
+        bd.tier === 1
+          ? SHOP_DONOR_REFERENCE_PRICES.BORDER_TIER1
+          : bd.tier === 2
+            ? SHOP_DONOR_REFERENCE_PRICES.BORDER_TIER2
+            : SHOP_DONOR_REFERENCE_PRICES.BORDER_TIER3,
+      weeklyLimit: null,
+      maxOwned: null,
+      cooldownSeconds: null,
+      imageUrl: null,
+      config: {
+        palette: bd.palette,
+        paletteLabel: palette.label,
+        borderStyle: bd.sides.top,
+        colorMode: bd.colorMode,
+        borderColor: palette.borderColor,
+        borderColor2: palette.borderColor2,
+        glowMode: bd.glowMode,
+        glowColor: palette.glowColor,
+        donationOnly: true,
+        tier: bd.tier,
+        perSide: true,
+        sides: bd.sides,
+        ...(bd.sideColors ? { sideColors: bd.sideColors } : {}),
+        ornament: bd.ornament,
+      },
+      sortOrder: 2000 + idx,
+      isActive: true,
+    };
+  });
+}
+
 export const DEFAULT_SHOP_ITEMS: SeedShopItem[] = [
   ...buildConsumableItems(),
   ...buildBackgroundItems(),
+  ...buildDonationBackgroundItems(),
   ...buildBorderItems(),
+  ...buildDonationBorderItems(),
 ];
 
 /**

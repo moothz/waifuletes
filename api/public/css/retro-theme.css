@@ -4497,3 +4497,413 @@ body.admin-page .container {
   font-size: 11px;
   opacity: 0.75;
 }
+
+/* ========================================================
+   ITENS DE DOAÇÃO (#179) — BACKGROUNDS TEXTURADOS
+   8 fundos exclusivos de doação, todos com textura, em
+   3 níveis de complexidade. Tema: dinheiro/diamantes/joias.
+   ======================================================== */
+
+/* --- Nv. 1: textura simples --- */
+.harem-bg-don-banknote {
+  background-color: #f0fdf0;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(22, 163, 74, 0.10) 0, rgba(22, 163, 74, 0.10) 1px, transparent 1px, transparent 7px),
+    repeating-linear-gradient(-45deg, rgba(180, 83, 9, 0.07) 0, rgba(180, 83, 9, 0.07) 1px, transparent 1px, transparent 9px),
+    radial-gradient(rgba(22, 163, 74, 0.14) 1px, transparent 1.6px);
+  background-size: auto, auto, 13px 13px;
+}
+body.dark-mode .harem-bg-don-banknote {
+  background-color: #0c1f14;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(74, 222, 128, 0.13) 0, rgba(74, 222, 128, 0.13) 1px, transparent 1px, transparent 7px),
+    repeating-linear-gradient(-45deg, rgba(250, 204, 21, 0.09) 0, rgba(250, 204, 21, 0.09) 1px, transparent 1px, transparent 9px),
+    radial-gradient(rgba(74, 222, 128, 0.18) 1px, transparent 1.6px);
+  background-size: auto, auto, 13px 13px;
+}
+
+.harem-bg-don-coinweave {
+  background-color: #fef3c7;
+  background-image:
+    radial-gradient(circle 8px at 15px 15px, rgba(253, 230, 138, 0.9) 0 4px, rgba(217, 119, 6, 0.55) 4.5px 6.5px, rgba(146, 64, 14, 0.5) 7px 8px, transparent 8.5px),
+    radial-gradient(circle 8px at 15px 15px, rgba(245, 158, 11, 0.4) 0 4px, rgba(180, 83, 9, 0.45) 4.5px 6.5px, transparent 7px),
+    repeating-linear-gradient(90deg, rgba(180, 83, 9, 0.06) 0, rgba(180, 83, 9, 0.06) 1px, transparent 1px, transparent 6px);
+  background-size: 30px 30px, 30px 30px, auto;
+  background-position: 0 0, 15px 15px, 0 0;
+}
+body.dark-mode .harem-bg-don-coinweave {
+  background-color: #221604;
+  background-image:
+    radial-gradient(circle 8px at 15px 15px, rgba(251, 191, 36, 0.5) 0 4px, rgba(180, 83, 9, 0.6) 4.5px 6.5px, rgba(120, 53, 15, 0.7) 7px 8px, transparent 8.5px),
+    radial-gradient(circle 8px at 15px 15px, rgba(217, 119, 6, 0.4) 0 4px, rgba(146, 64, 14, 0.5) 4.5px 6.5px, transparent 7px),
+    repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.07) 0, rgba(250, 204, 21, 0.07) 1px, transparent 1px, transparent 6px);
+  background-size: 30px 30px, 30px 30px, auto;
+  background-position: 0 0, 15px 15px, 0 0;
+}
+
+/* --- Nv. 2: textura + padrão + brilho --- */
+.harem-bg-don-diamondquilt {
+  background-color: #f0f9ff;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.95) 1px, rgba(56, 189, 248, 0.55) 1.6px, transparent 2.2px),
+    repeating-linear-gradient(45deg, rgba(56, 189, 248, 0.18) 0, rgba(56, 189, 248, 0.18) 1.5px, transparent 1.5px, transparent 20px),
+    repeating-linear-gradient(-45deg, rgba(56, 189, 248, 0.18) 0, rgba(56, 189, 248, 0.18) 1.5px, transparent 1.5px, transparent 20px);
+  background-size: 40px 40px, auto, auto;
+  background-position: 10px 10px, 0 0, 0 0;
+}
+body.dark-mode .harem-bg-don-diamondquilt {
+  background-color: #0c1a2a;
+  background-image:
+    radial-gradient(rgba(224, 242, 254, 0.85) 1px, rgba(125, 211, 252, 0.5) 1.6px, transparent 2.2px),
+    repeating-linear-gradient(45deg, rgba(125, 211, 252, 0.22) 0, rgba(125, 211, 252, 0.22) 1.5px, transparent 1.5px, transparent 20px),
+    repeating-linear-gradient(-45deg, rgba(125, 211, 252, 0.22) 0, rgba(125, 211, 252, 0.22) 1.5px, transparent 1.5px, transparent 20px);
+  background-size: 40px 40px, auto, auto;
+  background-position: 10px 10px, 0 0, 0 0;
+}
+
+.harem-bg-don-vaultdoor {
+  background-color: #e2e8f0;
+  background-image:
+    radial-gradient(rgba(245, 158, 11, 0.55) 1.6px, transparent 2.2px),
+    repeating-radial-gradient(circle at 50% 50%, rgba(71, 85, 105, 0.14) 0, rgba(71, 85, 105, 0.14) 2px, transparent 2px, transparent 18px),
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(100, 116, 139, 0.05) 0deg 6deg, transparent 6deg 12deg);
+  background-size: 46px 46px, auto, auto;
+}
+body.dark-mode .harem-bg-don-vaultdoor {
+  background-color: #1a212c;
+  background-image:
+    radial-gradient(rgba(251, 191, 36, 0.5) 1.6px, transparent 2.2px),
+    repeating-radial-gradient(circle at 50% 50%, rgba(148, 163, 184, 0.16) 0, rgba(148, 163, 184, 0.16) 2px, transparent 2px, transparent 18px),
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(148, 163, 184, 0.05) 0deg 6deg, transparent 6deg 12deg);
+  background-size: 46px 46px, auto, auto;
+}
+
+.harem-bg-don-jewelvelvet {
+  background-color: #fdf2f8;
+  background-image:
+    radial-gradient(circle 2.5px at 20% 30%, rgba(225, 29, 72, 0.5) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle 2px at 70% 60%, rgba(16, 185, 129, 0.5) 0 1.2px, transparent 2px),
+    radial-gradient(circle 2px at 45% 85%, rgba(56, 189, 248, 0.5) 0 1.2px, transparent 2px),
+    repeating-linear-gradient(0deg, rgba(225, 29, 72, 0.07) 0, rgba(225, 29, 72, 0.07) 1px, transparent 1px, transparent 5px),
+    repeating-linear-gradient(90deg, rgba(88, 28, 135, 0.07) 0, rgba(88, 28, 135, 0.07) 1px, transparent 1px, transparent 5px);
+  background-size: 120px 120px, 120px 120px, 120px 120px, auto, auto;
+}
+body.dark-mode .harem-bg-don-jewelvelvet {
+  background-color: #1c0a14;
+  background-image:
+    radial-gradient(circle 2.5px at 20% 30%, rgba(251, 113, 133, 0.7) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle 2px at 70% 60%, rgba(52, 211, 153, 0.7) 0 1.2px, transparent 2px),
+    radial-gradient(circle 2px at 45% 85%, rgba(125, 211, 252, 0.7) 0 1.2px, transparent 2px),
+    repeating-linear-gradient(0deg, rgba(251, 113, 133, 0.09) 0, rgba(251, 113, 133, 0.09) 1px, transparent 1px, transparent 5px),
+    repeating-linear-gradient(90deg, rgba(192, 132, 252, 0.09) 0, rgba(192, 132, 252, 0.09) 1px, transparent 1px, transparent 5px);
+  background-size: 120px 120px, 120px 120px, 120px 120px, auto, auto;
+}
+
+/* --- Nv. 3: textura rica + animação + enfeite --- */
+@keyframes shop-don-gold-flow {
+  0% { background-position: 0 0, 0 0, 0% 50%; }
+  50% { background-position: 13px 9px, 5px 0, 100% 50%; }
+  100% { background-position: 0 0, 0 0, 0% 50%; }
+}
+
+.harem-bg-don-goldrush {
+  background-color: #fde68a;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.8) 1.2px, transparent 2px),
+    repeating-linear-gradient(65deg, rgba(217, 119, 6, 0.12) 0, rgba(217, 119, 6, 0.12) 1px, transparent 1px, transparent 9px),
+    linear-gradient(115deg, #fef9c3 0%, #fde047 25%, #f59e0b 50%, #fde047 75%, #fef9c3 100%);
+  background-size: 26px 26px, auto, 300% 300%;
+  background-position: 0 0, 0 0, 0% 50%;
+  animation: shop-don-gold-flow 10s ease-in-out infinite;
+}
+body.dark-mode .harem-bg-don-goldrush {
+  background-color: #2a1c05;
+  background-image:
+    radial-gradient(rgba(253, 230, 138, 0.75) 1.2px, transparent 2px),
+    repeating-linear-gradient(65deg, rgba(250, 204, 21, 0.10) 0, rgba(250, 204, 21, 0.10) 1px, transparent 1px, transparent 9px),
+    linear-gradient(115deg, #2a1c05 0%, #54390c 25%, #2a1c05 50%, #43300a 75%, #2a1c05 100%);
+  background-size: 26px 26px, auto, 300% 300%;
+  background-position: 0 0, 0 0, 0% 50%;
+  animation: shop-don-gold-flow 10s ease-in-out infinite;
+}
+
+@keyframes shop-don-prism-flow {
+  0% { background-position: 0 0, 0 0, 0% 50%; }
+  50% { background-position: 17px 12px, 7px 0, 100% 50%; }
+  100% { background-position: 0 0, 0 0, 0% 50%; }
+}
+
+.harem-bg-don-diamondfire {
+  background-color: #e0f2fe;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.95) 1px, rgba(125, 211, 252, 0.6) 1.6px, transparent 2.4px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0, rgba(255, 255, 255, 0.4) 1px, transparent 1px, transparent 14px),
+    linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 30%, #fce7f3 55%, #ede9fe 80%, #f0f9ff 100%);
+  background-size: 34px 34px, auto, 300% 300%;
+  background-position: 0 0, 0 0, 0% 50%;
+  animation: shop-don-prism-flow 12s linear infinite;
+}
+body.dark-mode .harem-bg-don-diamondfire {
+  background-color: #0a1526;
+  background-image:
+    radial-gradient(rgba(186, 230, 253, 0.9) 1px, rgba(56, 189, 248, 0.5) 1.6px, transparent 2.4px),
+    repeating-linear-gradient(90deg, rgba(186, 230, 253, 0.14) 0, rgba(186, 230, 253, 0.14) 1px, transparent 1px, transparent 14px),
+    linear-gradient(135deg, #0a1526 0%, #12263f 30%, #1a1030 55%, #0a1526 80%, #0a1526 100%);
+  background-size: 34px 34px, auto, 300% 300%;
+  background-position: 0 0, 0 0, 0% 50%;
+  animation: shop-don-prism-flow 12s linear infinite;
+}
+
+@keyframes shop-don-tide-flow {
+  0% { background-position: 0 0, 0 0, 0 0, 0 0, 0% 50%; }
+  50% { background-position: 9px 6px, -7px 5px, 6px -4px, 10px 0, 100% 50%; }
+  100% { background-position: 0 0, 0 0, 0 0, 0 0, 0% 50%; }
+}
+
+.harem-bg-don-treasuretide {
+  background-color: #a7f3d0;
+  background-image:
+    radial-gradient(circle 2px at 15% 25%, rgba(225, 29, 72, 0.55) 0 1.2px, transparent 2.4px),
+    radial-gradient(circle 2px at 65% 55%, rgba(251, 191, 36, 0.6) 0 1.2px, transparent 2.4px),
+    radial-gradient(circle 2px at 40% 80%, rgba(56, 189, 248, 0.55) 0 1.2px, transparent 2.4px),
+    repeating-linear-gradient(100deg, rgba(234, 179, 8, 0.16) 0, rgba(234, 179, 8, 0.16) 3px, transparent 3px, transparent 26px),
+    linear-gradient(120deg, #d1fae5 0%, #cffafe 30%, #ede9fe 60%, #fef3c7 100%);
+  background-size: 90px 90px, 110px 110px, 130px 130px, auto, 300% 300%;
+  background-position: 0 0, 0 0, 0 0, 0 0, 0% 50%;
+  animation: shop-don-tide-flow 14s ease-in-out infinite;
+}
+body.dark-mode .harem-bg-don-treasuretide {
+  background-color: #071f1a;
+  background-image:
+    radial-gradient(circle 2px at 15% 25%, rgba(251, 113, 133, 0.75) 0 1.2px, transparent 2.4px),
+    radial-gradient(circle 2px at 65% 55%, rgba(253, 224, 71, 0.75) 0 1.2px, transparent 2.4px),
+    radial-gradient(circle 2px at 40% 80%, rgba(125, 211, 252, 0.75) 0 1.2px, transparent 2.4px),
+    repeating-linear-gradient(100deg, rgba(250, 204, 21, 0.14) 0, rgba(250, 204, 21, 0.14) 3px, transparent 3px, transparent 26px),
+    linear-gradient(120deg, #071f1a 0%, #0a2436 30%, #160f2e 60%, #241a06 100%);
+  background-size: 90px 90px, 110px 110px, 130px 130px, auto, 300% 300%;
+  background-position: 0 0, 0 0, 0 0, 0 0, 0% 50%;
+  animation: shop-don-tide-flow 14s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .harem-bg-don-goldrush,
+  .harem-bg-don-diamondfire,
+  .harem-bg-don-treasuretide {
+    animation: none !important;
+  }
+}
+
+/* ========================================================
+   ITENS DE DOAÇÃO (#179) — BORDAS COM LADOS PERSONALIZADOS
+   12 bordas exclusivas de doação: cada lado pode ter estilo
+   e cor próprios, enfeites por nível e brilho. As bordas
+   compradas continuam com estilo único em todos os lados.
+   ======================================================== */
+
+/* Base: borda real com estilo/cor por lado (fallback = estilo único) */
+.waifu-card.equipped-border-card.shop-border-donor {
+  border-width: var(--shop-border-width, 4px) !important;
+  border-style:
+    var(--shop-border-style-top, var(--shop-border-style, solid))
+    var(--shop-border-style-right, var(--shop-border-style, solid))
+    var(--shop-border-style-bottom, var(--shop-border-style, solid))
+    var(--shop-border-style-left, var(--shop-border-style, solid)) !important;
+  border-top-color: var(--shop-border-color-top, var(--shop-border-color, #eab308)) !important;
+  border-right-color: var(--shop-border-color-right, var(--shop-border-color, #eab308)) !important;
+  border-bottom-color: var(--shop-border-color-bottom, var(--shop-border-color, #eab308)) !important;
+  border-left-color: var(--shop-border-color-left, var(--shop-border-color, #eab308)) !important;
+  background: var(--bg-card) !important;
+  padding: 0 !important;
+}
+
+/* Espessura por nível de complexidade */
+.waifu-card.equipped-border-card.shop-border-donor.shop-donor-tier-1 { --shop-border-width: 3px; --shop-border-pad: 4px; }
+.waifu-card.equipped-border-card.shop-border-donor.shop-donor-tier-2 { --shop-border-width: 4px; --shop-border-pad: 5px; }
+.waifu-card.equipped-border-card.shop-border-donor.shop-donor-tier-3 { --shop-border-width: 5px; --shop-border-pad: 6px; }
+
+/* Modo gradiente: anel ::before da paleta + traço ::after por lado */
+.waifu-card.equipped-border-card.shop-border-donor.border-color-gradient,
+.waifu-card.equipped-border-card.shop-border-donor.border-color-animated_gradient {
+  border-color: transparent !important;
+  padding: var(--shop-border-pad, 5px) !important;
+  background: transparent !important;
+}
+
+.waifu-card.equipped-border-card.shop-border-donor.border-color-gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.border-color-animated_gradient::after {
+  border-style:
+    var(--shop-border-style-top, var(--shop-border-style, solid))
+    var(--shop-border-style-right, var(--shop-border-style, solid))
+    var(--shop-border-style-bottom, var(--shop-border-style, solid))
+    var(--shop-border-style-left, var(--shop-border-style, solid)) !important;
+}
+
+/* Em bordas de doação o traço por lado permanece visível mesmo com topo sólido */
+.waifu-card.equipped-border-card.shop-border-donor.border-style-solid.border-color-gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.border-style-solid.border-color-animated_gradient::after {
+  display: block !important;
+}
+
+/* --- Enfeites: camadas declarativas reusadas nos dois modos --- */
+.waifu-card.equipped-border-card.shop-orn-studs {
+  --shop-orn-img:
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.5px, var(--shop-border-color, #f59e0b) 1.9px 3.3px, rgba(0, 0, 0, 0.42) 3.7px 4.5px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.5px, var(--shop-border-color, #f59e0b) 1.9px 3.3px, rgba(0, 0, 0, 0.42) 3.7px 4.5px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.5px, var(--shop-border-color, #f59e0b) 1.9px 3.3px, rgba(0, 0, 0, 0.42) 3.7px 4.5px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.5px, var(--shop-border-color, #f59e0b) 1.9px 3.3px, rgba(0, 0, 0, 0.42) 3.7px 4.5px, transparent 5px);
+  --shop-orn-pos: left 5px top 5px, right 5px top 5px, left 5px bottom 5px, right 5px bottom 5px;
+  --shop-orn-size: 10px 10px;
+}
+
+.waifu-card.equipped-border-card.shop-orn-gems {
+  --shop-orn-img:
+    radial-gradient(circle 6px, #ffffff 0 0.8px, var(--shop-glow-color, #fb7185) 1.2px 2.6px, var(--shop-border-color, #e11d48) 3px 4.6px, rgba(0, 0, 0, 0.45) 5px 5.8px, transparent 6px),
+    radial-gradient(circle 6px, #ffffff 0 0.8px, var(--shop-glow-color, #fb7185) 1.2px 2.6px, var(--shop-border-color, #e11d48) 3px 4.6px, rgba(0, 0, 0, 0.45) 5px 5.8px, transparent 6px),
+    radial-gradient(circle 6px, #ffffff 0 0.8px, var(--shop-glow-color, #fb7185) 1.2px 2.6px, var(--shop-border-color, #e11d48) 3px 4.6px, rgba(0, 0, 0, 0.45) 5px 5.8px, transparent 6px),
+    radial-gradient(circle 6px, #ffffff 0 0.8px, var(--shop-glow-color, #fb7185) 1.2px 2.6px, var(--shop-border-color, #e11d48) 3px 4.6px, rgba(0, 0, 0, 0.45) 5px 5.8px, transparent 6px);
+  --shop-orn-pos: left 4px top 4px, right 4px top 4px, left 4px bottom 4px, right 4px bottom 4px;
+  --shop-orn-size: 12px 12px;
+}
+
+.waifu-card.equipped-border-card.shop-orn-sparkles {
+  --shop-orn-img:
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px),
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px),
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px),
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px),
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px),
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px),
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px),
+    radial-gradient(circle 4px, #ffffff 0 0.7px, var(--shop-glow-color, #e0f2fe) 1px 1.8px, transparent 2.4px);
+  --shop-orn-pos:
+    left 4px top 4px, right 4px top 4px, left 4px bottom 4px, right 4px bottom 4px,
+    left 4px top 50%, right 4px top 50%, left 50% top 4px, left 50% bottom 4px;
+  --shop-orn-size: 8px 8px;
+}
+
+.waifu-card.equipped-border-card.shop-orn-coins {
+  --shop-orn-img:
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.4px, var(--shop-border-color, #f59e0b) 1.8px 3.4px, rgba(0, 0, 0, 0.4) 3.8px 4.6px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.4px, var(--shop-border-color, #f59e0b) 1.8px 3.4px, rgba(0, 0, 0, 0.4) 3.8px 4.6px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.4px, var(--shop-border-color, #f59e0b) 1.8px 3.4px, rgba(0, 0, 0, 0.4) 3.8px 4.6px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.4px, var(--shop-border-color, #f59e0b) 1.8px 3.4px, rgba(0, 0, 0, 0.4) 3.8px 4.6px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.4px, var(--shop-border-color, #f59e0b) 1.8px 3.4px, rgba(0, 0, 0, 0.4) 3.8px 4.6px, transparent 5px),
+    radial-gradient(circle 5px, var(--shop-glow-color, #fde047) 0 1.4px, var(--shop-border-color, #f59e0b) 1.8px 3.4px, rgba(0, 0, 0, 0.4) 3.8px 4.6px, transparent 5px);
+  --shop-orn-pos:
+    left 22% top 3px, left 50% top 3px, left 78% top 3px,
+    left 22% bottom 3px, left 50% bottom 3px, left 78% bottom 3px;
+  --shop-orn-size: 10px 10px;
+}
+
+.waifu-card.equipped-border-card.shop-orn-filigree {
+  --shop-orn-img:
+    radial-gradient(circle 11px, transparent 0 7.5px, var(--shop-border-color, #e11d48) 8px 9.5px, transparent 10px),
+    radial-gradient(circle 11px, transparent 0 7.5px, var(--shop-border-color, #e11d48) 8px 9.5px, transparent 10px),
+    radial-gradient(circle 11px, transparent 0 7.5px, var(--shop-border-color, #e11d48) 8px 9.5px, transparent 10px),
+    radial-gradient(circle 11px, transparent 0 7.5px, var(--shop-border-color, #e11d48) 8px 9.5px, transparent 10px),
+    radial-gradient(circle 2.5px, var(--shop-glow-color, #fde047) 0 1px, transparent 1.6px),
+    radial-gradient(circle 2.5px, var(--shop-glow-color, #fde047) 0 1px, transparent 1.6px),
+    radial-gradient(circle 2.5px, var(--shop-glow-color, #fde047) 0 1px, transparent 1.6px),
+    radial-gradient(circle 2.5px, var(--shop-glow-color, #fde047) 0 1px, transparent 1.6px);
+  --shop-orn-pos:
+    left 0 top 0, right 0 top 0, left 0 bottom 0, right 0 bottom 0,
+    left 12px top 12px, right 12px top 12px, left 12px bottom 12px, right 12px bottom 12px;
+  --shop-orn-size: 22px 22px, 22px 22px, 22px 22px, 22px 22px, 5px 5px, 5px 5px, 5px 5px, 5px 5px;
+}
+
+/* Enfeites no modo sólido: ::before cobre o anel da borda (pseudo-elemento livre) */
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-studs:not(.border-color-gradient):not(.border-color-animated_gradient)::before,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-gems:not(.border-color-gradient):not(.border-color-animated_gradient)::before,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-sparkles:not(.border-color-gradient):not(.border-color-animated_gradient)::before,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-coins:not(.border-color-gradient):not(.border-color-animated_gradient)::before,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-filigree:not(.border-color-gradient):not(.border-color-animated_gradient)::before {
+  content: '' !important;
+  display: block !important;
+  position: absolute;
+  inset: calc(-1 * var(--shop-border-width, 4px));
+  background-image: var(--shop-orn-img);
+  background-position: var(--shop-orn-pos);
+  background-size: var(--shop-orn-size);
+  background-repeat: no-repeat;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Enfeites no modo gradiente: camadas sobre o ::after (já existe para o traço) */
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-studs.border-color-gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-studs.border-color-animated_gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-gems.border-color-gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-gems.border-color-animated_gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-sparkles.border-color-gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-sparkles.border-color-animated_gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-coins.border-color-gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-coins.border-color-animated_gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-filigree.border-color-gradient::after,
+.waifu-card.equipped-border-card.shop-border-donor.shop-orn-filigree.border-color-animated_gradient::after {
+  background-image: var(--shop-orn-img);
+  background-position: var(--shop-orn-pos);
+  background-size: var(--shop-orn-size);
+  background-repeat: no-repeat;
+}
+
+/* ========================================================
+   ITENS DE DOAÇÃO (#179) — SELOS E BOTÕES NA LOJINHA
+   ======================================================== */
+
+.shop-badge-top-left.shop-badge-donation {
+  background: linear-gradient(135deg, #f59e0b 0%, #e11d48 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+}
+
+.shop-donation-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-weight: 900;
+  font-size: 12px;
+  margin: 4px 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(225, 29, 72, 0.18));
+  color: #b45309;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+}
+
+body.dark-mode .shop-donation-pill {
+  color: #fcd34d;
+}
+
+.shop-meta-pill.is-donation {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+body.dark-mode .shop-meta-pill.is-donation {
+  color: #fcd34d;
+}
+
+/* Botão "Recompensa Doação": desabilitado de propósito, mas com cara de prêmio */
+.btn-retro.btn-donation,
+.btn-retro.btn-donation:disabled,
+.btn-retro.btn-donation[disabled] {
+  background: linear-gradient(135deg, #f59e0b 0%, #e11d48 55%, #7c3aed 100%) !important;
+  color: #fffbeb !important;
+  border-color: #b45309 !important;
+  opacity: 1 !important;
+  filter: none !important;
+  cursor: not-allowed !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25) !important;
+  transform: none !important;
+}
+
+body.dark-mode .btn-retro.btn-donation,
+body.dark-mode .btn-retro.btn-donation:disabled,
+body.dark-mode .btn-retro.btn-donation[disabled] {
+  background: linear-gradient(135deg, #b45309 0%, #9f1239 55%, #5b21b6 100%) !important;
+  color: #fef3c7 !important;
+  border-color: #78350f !important;
+}

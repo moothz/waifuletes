@@ -12,8 +12,8 @@ import { Redis } from 'ioredis';
 import { DomainError } from '../errors/DomainError.js';
 import { CooldownService } from './CooldownService.js';
 import { CatalogService } from './CatalogService.js';
-import { SHOP_CONSUMABLE_DEFAULTS, ShopConsumableConfig } from '../utils/shopCatalogSeed.js';
-import { setAttrs, userIdAttr, withBusinessSpan, withTxSpans } from '../telemetry.js';
+import { isDonationOnlyConfig, SHOP_CONSUMABLE_DEFAULTS, ShopConsumableConfig } from '../utils/shopCatalogSeed.js';
+import { setAttrs, setOutcome, userIdAttr, withBusinessSpan, withTxSpans } from '../telemetry.js';
 
 const RARITY_LABELS_PT: Record<Rarity, string> = {
   COMMON: 'Comum',
@@ -239,6 +239,14 @@ export class ShopService {
         }
         if (!item.isActive || item.price < 0) {
           throw new DomainError('SHOP_ITEM_INACTIVE', 'Este item não está disponível para compra no momento.', 400);
+        }
+        if (isDonationOnlyConfig(item.config)) {
+          setOutcome('rejected', 'donation_only_item');
+          throw new DomainError(
+            'DONATION_ONLY_ITEM',
+            `"${item.name}" é uma Recompensa de Doação: concedida por admin ou via doação, e não pode ser comprada com Zinthos.`,
+            403
+          );
         }
         if (item.maxOwned !== null && quantity > item.maxOwned) {
           throw new DomainError(

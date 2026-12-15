@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Preview — Itens de Doação (#179) · Waifuletes</title>
+<link rel="stylesheet" href="../api/public/css/retro-theme.css?v=preview">
+<style>
+  body { margin: 0; padding: 24px; font-family: system-ui, sans-serif; background: var(--bg, #f8fafc); color: var(--text, #0f172a); }
+  body.dark-mode { background: #0b1120; color: #e2e8f0; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { font-size: 13px; opacity: .75; margin-bottom: 20px; }
+  h2 { font-size: 16px; margin: 28px 0 12px; border-bottom: 2px solid rgba(124,58,237,.35); padding-bottom: 6px; }
+  .grid-bgs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .bg-panel { border-radius: 10px; border: 1px solid rgba(0,0,0,.18); height: 170px; position: relative; overflow: hidden; box-shadow: 3px 3px 0 rgba(0,0,0,.15); }
+  .bg-panel .tag { position: absolute; left: 6px; bottom: 6px; background: rgba(15,23,42,.82); color: #fff; font-size: 10px; font-weight: 800; padding: 3px 7px; border-radius: 4px; max-width: calc(100% - 12px); }
+  .grid-borders { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .border-cell { position: relative; }
+  .border-cell .meta { font-size: 10.5px; font-weight: 700; margin-top: 6px; line-height: 1.45; opacity: .85; }
+  .waifu-card { width: 100%; border-radius: 10px; overflow: hidden; position: relative; background: var(--bg-card, #fff); }
+  .waifu-card .card-img-wrapper { height: 130px; background: linear-gradient(135deg, #64748b 0%, #334155 60%, #1e293b 100%); display: flex; align-items: center; justify-content: center; color: #cbd5e1; font-size: 30px; position: relative; z-index: 1; overflow: hidden; }
+  /* Em cards de borda gradiente o tema pinta o wrapper de --bg-card; o placeholder
+     interno cobre (como a imagem real faz no app) mantendo o miolo escuro no preview */
+  .waifu-card .card-img-wrapper .img-placeholder { position: absolute; inset: 0; background: linear-gradient(135deg, #64748b 0%, #334155 60%, #1e293b 100%); display: flex; align-items: center; justify-content: center; color: #cbd5e1; font-size: 30px; }
+  .waifu-card .card-info { padding: 8px 10px 10px; position: relative; z-index: 1; background: var(--bg-card, #fff); }
+  .waifu-card .card-name { font-size: 13px; font-weight: 800; }
+  .waifu-card .card-series { font-size: 10.5px; opacity: .7; margin-top: 2px; }
+  .shop-row { display: grid; grid-template-columns: repeat(2, 300px); gap: 18px; }
+  .shop-card { width: 300px; border-radius: 10px; overflow: hidden; background: var(--bg-card, #fff); border: 1px solid rgba(0,0,0,.15); box-shadow: 3px 3px 0 rgba(0,0,0,.15); position: relative; }
+  .shop-card .shop-visual-box { position: relative; height: 150px; }
+  .shop-card .shop-bg-preview { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 6px; padding-bottom: 10px; }
+  .shop-card .shop-bg-preview-mini-card { width: 54px; height: 74px; border-radius: 6px; background: rgba(255,255,255,.85); border: 1px solid rgba(0,0,0,.2); box-shadow: 2px 2px 0 rgba(0,0,0,.2); }
+  .shop-card .card-info { padding: 10px 12px 12px; }
+  .shop-card .card-name { font-size: 14px; font-weight: 800; }
+  .shop-card .card-series { font-size: 11px; opacity: .75; margin: 4px 0; line-height: 1.35; }
+  .card-actions { margin-top: 6px; }
+  .card-actions .btn-retro { width: 100%; font-weight: 800; }
+  .badge-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<h1>🎁 Itens de Doação — Preview de Estilos (#179)</h1>
+<div class="sub">
+  8 backgrounds texturados + 12 bordas com lados personalizados · 3 níveis de complexidade · tema dinheiro/diamantes/joias.<br>
+  Parâmetros: <code>?dark=1</code> modo escuro · <code>?section=backgrounds|borders|shop</code> filtra seções.
+</div>
+
+<h2 id="sec-backgrounds">🖼️ 8 Backgrounds de Doação (todos com textura)</h2>
+<div class="grid-bgs" id="grid-bgs"></div>
+
+<h2 id="sec-borders">✨ 12 Bordas de Doação (lados com estilos diferentes)</h2>
+<div class="grid-borders" id="grid-borders"></div>
+
+<h2 id="sec-shop">🛒 Comportamento na Lojinha (botão desabilitado "Recompensa Doação")</h2>
+<div class="shop-row" id="grid-shop"></div>
+
+<script>
+const params = new URLSearchParams(location.search);
+if (params.get('dark') === '1') document.body.classList.add('dark-mode');
+const section = params.get('section');
+const SECTION_MAP = {
+  backgrounds: ['sec-backgrounds', 'grid-bgs'],
+  borders: ['sec-borders', 'grid-borders'],
+  shop: ['sec-shop', 'grid-shop'],
+};
+Object.entries(SECTION_MAP).forEach(([name, ids]) => {
+  const hide = Boolean(section) && section !== name;
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && hide) el.style.display = 'none';
+  });
+});
+
+const BACKGROUNDS = [
+  { id: 'bg_don_banknote',     name: 'Cédula Imperial',   tier: 1, cls: 'harem-bg-don-banknote' },
+  { id: 'bg_don_coinweave',    name: 'Trama de Moedas',   tier: 1, cls: 'harem-bg-don-coinweave' },
+  { id: 'bg_don_diamondquilt', name: 'Açoada de Diamante', tier: 2, cls: 'harem-bg-don-diamondquilt' },
+  { id: 'bg_don_vaultdoor',    name: 'Cofre de Tesouro',  tier: 2, cls: 'harem-bg-don-vaultdoor' },
+  { id: 'bg_don_jewelvelvet',  name: 'Veludo das Joias',  tier: 2, cls: 'harem-bg-don-jewelvelvet' },
+  { id: 'bg_don_goldrush',     name: 'Febre do Ouro',     tier: 3, cls: 'harem-bg-don-goldrush' },
+  { id: 'bg_don_diamondfire',  name: 'Fogo de Diamante',  tier: 3, cls: 'harem-bg-don-diamondfire' },
+  { id: 'bg_don_treasuretide', name: 'Maré de Tesouros',  tier: 3, cls: 'harem-bg-don-treasuretide' },
+];
+
+const TIER_LABEL = { 1: 'Nv. 1 — Simples', 2: 'Nv. 2 — Elaborada', 3: 'Nv. 3 — Joia Rara' };
+
+const BORDERS = [
+  { id: 'border_don_gold_studs',  name: 'Rebites de Ouro',    tier: 1, palette: 'don_gold',    sides: { top: 'solid',  right: 'solid',  bottom: 'solid',  left: 'solid' },  colorMode: 'solid',             ornament: 'studs',    glowMode: 'none',   sideColors: null },
+  { id: 'border_don_diamond_dots',name: 'Pontos de Diamante', tier: 1, palette: 'don_diamond',  sides: { top: 'dotted', right: 'dotted', bottom: 'dotted', left: 'dotted' }, colorMode: 'solid',             ornament: 'sparkles', glowMode: 'none',   sideColors: null },
+  { id: 'border_don_money_coins', name: 'Fileira de Moedas',  tier: 1, palette: 'don_money',   sides: { top: 'solid',  right: 'solid',  bottom: 'solid',  left: 'solid' },  colorMode: 'solid',             ornament: 'coins',    glowMode: 'none',   sideColors: null },
+  { id: 'border_don_jewel_groove',name: 'Entalhe de Joias',   tier: 1, palette: 'don_jewel',   sides: { top: 'groove', right: 'groove', bottom: 'groove', left: 'groove' }, colorMode: 'solid',           ornament: 'gems',     glowMode: 'none',   sideColors: null },
+  { id: 'border_don_vault_mix',   name: 'Mistura de Cofre',   tier: 2, palette: 'don_gold',    sides: { top: 'double', right: 'solid',  bottom: 'groove', left: 'solid' },  colorMode: 'solid',             ornament: 'studs',    glowMode: 'static', sideColors: { top: '#f59e0b', right: '#fbbf24', bottom: '#f59e0b', left: '#fbbf24' } },
+  { id: 'border_don_gemframe',    name: 'Moldura Gemada',     tier: 2, palette: 'don_jewel',   sides: { top: 'solid',  right: 'dotted', bottom: 'solid',  left: 'dotted' }, colorMode: 'solid',             ornament: 'gems',     glowMode: 'static', sideColors: { top: '#e11d48', right: '#10b981', bottom: '#e11d48', left: '#10b981' } },
+  { id: 'border_don_cashline',    name: 'Linha de Caixa-Forte',tier:2, palette: 'don_money',   sides: { top: 'dashed', right: 'solid',  bottom: 'dashed', left: 'solid' },  colorMode: 'solid',             ornament: 'coins',    glowMode: 'static', sideColors: { top: '#16a34a', right: '#a3e635', bottom: '#16a34a', left: '#a3e635' } },
+  { id: 'border_don_icequilt',    name: 'Açoada Gélida',      tier: 2, palette: 'don_diamond', sides: { top: 'solid',  right: 'double', bottom: 'solid',  left: 'double' }, colorMode: 'animated_gradient', ornament: 'sparkles', glowMode: 'static', sideColors: null },
+  { id: 'border_don_crown',       name: 'Coroa do Tesouro',   tier: 3, palette: 'don_gold',    sides: { top: 'double', right: 'solid',  bottom: 'groove', left: 'solid' },  colorMode: 'animated_gradient', ornament: 'gems',     glowMode: 'pulse',  sideColors: { top: '#f59e0b', right: '#38bdf8', bottom: '#f59e0b', left: '#38bdf8' } },
+  { id: 'border_don_midas',       name: 'Toque de Midas',     tier: 3, palette: 'don_gold',    sides: { top: 'groove', right: 'dashed', bottom: 'double', left: 'dotted' }, colorMode: 'gradient',          ornament: 'coins',    glowMode: 'pulse',  sideColors: null },
+  { id: 'border_don_prism',       name: 'Prisma Real',        tier: 3, palette: 'don_diamond', sides: { top: 'solid',  right: 'groove', bottom: 'solid',  left: 'groove' }, colorMode: 'animated_gradient', ornament: 'sparkles', glowMode: 'pulse',  sideColors: null },
+  { id: 'border_don_sovereign',   name: 'Cetro Soberano',     tier: 3, palette: 'don_jewel',   sides: { top: 'double', right: 'dotted', bottom: 'double', left: 'dotted' }, colorMode: 'gradient',          ornament: 'filigree', glowMode: 'pulse',  sideColors: { top: '#e11d48', right: '#f59e0b', bottom: '#10b981', left: '#f59e0b' } },
+];
+
+const PALETTES = {
+  don_gold:    { borderColor: '#f59e0b', borderColor2: '#fbbf24', glowColor: '#fde047' },
+  don_diamond: { borderColor: '#38bdf8', borderColor2: '#a5f3fc', glowColor: '#e0f2fe' },
+  don_jewel:   { borderColor: '#e11d48', borderColor2: '#10b981', glowColor: '#fb7185' },
+  don_money:   { borderColor: '#16a34a', borderColor2: '#a3e635', glowColor: '#4ade80' },
+};
+
+// Réplica fiel do applyCardShopBorder de shop.js para itens de doação
+function applyDonorBorder(card, bd) {
+  const pal = PALETTES[bd.palette];
+  card.classList.add('equipped-border-card', `border-style-${bd.sides.top}`, `border-color-${bd.colorMode}`, `border-glow-${bd.glowMode}`, 'shop-border-donor', `shop-donor-tier-${bd.tier}`, `shop-orn-${bd.ornament}`);
+  card.style.setProperty('--shop-border-style', bd.sides.top);
+  card.style.setProperty('--shop-border-color', pal.borderColor);
+  card.style.setProperty('--shop-border-color2', pal.borderColor2);
+  card.style.setProperty('--shop-glow-color', pal.glowColor);
+  card.style.setProperty('--shop-border-style-top', bd.sides.top);
+  card.style.setProperty('--shop-border-style-right', bd.sides.right);
+  card.style.setProperty('--shop-border-style-bottom', bd.sides.bottom);
+  card.style.setProperty('--shop-border-style-left', bd.sides.left);
+  if (bd.sideColors) {
+    card.style.setProperty('--shop-border-color-top', bd.sideColors.top);
+    card.style.setProperty('--shop-border-color-right', bd.sideColors.right);
+    card.style.setProperty('--shop-border-color-bottom', bd.sideColors.bottom);
+    card.style.setProperty('--shop-border-color-left', bd.sideColors.left);
+  }
+}
+
+// --- Backgrounds ---
+const gridBgs = document.getElementById('grid-bgs');
+BACKGROUNDS.forEach((bg) => {
+  const panel = document.createElement('div');
+  panel.className = `bg-panel has-custom-bg ${bg.cls}`;
+  panel.innerHTML = `<span class="tag">🎁 ${bg.name} · ${TIER_LABEL[bg.tier]}</span>`;
+  gridBgs.appendChild(panel);
+});
+
+// --- Bordas ---
+const gridBorders = document.getElementById('grid-borders');
+BORDERS.forEach((bd) => {
+  const cell = document.createElement('div');
+  cell.className = 'border-cell';
+  const card = document.createElement('div');
+  card.className = 'waifu-card';
+  applyDonorBorder(card, bd);
+  card.innerHTML = `
+    <div class="card-img-wrapper"><div class="img-placeholder">💎</div></div>
+    <div class="card-info">
+      <div class="card-name">🎁 ${bd.name}</div>
+      <div class="card-series">${TIER_LABEL[bd.tier]}</div>
+    </div>`;
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  meta.innerHTML = `⬆ ${bd.sides.top} · ➡ ${bd.sides.right}<br>⬇ ${bd.sides.bottom} · ⬅ ${bd.sides.left}<br>enfeite: ${bd.ornament} · brilho: ${bd.glowMode}`;
+  cell.appendChild(card);
+  cell.appendChild(meta);
+  gridBorders.appendChild(cell);
+});
+
+// --- Lojinha (mock fiel do render de shop.js) ---
+const gridShop = document.getElementById('grid-shop');
+gridShop.innerHTML = `
+  <div class="shop-card">
+    <div class="shop-visual-box">
+      <span class="shop-badge-top-left shop-badge-donation">🎁 Doação</span>
+      <div class="shop-bg-preview harem-bg-don-goldrush has-custom-bg">
+        <div class="shop-bg-preview-mini-cards">
+          <div class="shop-bg-preview-mini-card"></div>
+          <div class="shop-bg-preview-mini-card"></div>
+          <div class="shop-bg-preview-mini-card"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card-info">
+      <div class="card-name">Febre do Ouro</div>
+      <div class="card-series">Ondas fluidas de ouro derretido com poeira de moedas dançando sobre o fundo. Nv. 3.</div>
+      <div class="badge-row"><span class="shop-meta-pill is-donation">🎁 Nv. 3 — Joia Rara</span></div>
+      <div class="shop-donation-pill">🎁 Exclusivo de Doação</div>
+      <div class="card-actions">
+        <button type="button" class="btn-retro btn-sm btn-donation" disabled>🎁 Recompensa Doação</button>
+      </div>
+    </div>
+  </div>
+  <div class="shop-card">
+    <div class="shop-visual-box">
+      <span class="shop-badge-top-left shop-badge-donation">🎁 Doação</span>
+      <div class="shop-border-demo-inner" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:4px;">
+        <div style="font-size:32px;">💎</div>
+        <div style="font-size:11px;font-weight:800;opacity:.6;text-transform:uppercase;">Preview da Borda</div>
+      </div>
+    </div>
+    <div class="card-info">
+      <div class="card-name">Coroa do Tesouro</div>
+      <div class="card-series">Coroa imperial: dupla de ouro, sólido de diamante, base entalhada e anel animado com gemas. Nv. 3.</div>
+      <div class="badge-row"><span class="shop-meta-pill is-donation">🎁 Nv. 3 — Joia Rara</span></div>
+      <div class="shop-donation-pill">🎁 Exclusivo de Doação</div>
+      <div class="card-actions">
+        <button type="button" class="btn-retro btn-sm btn-donation" disabled>🎁 Recompensa Doação</button>
+      </div>
+    </div>
+  </div>`;
+</script>
+</body>
+</html>
