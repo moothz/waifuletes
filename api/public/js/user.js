@@ -6881,7 +6881,7 @@ function offerWaifuDetailedHtml(w) {
   const hasKeys = Number.isFinite(keys) && keys > 0;
   const soulmate = hasKeys && keys >= 10;
   const keysBadge = hasKeys
-    ? `<span class="badge-tag" style="background:${soulmate ? '#ec4899' : '#f59e0b'};color:${soulmate ? '#fff' : '#000'};white-space:nowrap;" title="${soulmate ? 'Vínculo de Alma Gêmea' : 'Chaves do personagem'}">${soulmate ? '💖 Soulmate' : `🔑 ${keys}`}</span>`
+    ? `<span class="badge-tag" style="background:${soulmate ? '#ec4899' : '#f59e0b'};color:${soulmate ? '#fff' : '#000'};white-space:nowrap;" title="${soulmate ? `Vínculo de Alma Gêmea (${keys} chaves)` : 'Chaves do personagem'}">${soulmate ? '💖 Soulmate' : `🔑 ${keys}`}</span>`
     : '';
   return `<div style="display:flex;align-items:center;gap:8px;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.35);border-radius:8px;padding:6px 8px;">
       <button type="button" style="border:none;background:none;padding:0;cursor:pointer;line-height:0;" ${waifuPreviewDataAttrs(id, name, img, series, w.baseRarity || '')}>

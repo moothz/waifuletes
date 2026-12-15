@@ -537,21 +537,20 @@ export class MarketService {
     });
 
     const waifuMap = new Map<string, any>();
-    if (allWaifuIds.size > 0) {
-      const chars = await this.prisma.character.findMany({
-        where: { id: { in: Array.from(allWaifuIds) } },
-      });
-      chars.forEach((c) => waifuMap.set(c.id, this.formatCharacter(c)));
-    }
-
-    // Chaves que cada comprador tem do personagem ofertado (pra view detalhada do modal)
     const keysMap = new Map<string, number>();
     if (allWaifuIds.size > 0) {
+      const waifuIdList = Array.from(allWaifuIds);
       const buyerIds = Array.from(new Set(offers.map((o) => o.buyerId)));
-      const entries = await this.prisma.haremEntry.findMany({
-        where: { userId: { in: buyerIds }, characterId: { in: Array.from(allWaifuIds) } },
-        select: { userId: true, characterId: true, keys: true },
-      });
+      const [chars, entries] = await Promise.all([
+        this.prisma.character.findMany({
+          where: { id: { in: waifuIdList } },
+        }),
+        this.prisma.haremEntry.findMany({
+          where: { userId: { in: buyerIds }, characterId: { in: waifuIdList } },
+          select: { userId: true, characterId: true, keys: true },
+        }),
+      ]);
+      chars.forEach((c) => waifuMap.set(c.id, this.formatCharacter(c)));
       entries.forEach((e) => keysMap.set(`${e.userId}:${e.characterId}`, e.keys));
     }
 
