@@ -4176,7 +4176,7 @@ body.dark-mode .shop-meta-pill.is-exhausted {
     var(--shop-border-color, #eab308) 250deg,
     var(--shop-border-color2, #f97316) 360deg
   );
-  animation: soulmate-border-spin 4s linear infinite;
+  animation: soulmate-border-spin 4s linear infinite !important;
   z-index: 0;
   pointer-events: none;
 }
