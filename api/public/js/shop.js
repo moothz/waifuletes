@@ -42,7 +42,17 @@
     { key: 'amethyst', label: 'Ametista', color: '#a855f7' },
     { key: 'cyan', label: 'Ciano Astral', color: '#06b6d4' },
     { key: 'crimson', label: 'Rubi Carmesim', color: '#ef4444' },
+    { key: 'don_gold', label: '🎁 Ouro Lingote', color: '#f59e0b' },
+    { key: 'don_diamond', label: '🎁 Diamante Gelo', color: '#38bdf8' },
+    { key: 'don_jewel', label: '🎁 Cofre de Joias', color: '#e11d48' },
+    { key: 'don_money', label: '🎁 Verde Cédula', color: '#16a34a' },
   ];
+
+  const DONOR_TIER_LABELS = {
+    1: '🎁 Nv. 1 — Simples',
+    2: '🎁 Nv. 2 — Elaborada',
+    3: '🎁 Nv. 3 — Joia Rara',
+  };
 
   const RARITY_LABELS = {
     COMMON: '⚪ Comum',
@@ -110,8 +120,20 @@
       'border-color-animated_gradient',
       'border-glow-none',
       'border-glow-static',
-      'border-glow-pulse'
+      'border-glow-pulse',
+      'shop-border-donor',
+      'shop-donor-tier-1',
+      'shop-donor-tier-2',
+      'shop-donor-tier-3',
+      'shop-orn-studs',
+      'shop-orn-gems',
+      'shop-orn-sparkles',
+      'shop-orn-coins',
+      'shop-orn-filigree'
     );
+    ['--shop-border-style-top', '--shop-border-style-right', '--shop-border-style-bottom', '--shop-border-style-left',
+      '--shop-border-color-top', '--shop-border-color-right', '--shop-border-color-bottom', '--shop-border-color-left']
+      .forEach((v) => card.style.removeProperty(v));
 
     if (!borderObj || !borderObj.config) return;
     const cfg = borderObj.config;
@@ -129,6 +151,24 @@
     card.style.setProperty('--shop-border-color', cfg.borderColor || '#eab308');
     card.style.setProperty('--shop-border-color2', cfg.borderColor2 || cfg.borderColor || '#f97316');
     card.style.setProperty('--shop-glow-color', cfg.glowColor || cfg.borderColor || '#facc15');
+
+    // Itens de doação: lados com estilos/cores próprios + enfeite + espessura por nível
+    if (cfg.donationOnly === true) {
+      card.classList.add('shop-border-donor');
+      if (cfg.tier) card.classList.add(`shop-donor-tier-${cfg.tier}`);
+      if (cfg.ornament && cfg.ornament !== 'none') card.classList.add(`shop-orn-${cfg.ornament}`);
+      const sides = cfg.sides || { top: style, right: style, bottom: style, left: style };
+      card.style.setProperty('--shop-border-style-top', sides.top || style);
+      card.style.setProperty('--shop-border-style-right', sides.right || style);
+      card.style.setProperty('--shop-border-style-bottom', sides.bottom || style);
+      card.style.setProperty('--shop-border-style-left', sides.left || style);
+      if (cfg.sideColors) {
+        if (cfg.sideColors.top) card.style.setProperty('--shop-border-color-top', cfg.sideColors.top);
+        if (cfg.sideColors.right) card.style.setProperty('--shop-border-color-right', cfg.sideColors.right);
+        if (cfg.sideColors.bottom) card.style.setProperty('--shop-border-color-bottom', cfg.sideColors.bottom);
+        if (cfg.sideColors.left) card.style.setProperty('--shop-border-color-left', cfg.sideColors.left);
+      }
+    }
   }
 
   /**
@@ -291,16 +331,20 @@
 
     bgs.forEach((item) => {
       const cfg = item.config || {};
-      const typeMeta = BG_TYPE_META[cfg.bgType] || { badge: '🖼️ Fundo' };
+      const isDonation = cfg.donationOnly === true;
+      const typeMeta = isDonation
+        ? { badge: '🎁 Doação' }
+        : BG_TYPE_META[cfg.bgType] || { badge: '🖼️ Fundo' };
       const owned = item.ownedQuantity >= 1;
       const equipped = item.isEquippedBackground;
       const canAfford = shopState.userKakera === null || shopState.userKakera >= item.price;
+      const tierLabel = isDonation && cfg.tier ? (DONOR_TIER_LABELS[cfg.tier] || `🎁 Nv. ${cfg.tier}`) : '';
 
       const card = document.createElement('div');
       card.className = 'waifu-card shop-card';
       card.innerHTML = `
         <div class="shop-visual-box">
-          <span class="shop-badge-top-left">${typeMeta.badge}</span>
+          <span class="shop-badge-top-left ${isDonation ? 'shop-badge-donation' : ''}">${typeMeta.badge}</span>
           ${equipped ? '<span class="shop-badge-top-right" style="background:#10b981;">✅ Equipado</span>' : owned ? '<span class="shop-badge-top-right">🎒 Adquirido</span>' : ''}
           <div class="shop-bg-preview ${esc(cfg.cssClass || '')}">
             <div class="shop-bg-preview-mini-cards">
@@ -313,15 +357,22 @@
         <div class="card-info">
           <div class="card-name" title="${esc(item.name)}">${esc(item.name)}</div>
           <div class="card-series" style="white-space:normal;min-height:34px;line-height:1.3;">${esc(item.description || '')}</div>
-          <div class="shop-price-pill">${fmtZinthos(item.price)}</div>
+          ${tierLabel ? `<div class="shop-meta-pill is-donation">${tierLabel}</div>` : ''}
+          ${isDonation
+            ? '<div class="shop-donation-pill">🎁 Exclusivo de Doação</div>'
+            : `<div class="shop-price-pill">${fmtZinthos(item.price)}</div>`}
           <div class="card-actions" style="margin-top:6px;">
             ${owned
               ? `<button type="button" class="btn-retro btn-sm ${equipped ? '' : 'btn-emerald'}" style="width:100%;font-weight:800;" data-equip-bg="${esc(item.id)}" data-equipped="${equipped ? '1' : '0'}">
                   ${equipped ? '❌ Desequipar' : '🖼️ Equipar Fundo'}
                 </button>`
-              : `<button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${(!isLoggedIn || !canAfford) ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
-                  ${!isLoggedIn ? '🔒 Faça login' : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
-                </button>`
+              : isDonation
+                ? `<button type="button" class="btn-retro btn-sm btn-donation" style="width:100%;font-weight:800;" disabled data-donation-id="${esc(item.id)}">
+                    🎁 Recompensa Doação
+                  </button>`
+                : `<button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${(!isLoggedIn || !canAfford) ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
+                    ${!isLoggedIn ? '🔒 Faça login' : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
+                  </button>`
             }
           </div>
         </div>
@@ -446,8 +497,11 @@
     const isLoggedIn = Boolean(getToken());
 
     pageItems.forEach((item) => {
+      const cfg = item.config || {};
+      const isDonation = cfg.donationOnly === true;
       const canAfford = shopState.userKakera === null || shopState.userKakera >= item.price;
       const disabled = !isLoggedIn || !canAfford;
+      const tierLabel = isDonation && cfg.tier ? (DONOR_TIER_LABELS[cfg.tier] || `🎁 Nv. ${cfg.tier}`) : '';
 
       const card = document.createElement('div');
       card.className = 'waifu-card shop-card';
@@ -455,6 +509,7 @@
 
       card.innerHTML = `
         <div class="shop-visual-box">
+          ${isDonation ? '<span class="shop-badge-top-left shop-badge-donation">🎁 Doação</span>' : ''}
           ${item.ownedQuantity > 0 ? `<span class="shop-badge-top-right">🎒 ${item.ownedQuantity}x (${item.equippedCount} eq.)</span>` : ''}
           <div class="shop-border-demo-inner">
             <div style="font-size:32px;">🖼️</div>
@@ -464,11 +519,18 @@
         <div class="card-info">
           <div class="card-name" title="${esc(item.name)}">${esc(item.name)}</div>
           <div class="card-series" style="white-space:normal;min-height:34px;line-height:1.25;">${esc(item.description || '')}</div>
-          <div class="shop-price-pill">${fmtZinthos(item.price)}</div>
+          ${tierLabel ? `<div class="shop-meta-pill is-donation">${tierLabel}</div>` : ''}
+          ${isDonation
+            ? '<div class="shop-donation-pill">🎁 Exclusivo de Doação</div>'
+            : `<div class="shop-price-pill">${fmtZinthos(item.price)}</div>`}
           <div class="card-actions" style="margin-top:6px;">
-            <button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${disabled ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
-              ${!isLoggedIn ? '🔒 Faça login' : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
-            </button>
+            ${isDonation
+              ? `<button type="button" class="btn-retro btn-sm btn-donation" style="width:100%;font-weight:800;" disabled data-donation-id="${esc(item.id)}">
+                  🎁 Recompensa Doação
+                </button>`
+              : `<button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" ${disabled ? 'disabled' : ''} data-buy-id="${esc(item.id)}">
+                  ${!isLoggedIn ? '🔒 Faça login' : !canAfford ? '💸 Saldo Insuf.' : '🛒 Comprar'}
+                </button>`}
           </div>
         </div>
       `;

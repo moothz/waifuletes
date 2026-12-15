@@ -29,7 +29,7 @@ import {
 import { MarryService } from '../../services/MarryService.js';
 import { RollService } from '../../services/RollService.js';
 import { ShopService } from '../../services/ShopService.js';
-import { ALLOWED_BORDER_STYLES } from '../../utils/shopCatalogSeed.js';
+import { ALLOWED_BORDER_STYLES, isDonationOnlyConfig } from '../../utils/shopCatalogSeed.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 import { DomainError } from '../../errors/DomainError.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/imageOptimizer.js';
@@ -4333,12 +4333,18 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         }
         const invData = (await invRes.json()) as any;
 
-        // Inventário estético local (bordas e planos de fundo da Lojinha) para uso como moeda de troca
+        // Inventário estético local (bordas e planos de fundo da Lojinha) para uso como moeda de troca.
+        // Itens de doação (Recompensa Doação) ficam de fora: não são moeda de troca nos classificados.
         let shopItems: any[] = [];
         try {
           const shopInv = await shopService.getUserInventory(session.userId);
           shopItems = (shopInv.items || [])
-            .filter((it: any) => it.item && (it.item.category === 'BACKGROUND' || it.item.category === 'BORDER'))
+            .filter(
+              (it: any) =>
+                it.item &&
+                (it.item.category === 'BACKGROUND' || it.item.category === 'BORDER') &&
+                !isDonationOnlyConfig(it.item.config)
+            )
             .map((it: any) => ({
               itemId: it.itemId,
               name: it.item.name,

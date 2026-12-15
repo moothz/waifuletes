@@ -5,6 +5,7 @@ import { CharacterService } from './CharacterService.js';
 import { CooldownService } from './CooldownService.js';
 import { NotificationService } from './NotificationService.js';
 import { withBusinessSpan, userIdAttr, addEvent, setAttrs, setOutcome, recordError, activeSpan, reasonFromCode } from '../telemetry.js';
+import { isDonationOnlyConfig } from '../utils/shopCatalogSeed.js';
 
 export interface CreateOfferData {
   message?: string;
@@ -871,6 +872,13 @@ export class MarketService {
         if (!LISTABLE_SHOP_CATEGORIES.includes(item.category as (typeof LISTABLE_SHOP_CATEGORIES)[number])) {
           throw new DomainError('CONSUMABLE_NOT_OFFERABLE', 'Consumíveis não podem ser ofertados nos classificados. Apenas bordas e planos de fundo.');
         }
+        if (isDonationOnlyConfig(item.config)) {
+          setOutcome('rejected', 'donation_item_not_offerable');
+          throw new DomainError(
+            'DONATION_ITEM_NOT_OFFERABLE',
+            `O item de doação "${item.name}" foi concedido como presente e não pode ser usado como moeda de troca nos classificados.`
+          );
+        }
         const currentQty = inventoryMap.get(reqItem.itemId) || 0;
         const equippedQty = item.category === 'BORDER' ? (equippedMap.get(reqItem.itemId) || 0) : 0;
         const availableQty = Math.max(0, currentQty - equippedQty);
@@ -1205,7 +1213,7 @@ export class MarketService {
       : [];
     if (offeredShopItems.length > 0) {
       const shopItemIds = offeredShopItems.map((it) => it.itemId);
-      const [buyerInventory, equippedBorders] = await Promise.all([
+      const [buyerInventory, equippedBorders, offeredItems] = await Promise.all([
         this.prisma.userInventory.findMany({
           where: { userId: offer.buyerId, itemId: { in: shopItemIds } },
         }),
@@ -1214,7 +1222,30 @@ export class MarketService {
           where: { userId: offer.buyerId, equippedBorderId: { in: shopItemIds } },
           _count: { _all: true },
         }),
+        this.prisma.shopItem.findMany({
+          where: { id: { in: shopItemIds } },
+          select: { id: true, config: true },
+        }),
       ]);
+      // Guarda extra: itens de doação nunca são moeda de troca, mesmo em ofertas antigas
+      const donationOffered = offeredItems.find((it) => isDonationOnlyConfig(it.config));
+      if (donationOffered) {
+        await this.prisma.marketOffer.update({
+          where: { id: offer.id },
+          data: {
+            status: OfferStatus.CANCELLED,
+            cancelReason: 'Itens de doação (Recompensa Doação) não são negociáveis nos classificados.',
+            notifiedBuyer: false,
+            buyerNotifiedStatus: 'CANCELLED',
+          },
+        });
+        setOutcome('rejected', 'donation_item_offered');
+        return {
+          success: false,
+          cancelled: true,
+          reason: 'Não foi possível aceitar a oferta: a proposta contém um item de doação, que não pode ser usado como moeda de troca nos classificados.',
+        };
+      }
       const inventoryMap = new Map(buyerInventory.map((inv) => [inv.itemId, inv.quantity]));
       const equippedMap = new Map<string, number>();
       for (const row of equippedBorders) {
