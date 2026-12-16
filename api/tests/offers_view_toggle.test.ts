@@ -170,6 +170,10 @@ describe('🔍 Toggle simplificado/detalhado em Ofertas Recebidas', () => {
     expect(cardHtml).toContain('🔑 3');
     expect(cardHtml).toContain('💖 Soulmate'); // 12 chaves ≥ 10
     expect(cardHtml).not.toContain('🔑 12'); // soulmate substitui o badge numérico
+    // Feedback #73: borda da waifu ofertada pela raridade (EPIC/LEGENDARY), não roxo fixo
+    expect(cardHtml).toContain('border:1px solid #a855f7');
+    expect(cardHtml).toContain('border:1px solid #eab308');
+    expect(cardHtml).not.toContain('rgba(139,92,246,.35)');
     // moedas seguem visíveis nos dois modos
     expect(cardHtml).toContain('Zinthos');
     // toggle presente com os dois modos

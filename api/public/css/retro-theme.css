@@ -2307,6 +2307,48 @@ body.modal-open {
 }
 
 /* ========================================================
+   BORDA POR RARIDADE NO MODAL DE OFERTA (feedback #73)
+   Mesma convenção dos cards do mercado: COMMON preto no
+   tema claro / #4b5563 no escuro; demais raridades usam as
+   variáveis --rarity-*. O override rosa de selecionado
+   (:has(input:checked) / .is-selected) tem !important e
+   continua vencendo sobre as regras de raridade.
+   ======================================================== */
+.offer-target-box {
+  border: var(--border-retro);
+}
+
+.offer-target-box[data-rarity="COMMON"],
+.offer-waifu-card[data-rarity="COMMON"] {
+  border-color: #000000;
+}
+
+body.dark-mode .offer-target-box[data-rarity="COMMON"],
+body.dark-mode .offer-waifu-card[data-rarity="COMMON"] {
+  border-color: #4b5563;
+}
+
+.offer-target-box[data-rarity="UNCOMMON"],
+.offer-waifu-card[data-rarity="UNCOMMON"] {
+  border-color: var(--rarity-uncommon);
+}
+
+.offer-target-box[data-rarity="RARE"],
+.offer-waifu-card[data-rarity="RARE"] {
+  border-color: var(--rarity-rare);
+}
+
+.offer-target-box[data-rarity="EPIC"],
+.offer-waifu-card[data-rarity="EPIC"] {
+  border-color: var(--rarity-epic);
+}
+
+.offer-target-box[data-rarity="LEGENDARY"],
+.offer-waifu-card[data-rarity="LEGENDARY"] {
+  border-color: var(--rarity-legendary);
+}
+
+/* ========================================================
    SISTEMA RESPONSIVO MOBILE: LAYOUT 100% & COMPACTO
    ======================================================== */
 @media (max-width: 768px) {

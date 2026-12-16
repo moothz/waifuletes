@@ -320,6 +320,10 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
     // Modal de oferta aberto com o personagem certo
     expect(env.getEl('modal-market-offer').classList.contains('hidden')).toBe(false);
     expect(env.getEl('offer-target-name').textContent).toBe('Rem');
+    // Feedback #73: borda por raridade no header do modal — data-rarity vem do anúncio
+    expect(env.getEl('offer-target-box').dataset.rarity).toBe('LEGENDARY');
+    // Feedback #73: cards do seletor de waifus carregam data-rarity para a borda CSS
+    expect(env.getEl('offer-waifus-list').innerHTML).toContain('data-rarity="RARE"');
   });
 
   it('dono logado na própria página continua abrindo o modal direto (sem refetch de harém)', async () => {
@@ -348,6 +352,8 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
     expect(apiCalls.some((u) => u.includes('/harem?'))).toBe(false);
     expect(env.getEl('modal-market-offer').classList.contains('hidden')).toBe(false);
     expect(env.getEl('offer-target-name').textContent).toBe('Asuka');
+    // Feedback #73: header do modal pinta a borda pela raridade do anúncio (EPIC)
+    expect(env.getEl('offer-target-box').dataset.rarity).toBe('EPIC');
   });
 
   it('visitante sem sessão cai no modal de ajuda com link do WhatsApp (comportamento antigo)', async () => {

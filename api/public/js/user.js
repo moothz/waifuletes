@@ -6883,7 +6883,9 @@ function offerWaifuDetailedHtml(w) {
   const keysBadge = hasKeys
     ? `<span class="badge-tag" style="background:${soulmate ? '#ec4899' : '#f59e0b'};color:${soulmate ? '#fff' : '#000'};white-space:nowrap;" title="${soulmate ? `Vínculo de Alma Gêmea (${keys} chaves)` : 'Chaves do personagem'}">${soulmate ? '💖 Soulmate' : `🔑 ${keys}`}</span>`
     : '';
-  return `<div style="display:flex;align-items:center;gap:8px;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.35);border-radius:8px;padding:6px 8px;">
+  // Borda da waifu ofertada pela raridade (feedback #73), no lugar do roxo fixo.
+  const rarityColor = (RARITY_CONFIG[String(w.baseRarity || '').toUpperCase()] || RARITY_CONFIG.COMMON).color;
+  return `<div style="display:flex;align-items:center;gap:8px;background:rgba(139,92,246,.08);border:1px solid ${rarityColor};border-radius:8px;padding:6px 8px;">
       <button type="button" style="border:none;background:none;padding:0;cursor:pointer;line-height:0;" ${waifuPreviewDataAttrs(id, name, img, series, w.baseRarity || '')}>
         <img src="${escapeHtml(img)}" alt="${escapeHtml(name)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;background:rgba(0,0,0,.25);" onerror="this.style.visibility='hidden';">
       </button>
@@ -7513,6 +7515,14 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
   activeOfferListing = { id: listingId, name: characterName };
   document.getElementById('offer-target-name').textContent = characterName;
   document.getElementById('offer-target-interest').textContent = `Procura: ${interest}`;
+  // Borda do header do modal pela raridade do personagem anunciado (feedback #73):
+  // o atributo data-rarity ativa as regras de borda em retro-theme.css.
+  const targetBox = document.getElementById('offer-target-box');
+  if (targetBox) {
+    const listedChar = (marketListingsMap.get(listingId) || {}).character || {};
+    const listedRarity = String(listedChar.baseRarity || listedChar.rarity || '').toUpperCase();
+    targetBox.dataset.rarity = RARITY_CONFIG[listedRarity] ? listedRarity : '';
+  }
   document.getElementById('offer-target-img').src = getCharImg(imageUrl);
   document.getElementById('offer-is-free-checkbox').checked = false;
   toggleFreeOffer(false);
