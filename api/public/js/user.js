@@ -6883,7 +6883,9 @@ function offerWaifuDetailedHtml(w) {
   const keysBadge = hasKeys
     ? `<span class="badge-tag" style="background:${soulmate ? '#ec4899' : '#f59e0b'};color:${soulmate ? '#fff' : '#000'};white-space:nowrap;" title="${soulmate ? `Vínculo de Alma Gêmea (${keys} chaves)` : 'Chaves do personagem'}">${soulmate ? '💖 Soulmate' : `🔑 ${keys}`}</span>`
     : '';
-  return `<div style="display:flex;align-items:center;gap:8px;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.35);border-radius:8px;padding:6px 8px;">
+  // Borda da waifu ofertada pela raridade (feedback #73), no lugar do roxo fixo.
+  const rarityColor = (RARITY_CONFIG[String(w.baseRarity || '').toUpperCase()] || RARITY_CONFIG.COMMON).color;
+  return `<div style="display:flex;align-items:center;gap:8px;background:rgba(139,92,246,.08);border:1px solid ${rarityColor};border-radius:8px;padding:6px 8px;">
       <button type="button" style="border:none;background:none;padding:0;cursor:pointer;line-height:0;" ${waifuPreviewDataAttrs(id, name, img, series, w.baseRarity || '')}>
         <img src="${escapeHtml(img)}" alt="${escapeHtml(name)}" style="width:44px;height:44px;object-fit:cover;border-radius:6px;background:rgba(0,0,0,.25);" onerror="this.style.visibility='hidden';">
       </button>
@@ -7513,6 +7515,14 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
   activeOfferListing = { id: listingId, name: characterName };
   document.getElementById('offer-target-name').textContent = characterName;
   document.getElementById('offer-target-interest').textContent = `Procura: ${interest}`;
+  // Borda do header do modal pela raridade do personagem anunciado (feedback #73):
+  // o atributo data-rarity ativa as regras de borda em retro-theme.css.
+  const targetBox = document.getElementById('offer-target-box');
+  if (targetBox) {
+    const listedChar = (marketListingsMap.get(listingId) || {}).character || {};
+    const listedRarity = String(listedChar.baseRarity || listedChar.rarity || '').toUpperCase();
+    targetBox.dataset.rarity = RARITY_CONFIG[listedRarity] ? listedRarity : '';
+  }
   document.getElementById('offer-target-img').src = getCharImg(imageUrl);
   document.getElementById('offer-is-free-checkbox').checked = false;
   toggleFreeOffer(false);
@@ -7570,7 +7580,7 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
       return `
         <label class="offer-waifu-card" title="${escapeHtml(char.name)} (${sm ? '💖' : '🔑'} ${k})" data-name="${escapeHtml(char.name || '')}" data-series="${escapeHtml(char.series || '')}" data-rarity="${r}" data-coveted="${isCoveted}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}">
           <img decoding="async" src="${getCharImg(char)}" class="offer-waifu-img" onerror="handleImgError(this)" loading="lazy">
-          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" data-name="${escapeHtml(char.name || '')}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked); updateOfferModalKeysWarning();">
+          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" data-name="${escapeHtml(char.name || '')}" data-rarity="${r}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked); updateOfferModalKeysWarning();">
           <div class="offer-waifu-overlay">
             <span class="offer-waifu-name">${escapeHtml(char.name)}</span>
             <span class="offer-waifu-keys" style="color: ${sm ? '#f472b6' : '#fde047'};">${sm ? '💖' : '🔑'}${k}</span>
@@ -8075,7 +8085,10 @@ function getSelectedOfferWaifusWithKeys() {
     const keys = Number(cb.dataset?.keys || cb.getAttribute('data-keys') || 1);
     const isSoulmate = (cb.dataset?.soulmate || cb.getAttribute('data-soulmate')) === '1' || keys >= 10;
     const name = cb.dataset?.name || cb.getAttribute('data-name') || cb.value;
-    return { id: cb.value, name, keys, isSoulmate };
+    // Feedback #73: raridade viaja com o checkbox para o diálogo de confirmação
+    // pintar a borda da linha da waifu ofertada.
+    const rarity = String(cb.dataset?.rarity || cb.closest?.('.offer-waifu-card')?.dataset?.rarity || '').toUpperCase();
+    return { id: cb.value, name, keys, isSoulmate, rarity };
   });
 }
 
@@ -8230,12 +8243,15 @@ async function submitMarketOffer() {
     if (isFree) {
       details.push({ label: 'Tipo', value: 'Pedido de doação (sem itens)' });
     } else {
-      if (selectedWaifus.length > 0) {
+      // Feedback #73: uma linha por waifu ofertada, com a raridade pintando a borda
+      // da linha no diálogo de confirmação (mesma convenção dos cards do mercado).
+      selectedWaifus.forEach((w) => {
         details.push({
-          label: `Waifus (${selectedWaifus.length})`,
-          value: selectedWaifus.map(w => `${w.name} (${w.keys} ${w.keys === 1 ? 'chave' : 'chaves'})`).join(', '),
+          label: w.name,
+          value: `${w.keys} ${w.keys === 1 ? 'chave' : 'chaves'}${w.isSoulmate ? ' · 💖 Soulmate' : ''}`,
+          rarity: RARITY_CONFIG[w.rarity] ? w.rarity : '',
         });
-      }
+      });
       if (netZinthos > 0) {
         details.push({ label: 'Zinthos', value: `${zinthos.toLocaleString('pt-BR')}z debitados (${netZinthos.toLocaleString('pt-BR')}z líquidos)` });
       }

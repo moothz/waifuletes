@@ -70,6 +70,9 @@ const mockEscapeHtml = (s: any) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 
+// Captura as opções passadas a Api.showConfirm (diálogo de confirmação da proposta)
+const confirmCalls: any[] = [];
+
 function createDomEnv(urlString: string) {
   const elements = new Map<string, any>();
   const docListeners: Record<string, Array<(e: any) => void>> = {};
@@ -144,6 +147,10 @@ function loadUserJs(env: ReturnType<typeof createDomEnv>, get: (url: string) => 
     Api: {
       get,
       post,
+      showConfirm: async (opts: any) => {
+        confirmCalls.push(opts);
+        return true;
+      },
       getShareUrl: (p: string) => p,
       showToast: () => {},
       centerActiveTab: () => {},
@@ -271,6 +278,7 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
 
   beforeEach(() => {
     apiCalls.length = 0;
+    confirmCalls.length = 0;
     env = createDomEnv('https://waifuletes.test/user/pub_other');
   });
 
@@ -320,6 +328,10 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
     // Modal de oferta aberto com o personagem certo
     expect(env.getEl('modal-market-offer').classList.contains('hidden')).toBe(false);
     expect(env.getEl('offer-target-name').textContent).toBe('Rem');
+    // Feedback #73: borda por raridade no header do modal — data-rarity vem do anúncio
+    expect(env.getEl('offer-target-box').dataset.rarity).toBe('LEGENDARY');
+    // Feedback #73: cards do seletor de waifus carregam data-rarity para a borda CSS
+    expect(env.getEl('offer-waifus-list').innerHTML).toContain('data-rarity="RARE"');
   });
 
   it('dono logado na própria página continua abrindo o modal direto (sem refetch de harém)', async () => {
@@ -348,6 +360,8 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
     expect(apiCalls.some((u) => u.includes('/harem?'))).toBe(false);
     expect(env.getEl('modal-market-offer').classList.contains('hidden')).toBe(false);
     expect(env.getEl('offer-target-name').textContent).toBe('Asuka');
+    // Feedback #73: header do modal pinta a borda pela raridade do anúncio (EPIC)
+    expect(env.getEl('offer-target-box').dataset.rarity).toBe('EPIC');
   });
 
   it('visitante sem sessão cai no modal de ajuda com link do WhatsApp (comportamento antigo)', async () => {
@@ -375,5 +389,52 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
     expect(env.getEl('modal-public-offer-help').classList.contains('hidden')).toBe(false);
     expect(env.getEl('btn-public-offer-wa-link').href).toBe('https://wa.me/55000');
     expect(apiCalls.some((u) => u.includes('/harem?'))).toBe(false);
+  });
+
+  it('feedback #73: o diálogo de confirmação da proposta lista cada waifu com rarity para a borda', async () => {
+    const get = async (url: string) => {
+      apiCalls.push(url);
+      if (url.includes('/market/my-inventory')) {
+        return { success: true, data: { runas: 0, marketFeatures: {}, fishingBuffs: [], farm: { coins: 0, items: [] }, rates: {} } };
+      }
+      return { success: true, data: { data: [], total: 0, totalPages: 1, page: 1 } };
+    };
+
+    const ctx = loadUserJs(env, get);
+    vm.runInContext(
+      `
+      userSessionData = { publicId: 'pub_owner', isAdmin: true, name: 'Dono', kakera: 10, harem: [], listings: [] };
+      userPublicId = 'pub_owner';
+      userSessionToken = '***';
+      activeOfferListing = { id: 'l2', name: 'Asuka' };
+      `,
+      ctx
+    );
+
+    // Checkboxes marcados no seletor: Miyako LEGENDARY com 2 chaves, Zeta COMMON sem extras
+    const cbMiyako = createMockElement('input');
+    cbMiyako.value = 'char_miyako';
+    cbMiyako.checked = true;
+    cbMiyako.dataset = { name: 'Miyako', keys: '2', soulmate: '0', rarity: 'LEGENDARY' };
+    const cbZeta = createMockElement('input');
+    cbZeta.value = 'char_zeta';
+    cbZeta.checked = true;
+    cbZeta.dataset = { name: 'Zeta', keys: '1', soulmate: '0', rarity: 'COMMON' };
+    env.document.querySelectorAll = (sel: string) =>
+      sel.includes('offer-waifu-cb') ? [cbMiyako, cbZeta] : [];
+
+    await vm.runInContext('submitMarketOffer()', ctx);
+
+    expect(confirmCalls).toHaveLength(1);
+    const opts = confirmCalls[0];
+    // Uma linha por waifu, cada uma com sua raridade para pintar a borda no diálogo
+    expect(opts.details).toEqual([
+      { label: 'Miyako', value: '2 chaves', rarity: 'LEGENDARY' },
+      { label: 'Zeta', value: '1 chave', rarity: 'COMMON' },
+    ]);
+    // O aviso de chaves extras continua existindo (Miyako tem 2 chaves)
+    expect(opts.title).toBe('Enviar proposta com chaves extras?');
+    expect(opts.notice).toContain('Miyako (2 chaves)');
+    expect(opts.noticeTone).toBe('danger');
   });
 });
