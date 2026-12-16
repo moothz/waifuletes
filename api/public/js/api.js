@@ -548,12 +548,18 @@ const Api = {
     }
 
     if (Array.isArray(opts.details) && opts.details.length > 0) {
-      const rowsHtml = opts.details.map((item) => `
-        <div class="retro-dialog-detail-row">
+      const rowsHtml = opts.details.map((item) => {
+        // Feedback #73: linha com raridade ganha borda da cor (regras em retro-theme.css)
+        const rarity = item.rarity ? String(item.rarity) : '';
+        const rarityAttr = rarity ? ` data-rarity="${this._escapeHtml(rarity)}"` : '';
+        const rarityClass = rarity ? ' retro-dialog-detail-row--rarity' : '';
+        return `
+        <div class="retro-dialog-detail-row${rarityClass}"${rarityAttr}>
           <span class="retro-dialog-detail-label">${this._escapeHtml(item.label)}</span>
           <span class="retro-dialog-detail-value">${this._escapeHtml(item.value)}</span>
         </div>
-      `).join('');
+      `;
+      }).join('');
       bodyParts.push(`<div class="retro-dialog-details">${rowsHtml}</div>`);
     }
 
