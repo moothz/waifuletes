@@ -7580,7 +7580,7 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
       return `
         <label class="offer-waifu-card" title="${escapeHtml(char.name)} (${sm ? '💖' : '🔑'} ${k})" data-name="${escapeHtml(char.name || '')}" data-series="${escapeHtml(char.series || '')}" data-rarity="${r}" data-coveted="${isCoveted}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}">
           <img decoding="async" src="${getCharImg(char)}" class="offer-waifu-img" onerror="handleImgError(this)" loading="lazy">
-          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" data-name="${escapeHtml(char.name || '')}" data-rarity="${r}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked); updateOfferModalKeysWarning();">
+          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" data-name="${escapeHtml(char.name || '')}" data-rarity="${r}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}" data-img="${escapeHtml(getCharImg(char))}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked); updateOfferModalKeysWarning();">
           <div class="offer-waifu-overlay">
             <span class="offer-waifu-name">${escapeHtml(char.name)}</span>
             <span class="offer-waifu-keys" style="color: ${sm ? '#f472b6' : '#fde047'};">${sm ? '💖' : '🔑'}${k}</span>
@@ -8088,7 +8088,9 @@ function getSelectedOfferWaifusWithKeys() {
     // Feedback #73: raridade viaja com o checkbox para o diálogo de confirmação
     // pintar a borda da linha da waifu ofertada.
     const rarity = String(cb.dataset?.rarity || cb.closest?.('.offer-waifu-card')?.dataset?.rarity || '').toUpperCase();
-    return { id: cb.value, name, keys, isSoulmate, rarity };
+    // Feedback #78: a foto da waifu viaja com o checkbox até o diálogo de confirmação
+    const image = String(cb.dataset?.img || cb.getAttribute('data-img') || '');
+    return { id: cb.value, name, keys, isSoulmate, rarity, image };
   });
 }
 
@@ -8250,6 +8252,8 @@ async function submitMarketOffer() {
           label: w.name,
           value: `${w.keys} ${w.keys === 1 ? 'chave' : 'chaves'}${w.isSoulmate ? ' · 💖 Soulmate' : ''}`,
           rarity: RARITY_CONFIG[w.rarity] ? w.rarity : '',
+          // Feedback #78: forma detalhada — a foto da waifu ofertada entra na linha de detalhe
+          image: w.image || '',
         });
       });
       if (netZinthos > 0) {
