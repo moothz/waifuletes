@@ -553,9 +553,18 @@ const Api = {
         const rarity = item.rarity ? String(item.rarity) : '';
         const rarityAttr = rarity ? ` data-rarity="${this._escapeHtml(rarity)}"` : '';
         const rarityClass = rarity ? ' retro-dialog-detail-row--rarity' : '';
+        // Feedback #78: linha com foto da waifu ofertada agrupa thumb + nome à esquerda
+        const image = item.image ? String(item.image) : '';
+        const imgHtml = image
+          ? `<img class="retro-dialog-detail-img" src="${this._escapeHtml(image)}" alt="${this._escapeHtml(item.label)}" loading="lazy" onerror="this.style.display='none';">`
+          : '';
+        const labelHtml = `<span class="retro-dialog-detail-label">${this._escapeHtml(item.label)}</span>`;
+        const mainHtml = image
+          ? `<span class="retro-dialog-detail-main">${imgHtml}${labelHtml}</span>`
+          : labelHtml;
         return `
         <div class="retro-dialog-detail-row${rarityClass}"${rarityAttr}>
-          <span class="retro-dialog-detail-label">${this._escapeHtml(item.label)}</span>
+          ${mainHtml}
           <span class="retro-dialog-detail-value">${this._escapeHtml(item.value)}</span>
         </div>
       `;
