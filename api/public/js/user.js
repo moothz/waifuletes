@@ -1954,6 +1954,13 @@ function createPrivateHaremCard(entry, options = {}) {
   const listedBadgeHtml = isListed
     ? `<button type="button" class="badge-listed" data-action="open-listing" style="left: ${hasLockBadge ? '38px' : '8px'};" title="Anunciado nos classificados. Clique para abrir o anúncio">📢</button>`
     : '';
+  // Feedback #75 (ravena-ai): botão para cancelar a venda direto do card do harém,
+  // sem precisar caçar o anúncio em Classificados > Meus Anúncios.
+  const listedCancelBtnHtml = isListed
+    ? `<button type="button" class="btn-retro btn-sm btn-danger" style="width: 100%;" data-action="cancel-listing-harem" title="Cancelar a venda deste personagem nos classificados">
+        <i class="fas fa-times-circle"></i> Cancelar Venda
+      </button>`
+    : '';
 
   if (isMythic) {
     card.innerHTML = `
@@ -1989,6 +1996,7 @@ function createPrivateHaremCard(entry, options = {}) {
           <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800;" onclick="openCardOptionsModal('${char.id}')">
             ⚙️ Opções
           </button>
+          ${listedCancelBtnHtml}
         </div>
       </div>
     `;
@@ -2014,6 +2022,7 @@ function createPrivateHaremCard(entry, options = {}) {
           <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800;" onclick="openCardOptionsModal('${char.id}')">
             ⚙️ Opções
           </button>
+          ${listedCancelBtnHtml}
         </div>
       </div>
     `;
@@ -2023,6 +2032,10 @@ function createPrivateHaremCard(entry, options = {}) {
     'open-listing': (event) => {
       event.stopPropagation();
       openMyListingForCharacter(char.id);
+    },
+    'cancel-listing-harem': (event, el) => {
+      event.stopPropagation();
+      cancelListingForCharacter(char.id, char.name, el);
     },
     'assign-collection': () => openAssignCollectionModal(char.id, char.name, char.imageUrl || '/media/characters/default.jpg', entry.collectionId || ''),
     'open-covets': (event) => {
@@ -6760,18 +6773,18 @@ async function loadMyListings() {
 const listingCancelsInFlight = new Set();
 const offerAcceptsInFlight = new Set();
 
-async function cancelMyListing(listingId, triggerBtn = null) {
-  if (listingCancelsInFlight.has(listingId)) return;
+async function cancelMyListing(listingId, triggerBtn = null, charName = null) {
+  if (listingCancelsInFlight.has(listingId)) return false;
   const confirmed = await Api.showConfirm({
     icon: '🗑️',
     title: 'Cancelar Anúncio',
-    message: 'Deseja realmente cancelar este anúncio?',
+    message: charName ? `Deseja realmente cancelar a venda de ${charName}?` : 'Deseja realmente cancelar este anúncio?',
     notice: 'Todas as ofertas pendentes recebidas nele serão canceladas automaticamente.',
     noticeTone: 'warning',
     confirmText: 'Cancelar Anúncio',
     confirmClass: 'btn-danger'
   });
-  if (!confirmed || listingCancelsInFlight.has(listingId)) return;
+  if (!confirmed || listingCancelsInFlight.has(listingId)) return false;
   listingCancelsInFlight.add(listingId);
   if (triggerBtn) triggerBtn.disabled = true;
   try {
@@ -6782,15 +6795,59 @@ async function cancelMyListing(listingId, triggerBtn = null) {
       loadWishlistMarket();
       loadGlobalMarket();
       updateMarketPendingBadge();
+      return true;
     } else {
       Api.showToast(res.error?.message || 'Falha ao cancelar anúncio.', '❌');
+      return false;
     }
   } catch (err) {
     Api.showToast('Erro de comunicação ao cancelar anúncio.', '❌');
+    return false;
   } finally {
     listingCancelsInFlight.delete(listingId);
     if (triggerBtn) triggerBtn.disabled = false;
   }
+}
+
+/**
+ * Feedback #75 (ravena-ai): cancela a venda de um personagem direto do card do
+ * harém. O card só conhece o characterId, então o anúncio ativo é localizado
+ * via my-listings e o fluxo existente de cancelamento é reusado por completo
+ * (confirmação + DELETE + recarga das listas).
+ */
+async function cancelListingForCharacter(characterId, charName = null, triggerBtn = null) {
+  try {
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/market/my-listings?token=${encodeURIComponent(userSessionToken)}`);
+    const listing = (res.success && Array.isArray(res.data))
+      ? res.data.find((l) => String(l.characterId || l.character?.id) === String(characterId))
+      : null;
+    if (!listing) {
+      Api.showToast('Este anúncio não está mais ativo.', 'ℹ️');
+      refreshHaremCardListingState(characterId);
+      return;
+    }
+    const ok = await cancelMyListing(listing.id, triggerBtn, charName);
+    if (ok) refreshHaremCardListingState(characterId);
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao cancelar anúncio.', '❌');
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
+
+/** Remove o estado de anunciado (badge 📢 + botão Cancelar Venda) dos cards do harém. */
+function refreshHaremCardListingState(characterId) {
+  const cid = String(characterId);
+  if (userSessionData && Array.isArray(userSessionData.listedCharacterIds)) {
+    userSessionData.listedCharacterIds = userSessionData.listedCharacterIds.filter((id) => String(id) !== cid);
+  }
+  activeMyListingsCharIds.delete(cid);
+  document.querySelectorAll(`[id^="harem-card-"]`).forEach((cardEl) => {
+    if (cardEl.id !== `harem-card-${cid}`) return;
+    const badge = cardEl.querySelector('.badge-listed');
+    if (badge) badge.remove();
+    const btn = cardEl.querySelector('[data-action="cancel-listing-harem"]');
+    if (btn) btn.remove();
+  });
 }
 
 let currentOffersMap = new Map();
