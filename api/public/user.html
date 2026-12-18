@@ -1883,6 +1883,17 @@
         <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
           Jogadores que cobiçaram esta waifu do seu harém. Você pode ignorar ou anunciar diretamente nos classificados!
         </p>
+        <div class="filters-row" style="margin-bottom: 12px;">
+          <div class="filter-group">
+            <span>Status:</span>
+            <div class="pill-group" id="covets-status-pills">
+              <button type="button" class="retro-pill active" data-covet-status="" onclick="setHaremCovetsFilter('')">Todos</button>
+              <button type="button" class="retro-pill" data-covet-status="PENDING" onclick="setHaremCovetsFilter('PENDING')">🆕 Novos</button>
+              <button type="button" class="retro-pill" data-covet-status="SEEN" onclick="setHaremCovetsFilter('SEEN')">👁 Vistos</button>
+              <button type="button" class="retro-pill" data-covet-status="IGNORED" onclick="setHaremCovetsFilter('IGNORED')">🚫 Ignorados</button>
+            </div>
+          </div>
+        </div>
         <div style="overflow-x: auto;">
           <table class="retro-table" id="table-harem-covets">
             <thead>
@@ -2644,7 +2655,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261217-foto-dialogo-proposta"></script>
+  <script src="/js/user.js?v=20261218-covets-filtro-status"></script>
   <script src="/js/shop.js?v=20261215-doacao"></script>
   <script src="/js/chat.js?v=20261215-doacao"></script>
 </body>

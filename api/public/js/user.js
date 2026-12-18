@@ -8613,6 +8613,93 @@ async function covetCharacter(characterId, btn, event) {
 }
 
 // Modal de Interessados no Harém
+let haremCovetsCache = [];
+let haremCovetsStatusFilter = '';
+
+function haremCovetsNormalizeStatus(covet) {
+  const status = String(covet?.status || '').toUpperCase();
+  if (status === 'SEEN') return 'SEEN';
+  if (status === 'IGNORED') return 'IGNORED';
+  return 'PENDING';
+}
+
+function updateHaremCovetsPillCounts() {
+  const counts = { PENDING: 0, SEEN: 0, IGNORED: 0 };
+  for (const covet of haremCovetsCache) counts[haremCovetsNormalizeStatus(covet)]++;
+  document.querySelectorAll('#covets-status-pills .retro-pill').forEach(pill => {
+    const status = pill.dataset.covetStatus || '';
+    if (!pill.dataset.baseLabel) pill.dataset.baseLabel = pill.textContent.trim();
+    const base = pill.dataset.baseLabel;
+    if (!status) {
+      pill.textContent = base;
+      pill.classList.remove('pill-dim');
+      return;
+    }
+    const n = counts[status] || 0;
+    if (n > 0) {
+      pill.textContent = `${base} (${n})`;
+      pill.classList.remove('pill-dim');
+    } else {
+      pill.textContent = base;
+      pill.classList.add('pill-dim');
+    }
+  });
+}
+
+function setHaremCovetsFilter(status) {
+  haremCovetsStatusFilter = status || '';
+  document.querySelectorAll('#covets-status-pills .retro-pill').forEach(pill => {
+    pill.classList.toggle('active', (pill.dataset.covetStatus || '') === haremCovetsStatusFilter);
+  });
+  renderHaremCovetsRows(activeCovetsChar?.id || '');
+}
+
+function renderHaremCovetsRows(characterId) {
+  const tbody = document.getElementById('tbody-harem-covets');
+  if (!tbody) return;
+  const rows = haremCovetsCache.filter(covet => (
+    !haremCovetsStatusFilter || haremCovetsNormalizeStatus(covet) === haremCovetsStatusFilter
+  ));
+  if (rows.length === 0) {
+    const emptyMessages = {
+      '': 'Nenhum jogador cobiçou este personagem ainda.',
+      PENDING: 'Nenhum interessado novo para este personagem.',
+      SEEN: 'Nenhum interessado já visto para este personagem.',
+      IGNORED: 'Nenhum interessado ignorado para este personagem.'
+    };
+    const message = emptyMessages[haremCovetsStatusFilter] || 'Nenhum interessado para este filtro.';
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 20px; color: var(--text-muted);">${message}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(covet => {
+    const date = new Date(covet.createdAt).toLocaleDateString('pt-BR');
+    let statusHtml = '<span class="badge-tag" style="background: #f59e0b; color: #000;">Novo</span>';
+    if (covet.status === 'SEEN') statusHtml = '<span class="badge-tag" style="background: #3b82f6; color: #fff;">Visto</span>';
+    if (covet.status === 'IGNORED') statusHtml = '<span class="badge-tag" style="background: #64748b; color: #fff;">Ignorado</span>';
+
+    const isIgnored = covet.status === 'IGNORED';
+    const profileBtn = covet.userPublicId
+      ? `<a href="/user/${encodeURIComponent(covet.userPublicId)}" target="_blank" class="btn-retro btn-sm btn-gold" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; margin-right:4px; font-weight:800;" title="Ver perfil de ${escapeHtml(covet.userName)}"><i class="fas fa-user"></i> Ver Perfil</a>`
+      : '';
+    const actionBtn = !isIgnored
+      ? `<button class="btn-retro btn-sm btn-danger" onclick="ignoreHaremCovet('${characterId}', '${covet.id}')"><i class="fas fa-eye-slash"></i> Ignorar</button>`
+      : '<span style="color: var(--text-muted); font-size: 11px;">Ignorado</span>';
+
+    const userNameHtml = covet.userPublicId
+      ? `<a href="/user/${encodeURIComponent(covet.userPublicId)}" target="_blank" style="color: inherit; text-decoration: underline; font-weight: 800;" title="Ver perfil de ${escapeHtml(covet.userName)}">${escapeHtml(covet.userName)}</a>`
+      : `<strong>${escapeHtml(covet.userName)}</strong>`;
+
+    return `
+      <tr>
+        <td>${userNameHtml}</td>
+        <td style="font-size: 12px; color: var(--text-muted);">${date}</td>
+        <td>${statusHtml}</td>
+        <td style="text-align: right; white-space: nowrap;">${profileBtn}${actionBtn}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
 async function openHaremCovetsModal(characterId, characterName, imageUrl, series) {
   activeCovetsChar = { id: characterId, name: characterName, imageUrl, series };
   const nameEl = document.getElementById('covets-char-name');
@@ -8631,6 +8718,14 @@ async function openHaremCovetsModal(characterId, characterName, imageUrl, series
     markAllBtn.onclick = () => markAllCovetsSeen(characterId);
   }
 
+  // Filtro volta para "Todos" a cada abertura do modal
+  haremCovetsCache = [];
+  haremCovetsStatusFilter = '';
+  document.querySelectorAll('#covets-status-pills .retro-pill').forEach(pill => {
+    pill.classList.toggle('active', !(pill.dataset.covetStatus || ''));
+    pill.classList.remove('pill-dim');
+  });
+
   openModal('modal-harem-covets');
   loadHaremCovetsTable(characterId);
 }
@@ -8642,39 +8737,12 @@ async function loadHaremCovetsTable(characterId) {
 
   try {
     const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/harem/${encodeURIComponent(characterId)}/covets?token=${encodeURIComponent(userSessionToken)}`);
-    if (!res.success || !Array.isArray(res.data) || res.data.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px; color: var(--text-muted);">Nenhum jogador cobiçou este personagem ainda.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = res.data.map(covet => {
-      const date = new Date(covet.createdAt).toLocaleDateString('pt-BR');
-      let statusHtml = '<span class="badge-tag" style="background: #f59e0b; color: #000;">Novo</span>';
-      if (covet.status === 'SEEN') statusHtml = '<span class="badge-tag" style="background: #3b82f6; color: #fff;">Visto</span>';
-      if (covet.status === 'IGNORED') statusHtml = '<span class="badge-tag" style="background: #64748b; color: #fff;">Ignorado</span>';
-
-      const isIgnored = covet.status === 'IGNORED';
-      const profileBtn = covet.userPublicId
-        ? `<a href="/user/${encodeURIComponent(covet.userPublicId)}" target="_blank" class="btn-retro btn-sm btn-gold" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; margin-right:4px; font-weight:800;" title="Ver perfil de ${escapeHtml(covet.userName)}"><i class="fas fa-user"></i> Ver Perfil</a>`
-        : '';
-      const actionBtn = !isIgnored
-        ? `<button class="btn-retro btn-sm btn-danger" onclick="ignoreHaremCovet('${characterId}', '${covet.id}')"><i class="fas fa-eye-slash"></i> Ignorar</button>`
-        : '<span style="color: var(--text-muted); font-size: 11px;">Ignorado</span>';
-
-      const userNameHtml = covet.userPublicId
-        ? `<a href="/user/${encodeURIComponent(covet.userPublicId)}" target="_blank" style="color: inherit; text-decoration: underline; font-weight: 800;" title="Ver perfil de ${escapeHtml(covet.userName)}">${escapeHtml(covet.userName)}</a>`
-        : `<strong>${escapeHtml(covet.userName)}</strong>`;
-
-      return `
-        <tr>
-          <td>${userNameHtml}</td>
-          <td style="font-size: 12px; color: var(--text-muted);">${date}</td>
-          <td>${statusHtml}</td>
-          <td style="text-align: right; white-space: nowrap;">${profileBtn}${actionBtn}</td>
-        </tr>
-      `;
-    }).join('');
+    haremCovetsCache = (res.success && Array.isArray(res.data)) ? res.data : [];
+    updateHaremCovetsPillCounts();
+    renderHaremCovetsRows(characterId);
   } catch (err) {
+    haremCovetsCache = [];
+    updateHaremCovetsPillCounts();
     tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 16px; color: var(--accent-red);">Erro ao carregar interessados.</td></tr>';
   }
 }
