@@ -164,6 +164,7 @@ function loadUserJs() {
   // Estado "no servidor": o DELETE remove o anúncio, então relidas seguintes
   // veem a lista sem ele (igual ao backend real).
   let serverListings: any[] = [];
+  let myListingsResponseOverride: any = null;
   let confirmAnswer = true;
   const ctx = vm.createContext({
     window: windowObj,
@@ -183,7 +184,11 @@ function loadUserJs() {
     Api: {
       get: async (url: string) => {
         calls.get.push(url);
-        if (url.includes('/market/my-listings')) return { success: true, data: serverListings };
+        if (url.includes('/market/my-listings')) {
+          return myListingsResponseOverride !== null
+            ? myListingsResponseOverride
+            : { success: true, data: serverListings };
+        }
         return { success: true, data: [] };
       },
       post: async () => ({ success: true }),
@@ -212,6 +217,9 @@ function loadUserJs() {
     allCreated,
     setListings: (l: any[]) => {
       serverListings = l;
+    },
+    setMyListingsResponse: (res: any) => {
+      myListingsResponseOverride = res;
     },
     setConfirm: (v: boolean) => {
       confirmAnswer = v;
@@ -343,5 +351,23 @@ describe('📢 Cancelar Venda direto do card do harém (feedback #75)', () => {
     expect(listed).not.toContain('char_rem');
     expect(card.querySelector('.badge-listed')).toBeNull();
     expect(card.querySelector('[data-action="cancel-listing-harem"]')).toBeNull();
+  });
+
+  it('falha transitória em my-listings mostra erro e preserva badge e botão do card', async () => {
+    const { ctx, calls, setMyListingsResponse } = loadUserJs();
+    seedHarem(ctx);
+    setMyListingsResponse({ success: false, error: { message: 'Serviço indisponível' } });
+    const card = vm.runInContext(`createPrivateHaremCard(userSessionData.harem[0])`, ctx);
+
+    card.querySelector('[data-action="cancel-listing-harem"]').click();
+    await flush();
+    await flush();
+
+    expect(calls.del).toHaveLength(0);
+    expect(calls.toast.some((t) => t.msg === 'Serviço indisponível')).toBe(true);
+    const listed = vm.runInContext(`userSessionData.listedCharacterIds`, ctx);
+    expect(listed).toContain('char_rem');
+    expect(card.querySelector('.badge-listed')).not.toBeNull();
+    expect(card.querySelector('[data-action="cancel-listing-harem"]')).not.toBeNull();
   });
 });

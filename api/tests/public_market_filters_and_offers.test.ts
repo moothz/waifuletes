@@ -415,11 +415,11 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
     const cbMiyako = createMockElement('input');
     cbMiyako.value = 'char_miyako';
     cbMiyako.checked = true;
-    cbMiyako.dataset = { name: 'Miyako', keys: '2', soulmate: '0', rarity: 'LEGENDARY' };
+    cbMiyako.dataset = { name: 'Miyako', keys: '2', soulmate: '0', rarity: 'LEGENDARY', img: '/media/miyako.jpg' };
     const cbZeta = createMockElement('input');
     cbZeta.value = 'char_zeta';
     cbZeta.checked = true;
-    cbZeta.dataset = { name: 'Zeta', keys: '1', soulmate: '0', rarity: 'COMMON' };
+    cbZeta.dataset = { name: 'Zeta', keys: '1', soulmate: '0', rarity: 'COMMON', img: '/media/zeta.jpg' };
     env.document.querySelectorAll = (sel: string) =>
       sel.includes('offer-waifu-cb') ? [cbMiyako, cbZeta] : [];
 
@@ -428,13 +428,64 @@ describe('🤝 Feedback #58 — oferta direta na página pública de outro jogad
     expect(confirmCalls).toHaveLength(1);
     const opts = confirmCalls[0];
     // Uma linha por waifu, cada uma com sua raridade para pintar a borda no diálogo
+    // e, desde o feedback #78, com a foto da waifu ofertada
     expect(opts.details).toEqual([
-      { label: 'Miyako', value: '2 chaves', rarity: 'LEGENDARY' },
-      { label: 'Zeta', value: '1 chave', rarity: 'COMMON' },
+      { label: 'Miyako', value: '2 chaves', rarity: 'LEGENDARY', image: '/media/miyako.jpg' },
+      { label: 'Zeta', value: '1 chave', rarity: 'COMMON', image: '/media/zeta.jpg' },
     ]);
     // O aviso de chaves extras continua existindo (Miyako tem 2 chaves)
     expect(opts.title).toBe('Enviar proposta com chaves extras?');
     expect(opts.notice).toContain('Miyako (2 chaves)');
     expect(opts.noticeTone).toBe('danger');
+  });
+
+  it('feedback #78: o seletor de waifus carrega data-img e o diálogo de confirmação recebe a foto', async () => {
+    const get = async (url: string) => {
+      apiCalls.push(url);
+      if (url.includes('/market/my-inventory')) {
+        return { success: true, data: { runas: 0, marketFeatures: {}, fishingBuffs: [], farm: { coins: 0, items: [] }, rates: {} } };
+      }
+      return { success: true, data: { data: [], total: 0, totalPages: 1, page: 1 } };
+    };
+
+    const ctx = loadUserJs(env, get);
+    vm.runInContext(
+      `
+      userSessionData = { publicId: 'pub_owner', isAdmin: true, name: 'Dono', kakera: 10, listings: [],
+        harem: [{ id: 'e1', keys: 1, character: { id: 'c9', name: 'Minha Waifu', series: 'Teste', baseRarity: 'RARE' } }] };
+      userPublicId = 'pub_owner';
+      userSessionToken = '***';
+      marketListingsMap.set('l1', ${JSON.stringify(LISTINGS[0])});
+      activeOfferListing = { id: 'l1', name: 'Rem' };
+      `,
+      ctx
+    );
+
+    // Abre o modal de oferta para popular o seletor de waifus com o harém do dono
+    await vm.runInContext(`openOfferModalById('l1')`, ctx);
+    await new Promise((r) => setTimeout(r, 0));
+
+    // O checkbox de cada card carrega a foto (data-img) para o diálogo de confirmação
+    const listHtml = env.getEl('offer-waifus-list').innerHTML;
+    expect(listHtml).toContain('data-img="/media/characters/default.jpg"');
+
+    // Sem seleção: submit mostra o modal de seleção, sem diálogo de confirmação
+    confirmCalls.length = 0;
+    env.document.querySelectorAll = () => [];
+    await vm.runInContext('submitMarketOffer()', ctx);
+    expect(confirmCalls).toHaveLength(0);
+
+    // Com seleção (checkbox com data-img), a linha de detalhe leva a foto
+    const cb = createMockElement('input');
+    cb.value = 'char_rem';
+    cb.checked = true;
+    cb.dataset = { name: 'Rem', keys: '1', soulmate: '0', rarity: 'LEGENDARY', img: '/media/rem.jpg' };
+    env.document.querySelectorAll = (sel: string) =>
+      sel.includes('offer-waifu-cb') ? [cb] : [];
+    await vm.runInContext('submitMarketOffer()', ctx);
+    expect(confirmCalls).toHaveLength(1);
+    expect(confirmCalls[0].details).toEqual([
+      { label: 'Rem', value: '1 chave', rarity: 'LEGENDARY', image: '/media/rem.jpg' },
+    ]);
   });
 });

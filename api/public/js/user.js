@@ -6809,6 +6809,8 @@ async function cancelMyListing(listingId, triggerBtn = null, charName = null) {
   }
 }
 
+const haremCancelLookupsInFlight = new Set();
+
 /**
  * Feedback #75 (ravena-ai): cancela a venda de um personagem direto do card do
  * harém. O card só conhece o characterId, então o anúncio ativo é localizado
@@ -6816,20 +6818,29 @@ async function cancelMyListing(listingId, triggerBtn = null, charName = null) {
  * (confirmação + DELETE + recarga das listas).
  */
 async function cancelListingForCharacter(characterId, charName = null, triggerBtn = null) {
+  const cid = String(characterId);
+  if (haremCancelLookupsInFlight.has(cid)) return;
+  haremCancelLookupsInFlight.add(cid);
+  if (triggerBtn) triggerBtn.disabled = true;
   try {
     const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/market/my-listings?token=${encodeURIComponent(userSessionToken)}`);
-    const listing = (res.success && Array.isArray(res.data))
-      ? res.data.find((l) => String(l.characterId || l.character?.id) === String(characterId))
-      : null;
+    if (!res || !res.success || !Array.isArray(res.data)) {
+      Api.showToast(res?.error?.message || 'Erro ao buscar seus anúncios ativos.', '❌');
+      return;
+    }
+    const listing = res.data.find((l) => String(l.characterId || l.character?.id) === cid) || null;
     if (!listing) {
       Api.showToast('Este anúncio não está mais ativo.', 'ℹ️');
       refreshHaremCardListingState(characterId);
       return;
     }
+    if (triggerBtn) triggerBtn.disabled = false;
     const ok = await cancelMyListing(listing.id, triggerBtn, charName);
     if (ok) refreshHaremCardListingState(characterId);
   } catch (err) {
     Api.showToast('Erro de comunicação ao cancelar anúncio.', '❌');
+  } finally {
+    haremCancelLookupsInFlight.delete(cid);
     if (triggerBtn) triggerBtn.disabled = false;
   }
 }
@@ -7637,7 +7648,7 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
       return `
         <label class="offer-waifu-card" title="${escapeHtml(char.name)} (${sm ? '💖' : '🔑'} ${k})" data-name="${escapeHtml(char.name || '')}" data-series="${escapeHtml(char.series || '')}" data-rarity="${r}" data-coveted="${isCoveted}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}">
           <img decoding="async" src="${getCharImg(char)}" class="offer-waifu-img" onerror="handleImgError(this)" loading="lazy">
-          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" data-name="${escapeHtml(char.name || '')}" data-rarity="${r}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked); updateOfferModalKeysWarning();">
+          <input type="checkbox" name="offer-waifu-cb" value="${escapeHtml(char.id)}" data-name="${escapeHtml(char.name || '')}" data-rarity="${r}" data-keys="${k}" data-soulmate="${sm ? '1' : '0'}" data-img="${escapeHtml(getCharImg(char))}" style="display: none;" onchange="this.closest('.offer-waifu-card').classList.toggle('is-selected', this.checked); updateOfferModalKeysWarning();">
           <div class="offer-waifu-overlay">
             <span class="offer-waifu-name">${escapeHtml(char.name)}</span>
             <span class="offer-waifu-keys" style="color: ${sm ? '#f472b6' : '#fde047'};">${sm ? '💖' : '🔑'}${k}</span>
@@ -8145,7 +8156,9 @@ function getSelectedOfferWaifusWithKeys() {
     // Feedback #73: raridade viaja com o checkbox para o diálogo de confirmação
     // pintar a borda da linha da waifu ofertada.
     const rarity = String(cb.dataset?.rarity || cb.closest?.('.offer-waifu-card')?.dataset?.rarity || '').toUpperCase();
-    return { id: cb.value, name, keys, isSoulmate, rarity };
+    // Feedback #78: a foto da waifu viaja com o checkbox até o diálogo de confirmação
+    const image = String(cb.dataset?.img || cb.getAttribute('data-img') || '');
+    return { id: cb.value, name, keys, isSoulmate, rarity, image };
   });
 }
 
@@ -8307,6 +8320,8 @@ async function submitMarketOffer() {
           label: w.name,
           value: `${w.keys} ${w.keys === 1 ? 'chave' : 'chaves'}${w.isSoulmate ? ' · 💖 Soulmate' : ''}`,
           rarity: RARITY_CONFIG[w.rarity] ? w.rarity : '',
+          // Feedback #78: forma detalhada — a foto da waifu ofertada entra na linha de detalhe
+          image: w.image || '',
         });
       });
       if (netZinthos > 0) {
