@@ -277,4 +277,19 @@ describe('👀 Modal de Interessados — filtro por status (Novos/Vistos/Ignorad
     expect(userHtml).toContain('onclick="setHaremCovetsFilter(\'IGNORED\')"');
     expect(userHtml).toMatch(/\/js\/user\.js\?v=20261218-covets-filtro-status"/);
   });
+
+  it('falha da API (success: false) exibe erro em vez de estado vazio', async () => {
+    const { getEl, document, windowObj, pills } = createHarness();
+    const ctx = setupContext(getEl, document, windowObj, []);
+    ctx.Api.get = vi.fn(async () => ({ success: false, error: { message: 'Falha temporária no servidor' } }));
+
+    vm.runInContext(`openHaremCovetsModal('char-rem', 'Rem', '/media/rem.jpg', 'Re:Zero')`, ctx);
+    await flush();
+    await flush();
+
+    const tbody = getEl('tbody-harem-covets');
+    expect(tbody.innerHTML).toContain('Falha temporária no servidor');
+    expect(tbody.innerHTML).not.toContain('Nenhum jogador cobiçou');
+    expect(pills[1].classList.contains('pill-dim')).toBe(true);
+  });
 });

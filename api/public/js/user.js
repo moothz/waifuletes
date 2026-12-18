@@ -1954,6 +1954,13 @@ function createPrivateHaremCard(entry, options = {}) {
   const listedBadgeHtml = isListed
     ? `<button type="button" class="badge-listed" data-action="open-listing" style="left: ${hasLockBadge ? '38px' : '8px'};" title="Anunciado nos classificados. Clique para abrir o anúncio">📢</button>`
     : '';
+  // Feedback #75 (ravena-ai): botão para cancelar a venda direto do card do harém,
+  // sem precisar caçar o anúncio em Classificados > Meus Anúncios.
+  const listedCancelBtnHtml = isListed
+    ? `<button type="button" class="btn-retro btn-sm btn-danger" style="width: 100%;" data-action="cancel-listing-harem" title="Cancelar a venda deste personagem nos classificados">
+        <i class="fas fa-times-circle"></i> Cancelar Venda
+      </button>`
+    : '';
 
   if (isMythic) {
     card.innerHTML = `
@@ -1989,6 +1996,7 @@ function createPrivateHaremCard(entry, options = {}) {
           <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800;" onclick="openCardOptionsModal('${char.id}')">
             ⚙️ Opções
           </button>
+          ${listedCancelBtnHtml}
         </div>
       </div>
     `;
@@ -2014,6 +2022,7 @@ function createPrivateHaremCard(entry, options = {}) {
           <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800;" onclick="openCardOptionsModal('${char.id}')">
             ⚙️ Opções
           </button>
+          ${listedCancelBtnHtml}
         </div>
       </div>
     `;
@@ -2023,6 +2032,10 @@ function createPrivateHaremCard(entry, options = {}) {
     'open-listing': (event) => {
       event.stopPropagation();
       openMyListingForCharacter(char.id);
+    },
+    'cancel-listing-harem': (event, el) => {
+      event.stopPropagation();
+      cancelListingForCharacter(char.id, char.name, el);
     },
     'assign-collection': () => openAssignCollectionModal(char.id, char.name, char.imageUrl || '/media/characters/default.jpg', entry.collectionId || ''),
     'open-covets': (event) => {
@@ -6760,18 +6773,18 @@ async function loadMyListings() {
 const listingCancelsInFlight = new Set();
 const offerAcceptsInFlight = new Set();
 
-async function cancelMyListing(listingId, triggerBtn = null) {
-  if (listingCancelsInFlight.has(listingId)) return;
+async function cancelMyListing(listingId, triggerBtn = null, charName = null) {
+  if (listingCancelsInFlight.has(listingId)) return false;
   const confirmed = await Api.showConfirm({
     icon: '🗑️',
     title: 'Cancelar Anúncio',
-    message: 'Deseja realmente cancelar este anúncio?',
+    message: charName ? `Deseja realmente cancelar a venda de ${charName}?` : 'Deseja realmente cancelar este anúncio?',
     notice: 'Todas as ofertas pendentes recebidas nele serão canceladas automaticamente.',
     noticeTone: 'warning',
     confirmText: 'Cancelar Anúncio',
     confirmClass: 'btn-danger'
   });
-  if (!confirmed || listingCancelsInFlight.has(listingId)) return;
+  if (!confirmed || listingCancelsInFlight.has(listingId)) return false;
   listingCancelsInFlight.add(listingId);
   if (triggerBtn) triggerBtn.disabled = true;
   try {
@@ -6782,15 +6795,70 @@ async function cancelMyListing(listingId, triggerBtn = null) {
       loadWishlistMarket();
       loadGlobalMarket();
       updateMarketPendingBadge();
+      return true;
     } else {
       Api.showToast(res.error?.message || 'Falha ao cancelar anúncio.', '❌');
+      return false;
     }
   } catch (err) {
     Api.showToast('Erro de comunicação ao cancelar anúncio.', '❌');
+    return false;
   } finally {
     listingCancelsInFlight.delete(listingId);
     if (triggerBtn) triggerBtn.disabled = false;
   }
+}
+
+const haremCancelLookupsInFlight = new Set();
+
+/**
+ * Feedback #75 (ravena-ai): cancela a venda de um personagem direto do card do
+ * harém. O card só conhece o characterId, então o anúncio ativo é localizado
+ * via my-listings e o fluxo existente de cancelamento é reusado por completo
+ * (confirmação + DELETE + recarga das listas).
+ */
+async function cancelListingForCharacter(characterId, charName = null, triggerBtn = null) {
+  const cid = String(characterId);
+  if (haremCancelLookupsInFlight.has(cid)) return;
+  haremCancelLookupsInFlight.add(cid);
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/market/my-listings?token=${encodeURIComponent(userSessionToken)}`);
+    if (!res || !res.success || !Array.isArray(res.data)) {
+      Api.showToast(res?.error?.message || 'Erro ao buscar seus anúncios ativos.', '❌');
+      return;
+    }
+    const listing = res.data.find((l) => String(l.characterId || l.character?.id) === cid) || null;
+    if (!listing) {
+      Api.showToast('Este anúncio não está mais ativo.', 'ℹ️');
+      refreshHaremCardListingState(characterId);
+      return;
+    }
+    if (triggerBtn) triggerBtn.disabled = false;
+    const ok = await cancelMyListing(listing.id, triggerBtn, charName);
+    if (ok) refreshHaremCardListingState(characterId);
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao cancelar anúncio.', '❌');
+  } finally {
+    haremCancelLookupsInFlight.delete(cid);
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
+
+/** Remove o estado de anunciado (badge 📢 + botão Cancelar Venda) dos cards do harém. */
+function refreshHaremCardListingState(characterId) {
+  const cid = String(characterId);
+  if (userSessionData && Array.isArray(userSessionData.listedCharacterIds)) {
+    userSessionData.listedCharacterIds = userSessionData.listedCharacterIds.filter((id) => String(id) !== cid);
+  }
+  activeMyListingsCharIds.delete(cid);
+  document.querySelectorAll(`[id^="harem-card-"]`).forEach((cardEl) => {
+    if (cardEl.id !== `harem-card-${cid}`) return;
+    const badge = cardEl.querySelector('.badge-listed');
+    if (badge) badge.remove();
+    const btn = cardEl.querySelector('[data-action="cancel-listing-harem"]');
+    if (btn) btn.remove();
+  });
 }
 
 let currentOffersMap = new Map();
@@ -8673,11 +8741,12 @@ function renderHaremCovetsRows(characterId) {
   }
   tbody.innerHTML = rows.map(covet => {
     const date = new Date(covet.createdAt).toLocaleDateString('pt-BR');
+    const normalizedStatus = haremCovetsNormalizeStatus(covet);
     let statusHtml = '<span class="badge-tag" style="background: #f59e0b; color: #000;">Novo</span>';
-    if (covet.status === 'SEEN') statusHtml = '<span class="badge-tag" style="background: #3b82f6; color: #fff;">Visto</span>';
-    if (covet.status === 'IGNORED') statusHtml = '<span class="badge-tag" style="background: #64748b; color: #fff;">Ignorado</span>';
+    if (normalizedStatus === 'SEEN') statusHtml = '<span class="badge-tag" style="background: #3b82f6; color: #fff;">Visto</span>';
+    if (normalizedStatus === 'IGNORED') statusHtml = '<span class="badge-tag" style="background: #64748b; color: #fff;">Ignorado</span>';
 
-    const isIgnored = covet.status === 'IGNORED';
+    const isIgnored = normalizedStatus === 'IGNORED';
     const profileBtn = covet.userPublicId
       ? `<a href="/user/${encodeURIComponent(covet.userPublicId)}" target="_blank" class="btn-retro btn-sm btn-gold" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; margin-right:4px; font-weight:800;" title="Ver perfil de ${escapeHtml(covet.userName)}"><i class="fas fa-user"></i> Ver Perfil</a>`
       : '';
@@ -8722,6 +8791,7 @@ async function openHaremCovetsModal(characterId, characterName, imageUrl, series
   haremCovetsCache = [];
   haremCovetsStatusFilter = '';
   document.querySelectorAll('#covets-status-pills .retro-pill').forEach(pill => {
+    if (pill.dataset.baseLabel) pill.textContent = pill.dataset.baseLabel;
     pill.classList.toggle('active', !(pill.dataset.covetStatus || ''));
     pill.classList.remove('pill-dim');
   });
@@ -8737,10 +8807,18 @@ async function loadHaremCovetsTable(characterId) {
 
   try {
     const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/harem/${encodeURIComponent(characterId)}/covets?token=${encodeURIComponent(userSessionToken)}`);
-    haremCovetsCache = (res.success && Array.isArray(res.data)) ? res.data : [];
+    if (activeCovetsChar && activeCovetsChar.id !== characterId) return;
+    if (!res || !res.success || !Array.isArray(res.data)) {
+      haremCovetsCache = [];
+      updateHaremCovetsPillCounts();
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 16px; color: var(--accent-red);">${escapeHtml(res?.error?.message || 'Erro ao carregar interessados.')}</td></tr>`;
+      return;
+    }
+    haremCovetsCache = res.data;
     updateHaremCovetsPillCounts();
     renderHaremCovetsRows(characterId);
   } catch (err) {
+    if (activeCovetsChar && activeCovetsChar.id !== characterId) return;
     haremCovetsCache = [];
     updateHaremCovetsPillCounts();
     tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 16px; color: var(--accent-red);">Erro ao carregar interessados.</td></tr>';
