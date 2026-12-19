@@ -200,6 +200,7 @@ model HaremEntry {
   collectionId     String?         @map("collection_id")
   pinnedPhoto      String?         @map("pinned_photo")
   equippedBorderId String?         @map("equipped_border_id")
+  borderOrnamentOff Boolean         @default(false) @map("border_ornament_off")
 
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   character      Character       @relation(fields: [characterId], references: [id], onDelete: Cascade)

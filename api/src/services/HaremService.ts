@@ -114,6 +114,7 @@ export class HaremService {
           : null,
         pinnedPhoto: e.pinnedPhoto || null,
         equippedBorderId: e.equippedBorderId || null,
+        borderOrnamentOff: Boolean(e.borderOrnamentOff),
         equippedBorder: e.equippedBorder
           ? { id: e.equippedBorder.id, name: e.equippedBorder.name, config: e.equippedBorder.config }
           : null,
