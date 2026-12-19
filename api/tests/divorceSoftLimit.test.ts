@@ -15,21 +15,28 @@ describe('💔 Soft Limite Diário de Divórcio por Raridade', () => {
       expect(getDailyDivorceRate(0)).toBe(1.0);
     });
 
-    it('deve retornar 80% (0.8) para o 2º divórcio do dia', () => {
-      expect(getDailyDivorceRate(2)).toBe(0.8);
+    it('deve retornar 100% (1.0) para o 2º divórcio do dia', () => {
+      expect(getDailyDivorceRate(2)).toBe(1.0);
     });
 
-    it('deve retornar 50% (0.5) para o 3º divórcio do dia', () => {
-      expect(getDailyDivorceRate(3)).toBe(0.5);
+    it('deve retornar 80% (0.8) para o 3º e 4º divórcios do dia', () => {
+      expect(getDailyDivorceRate(3)).toBe(0.8);
+      expect(getDailyDivorceRate(4)).toBe(0.8);
     });
 
-    it('deve retornar 20% (0.2) para o 4º divórcio do dia', () => {
-      expect(getDailyDivorceRate(4)).toBe(0.2);
+    it('deve retornar 50% (0.5) para o 5º e 6º divórcios do dia', () => {
+      expect(getDailyDivorceRate(5)).toBe(0.5);
+      expect(getDailyDivorceRate(6)).toBe(0.5);
     });
 
-    it('deve retornar 5% (0.05) para o 5º divórcio em diante', () => {
-      expect(getDailyDivorceRate(5)).toBe(0.05);
-      expect(getDailyDivorceRate(6)).toBe(0.05);
+    it('deve retornar 20% (0.2) para o 7º e 8º divórcios do dia', () => {
+      expect(getDailyDivorceRate(7)).toBe(0.2);
+      expect(getDailyDivorceRate(8)).toBe(0.2);
+    });
+
+    it('deve retornar 5% (0.05) para o 9º divórcio em diante', () => {
+      expect(getDailyDivorceRate(9)).toBe(0.05);
+      expect(getDailyDivorceRate(10)).toBe(0.05);
       expect(getDailyDivorceRate(20)).toBe(0.05);
     });
   });
@@ -120,9 +127,9 @@ describe('💔 Soft Limite Diário de Divórcio por Raridade', () => {
       expect(countEpic).toBe(0);
       expect(countLegendary).toBe(0);
 
-      // Próximo divórcio COMMON será o 3º (50%)
+      // Próximo divórcio COMMON será o 3º (80%)
       const nextCommonRate = getDailyDivorceRate(countCommon + 1);
-      expect(nextCommonRate).toBe(0.5);
+      expect(nextCommonRate).toBe(0.8);
 
       // Próximo divórcio EPIC será o 1º (100%)
       const nextEpicRate = getDailyDivorceRate(countEpic + 1);
@@ -155,27 +162,26 @@ describe('💔 Soft Limite Diário de Divórcio por Raridade', () => {
 
       const divorceService = new DivorceService(mockPrisma, undefined, mockRedis);
 
-      // 1º preview (nenhum divórcio hoje de EPIC): taxa 100%, próximo será 80%
+      // 1º preview (nenhum divórcio hoje de EPIC): taxa 100%, próximo também será 100%
       const preview1 = await divorceService.previewDivorce('user1', 'char_makima');
       expect(preview1.dailyDivorceCount).toBe(0);
       expect(preview1.divorceTier).toBe(1);
       expect(preview1.refundRate).toBe(1.0);
       expect(preview1.refundRatePercent).toBe('100%');
-      expect(preview1.nextTierRefundRate).toBe(0.8);
+      expect(preview1.nextTierRefundRate).toBe(1.0);
       expect(preview1.refundedKakera).toBe(preview1.fullRefundKakera);
 
       // Simula que o 1º divórcio foi executado
       await divorceService.incrementDailyDivorceCount('user1', 'EPIC');
 
-      // 2º preview: taxa 80%, próximo será 50%
+      // 2º preview: taxa 100%, próximo será 80%
       const preview2 = await divorceService.previewDivorce('user1', 'char_makima');
       expect(preview2.dailyDivorceCount).toBe(1);
       expect(preview2.divorceTier).toBe(2);
-      expect(preview2.refundRate).toBe(0.8);
-      expect(preview2.refundRatePercent).toBe('80%');
-      expect(preview2.nextTierRefundRate).toBe(0.5);
-      expect(preview2.refundedKakera).toBeLessThan(preview2.fullRefundKakera);
-      expect(preview2.refundedKakera).toBe(Math.floor(preview2.fullRefundKakera * 0.8));
+      expect(preview2.refundRate).toBe(1.0);
+      expect(preview2.refundRatePercent).toBe('100%');
+      expect(preview2.nextTierRefundRate).toBe(0.8);
+      expect(preview2.refundedKakera).toBe(preview2.fullRefundKakera);
     });
   });
 });
