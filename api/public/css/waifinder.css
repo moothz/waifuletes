@@ -1552,6 +1552,35 @@ body.dark-mode .waifinder-ready-cd-item {
 .waifinder-history-cd {
   color: var(--text-muted);
 }
+.waifinder-item-row {
+  cursor: default;
+}
+.waifinder-item-row:hover,
+.waifinder-item-row:focus-visible {
+  transform: none;
+  box-shadow: none;
+}
+.waifinder-item-action {
+  flex-shrink: 0;
+  font: inherit;
+  font-weight: 800;
+  font-size: 12.5px;
+  padding: 7px 10px;
+  border: var(--border-retro);
+  border-radius: 8px;
+  background: var(--bg-btn, var(--bg-card-subtle));
+  color: var(--text-main);
+  cursor: pointer;
+  box-shadow: 2px 2px 0 #1e1b18;
+}
+.waifinder-item-action:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.waifinder-item-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
 .waifinder-history-timer {
   flex-shrink: 0;
   font-weight: 800;
