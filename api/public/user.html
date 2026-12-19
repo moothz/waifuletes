@@ -2203,12 +2203,12 @@
   <div class="modal-overlay hidden" id="modal-edit-collection-name" style="z-index: 10007;">
     <div class="modal-box" style="max-width: min(440px, 90vw);">
       <div class="modal-header">
-        <span class="modal-title">📁 Nome da Coleção</span>
+        <span class="modal-title">📁 Editar Coleção</span>
         <button class="modal-close" onclick="closeModal('modal-edit-collection-name')">&times;</button>
       </div>
       <div class="modal-body" style="padding: 16px;">
         <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
-          Altere o nome da sua pasta de coleção (máximo 50 caracteres).
+          Altere o nome (máximo 50 caracteres) e a descrição (máximo 200 caracteres) da sua pasta de coleção. Deixe a descrição vazia para removê-la.
         </p>
         <div style="margin-bottom: 12px; text-align: left;">
           <label style="font-weight: 800; font-size: 13px; display: block; margin-bottom: 4px;">Nome da Coleção:</label>
@@ -2217,11 +2217,18 @@
             <span id="edit-collection-name-char-count">0/50</span>
           </div>
         </div>
+        <div style="margin-bottom: 12px; text-align: left;">
+          <label style="font-weight: 800; font-size: 13px; display: block; margin-bottom: 4px;">Descrição da Coleção:</label>
+          <textarea id="input-edit-collection-description" class="retro-input" placeholder="Ex: Minhas favoritas de anime" maxlength="200" rows="3" style="width: 100%; resize: vertical;" oninput="updateEditCollectionDescriptionCharCounter()"></textarea>
+          <div style="display: flex; justify-content: flex-end; font-size: 11px; color: var(--text-muted); margin-top: 4px;">
+            <span id="edit-collection-description-char-count">0/200</span>
+          </div>
+        </div>
       </div>
       <div class="modal-footer" style="justify-content: space-between;">
         <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-edit-collection-name')">Cancelar</button>
         <button type="button" class="btn-retro btn-sm btn-gold" id="btn-save-collection-name" onclick="submitEditCollectionName()">
-          <i class="fas fa-save"></i> Salvar Nome
+          <i class="fas fa-save"></i> Salvar
         </button>
       </div>
     </div>
@@ -2656,7 +2663,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261219-divorce-tiers-double"></script>
+  <script src="/js/user.js?v=20261219-col-editar-descricao"></script>
   <script src="/js/shop.js?v=20261219-border-ornament"></script>
   <script src="/js/chat.js?v=20261215-doacao"></script>
 </body>

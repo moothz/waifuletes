@@ -2815,7 +2815,7 @@ function renderCollectionsReorderList(collections) {
     `;
 
     bindDataActions(item, {
-      'edit-collection': () => openEditCollectionModal(col.id, col.name),
+      'edit-collection': () => openEditCollectionModal(col.id, col.name, col.description),
       'batch-add-collection': () => openBatchAddCharactersModal(col.id, col.name),
       'delete-collection': () => confirmDeleteCollection(col.id, col.name),
     });
@@ -3119,7 +3119,7 @@ function buildPrivateCollectionActions(col) {
   `;
   bindDataActions(bar, {
     'batch-add-collection': () => openBatchAddCharactersModal(col.id, col.name),
-    'edit-collection': () => openEditCollectionModal(col.id, col.name),
+    'edit-collection': () => openEditCollectionModal(col.id, col.name, col.description),
     'edit-collection-bg': () => {
       if (typeof window.openCollectionBackgroundModal === 'function') {
         window.openCollectionBackgroundModal(col);
@@ -4018,12 +4018,17 @@ async function submitHaremName() {
 // --- Gestão de Nome da Coleção ---
 let currentEditCollectionId = null;
 
-function openEditCollectionModal(colId, currentName) {
+function openEditCollectionModal(colId, currentName, currentDescription = '') {
   currentEditCollectionId = colId;
   const input = document.getElementById('input-edit-collection-name');
   if (input) {
     input.value = currentName || '';
     updateEditCollectionNameCharCounter();
+  }
+  const descInput = document.getElementById('input-edit-collection-description');
+  if (descInput) {
+    descInput.value = currentDescription || '';
+    updateEditCollectionDescriptionCharCounter();
   }
   openModal('modal-edit-collection-name');
   if (input) setTimeout(() => { input.focus(); input.select(); }, 100);
@@ -4037,10 +4042,20 @@ function updateEditCollectionNameCharCounter() {
   }
 }
 
+function updateEditCollectionDescriptionCharCounter() {
+  const input = document.getElementById('input-edit-collection-description');
+  const counter = document.getElementById('edit-collection-description-char-count');
+  if (input && counter) {
+    counter.textContent = `${input.value.length}/200`;
+  }
+}
+
 async function submitEditCollectionName() {
   if (!currentEditCollectionId) return;
   const input = document.getElementById('input-edit-collection-name');
   const newName = (input ? input.value : '').trim();
+  const descInput = document.getElementById('input-edit-collection-description');
+  const newDescription = descInput ? descInput.value : undefined;
 
   if (!newName) {
     Api.showToast('Informe o novo nome da pasta.', '⚠️');
@@ -4054,13 +4069,14 @@ async function submitEditCollectionName() {
     const res = await Api.patch(`/api/web/user/${encodeURIComponent(userPublicId)}/collections/${encodeURIComponent(currentEditCollectionId)}`, {
       token: userSessionToken,
       name: newName,
+      description: newDescription,
     });
     if (res?.success) {
-      Api.showToast('Nome da coleção atualizado com sucesso!', '📁');
+      Api.showToast('Coleção atualizada com sucesso!', '📁');
       closeModal('modal-edit-collection-name');
       await loadUserData();
     } else {
-      Api.showToast(res?.error?.message || 'Falha ao renomear coleção.', '❌');
+      Api.showToast(res?.error?.message || 'Falha ao atualizar coleção.', '❌');
     }
   } catch (err) {
     Api.showToast('Erro de comunicação ao atualizar coleção.', '❌');

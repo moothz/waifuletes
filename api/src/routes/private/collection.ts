@@ -91,6 +91,40 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Atualiza nome e/ou descrição de uma coleção (campo omitido é preservado;
+   * descrição vazia limpa o campo). Reutiliza CollectionService.updateCollection.
+   */
+  fastify.patch('/user/:userId/collections/:collectionId', {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Atualiza o nome e/ou a descrição de uma coleção do usuário',
+      tags: ['Coleções (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId', 'collectionId'],
+        properties: {
+          userId: { type: 'string' },
+          collectionId: { type: 'string' },
+        },
+      },
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 50 },
+          description: { type: 'string', maxLength: 200 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { userId, collectionId } = request.params as { userId: string; collectionId: string };
+      const { name, description } = (request.body as { name?: string; description?: string }) || {};
+      const result = await collectionService.updateCollection(userId, collectionId, { name, description });
+      return reply.send({ success: true, data: result });
+    },
+  });
+
+  /**
    * Apaga uma coleção (os personagens permanecem no harém geral)
    */
   fastify.delete('/user/:userId/collections/:collectionId', {
