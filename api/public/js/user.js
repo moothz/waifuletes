@@ -2151,6 +2151,15 @@ function getRarityDailyDivorceInfo(rarity) {
   return haremSummaryData.divorces.rarities[rarity] || null;
 }
 
+function formatDivorceButtonDrSuffix(rarity) {
+  const divInfo = getRarityDailyDivorceInfo(rarity);
+  if (!divInfo) return '';
+  const nextRate = typeof divInfo.nextRate === 'number' ? divInfo.nextRate : 1;
+  if (divInfo.count <= 0) return ' (100% líq.)';
+  if (nextRate >= 1) return ` (${divInfo.count} hoje • 100% líq.)`;
+  return ` (${divInfo.count} hoje • DR ${Math.round(nextRate * 100)}%)`;
+}
+
 async function loadLockedDivorcePreview(characterId, btnElement) {
   if (divorcePreviewCache.has(characterId)) {
     const val = divorcePreviewCache.get(characterId);
@@ -2290,10 +2299,7 @@ function openCardOptionsModal(charId) {
         <i class="fas fa-lock"></i> 🔒 Divórcio Bloqueado ${divorcePreviewCache.has(char.id) ? `(${formatZinthosValue(divorcePreviewCache.get(char.id))})` : '(...)'}
       </button>
     ` : (() => {
-      const divInfo = getRarityDailyDivorceInfo(char.baseRarity);
-      const drText = divInfo
-        ? (divInfo.count > 0 ? ` (${divInfo.count} hoje • DR ${Math.round(divInfo.nextRate * 100)}%)` : ' (100% líq.)')
-        : '';
+      const drText = formatDivorceButtonDrSuffix(char.baseRarity);
       return `
         <button class="btn-retro btn-sm btn-danger" style="width: 100%;" data-action="divorce" data-rarity="${char.baseRarity}">
           <i class="fas fa-heart-crack"></i> Divorciar${drText}
@@ -4772,7 +4778,7 @@ async function openDivorceModal(charId, charName) {
         }
         if (drCountBadge) {
           drCountBadge.textContent = countToday === 0 ? 'Nenhum hoje' : `${countToday} já divorciado(s) hoje`;
-          drCountBadge.style.background = countToday === 0 ? '#16a34a' : countToday < 4 ? '#d97706' : '#dc2626';
+          drCountBadge.style.background = rate >= 1.0 ? '#16a34a' : rate > 0.05 ? '#d97706' : '#dc2626';
           drCountBadge.style.color = '#fff';
         }
         if (drRateTag) {
@@ -4785,7 +4791,7 @@ async function openDivorceModal(charId, charName) {
         }
         if (drPenaltyDesc) {
           if (rate >= 1.0) {
-            drPenaltyDesc.textContent = 'Este é seu 1º divórcio desta raridade hoje: valor integral!';
+            drPenaltyDesc.textContent = `Este é seu ${tier}º divórcio desta raridade hoje: valor integral!`;
           } else {
             const fullVal = Number(data.fullRefundKakera || 0).toLocaleString('pt-BR');
             drPenaltyDesc.textContent = `Penalidade de DR aplicada: o valor base seria +${fullVal} Zinthos, reduzido para ${ratePct}%. O limite diário reseta às 04:00 BRT.`;
@@ -6052,10 +6058,7 @@ async function openWaifuPreview(charId, charName, charImg, series, rarity, gende
             loadLockedDivorcePreview(charId, divBtn);
           }
         } else {
-          const divInfo = getRarityDailyDivorceInfo(cRarity);
-          const drText = divInfo
-            ? (divInfo.count > 0 ? ` (${divInfo.count} hoje • DR ${Math.round(divInfo.nextRate * 100)}%)` : ' (100% líq.)')
-            : '';
+          const drText = formatDivorceButtonDrSuffix(cRarity);
           divBtn.innerHTML = `<i class="fas fa-heart-crack"></i> Divorciar${drText}`;
           divBtn.onclick = () => { closeModal('modal-waifu-preview'); openDivorceModal(charId, cName); };
         }
@@ -9351,15 +9354,16 @@ function renderHaremSummary(data) {
     let html = '';
     for (const [key, meta] of Object.entries(rarityLabels)) {
       const info = data.divorces.rarities[key] || { count: 0, currentRate: 1, nextRate: 1 };
-      const nextRatePct = Math.round(info.nextRate * 100);
+      const nextRate = typeof info.nextRate === 'number' ? info.nextRate : 1;
+      const nextRatePct = Math.round(nextRate * 100);
 
       let statusBadge = '';
-      if (info.count === 0) {
+      if (nextRate >= 1) {
         statusBadge = `<span class="badge-tag" style="background: #22c55e; color: #fff; font-weight: 700; font-size: 11px;">100%</span>`;
-      } else if (info.count < 4) {
+      } else if (nextRate > 0.05) {
         statusBadge = `<span class="badge-tag" style="background: #f59e0b; color: #000; font-weight: 700; font-size: 11px;">DR Ativo (${nextRatePct}% próx.)</span>`;
       } else {
-        statusBadge = `<span class="badge-tag" style="background: #ef4444; color: #fff; font-weight: 700; font-size: 11px;">Penalidade Máxima (5%)</span>`;
+        statusBadge = `<span class="badge-tag" style="background: #ef4444; color: #fff; font-weight: 700; font-size: 11px;">Penalidade Máxima (${nextRatePct}%)</span>`;
       }
 
       const countHtml = info.count > 0
