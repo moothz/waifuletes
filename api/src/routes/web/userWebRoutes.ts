@@ -518,6 +518,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         collection: item.collection,
         pinnedPhoto: item.pinnedPhoto || null,
         equippedBorderId: item.equippedBorderId || null,
+        borderOrnamentOff: Boolean(item.borderOrnamentOff),
         equippedBorder: item.equippedBorder || null,
       }));
 
@@ -5808,6 +5809,47 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const { itemId } = request.body as { itemId: string | null };
       try {
         const result = await shopService.equipBackground(session.userId, itemId);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    },
+  });
+
+  fastify.post('/api/web/user/shop/border-ornament', {
+    schema: {
+      description: 'Liga/desliga o enfeite (bolinhas) da borda equipada de um personagem do harém',
+      tags: ['Loja (Web)'],
+      body: {
+        type: 'object',
+        required: ['characterId', 'hide'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          characterId: { type: 'string', minLength: 1, maxLength: 100 },
+          hide: { type: 'boolean' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const { characterId, hide } = request.body as { characterId: string; hide: boolean };
+      try {
+        const result = await shopService.toggleBorderOrnament(session.userId, characterId, hide);
         return reply.send({ success: true, data: result });
       } catch (err: any) {
         if (err instanceof DomainError) {

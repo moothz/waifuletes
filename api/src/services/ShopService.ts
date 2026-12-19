@@ -794,6 +794,33 @@ export class ShopService {
     );
   }
 
+  async toggleBorderOrnament(userId: string, characterId: string, hide: boolean) {
+    return withBusinessSpan(
+      'shop toggle_border_ornament',
+      {
+        'waifu.user.id': userIdAttr(userId),
+        'waifu.shop.border_ornament_hide': hide,
+      },
+      async () => {
+        const entry = await this.prisma.haremEntry.findFirst({
+          where: { userId, characterId },
+          select: { id: true, equippedBorderId: true },
+        });
+        if (!entry) {
+          throw new DomainError('HAREM_CHARACTER_NOT_FOUND', 'Personagem não encontrado no seu harém.', 404);
+        }
+        if (!entry.equippedBorderId) {
+          throw new DomainError('NO_BORDER_EQUIPPED', 'Equipe uma borda neste personagem antes de ajustar o enfeite.', 409);
+        }
+        await this.prisma.haremEntry.update({
+          where: { id: entry.id },
+          data: { borderOrnamentOff: hide },
+        });
+        return { characterId, borderOrnamentOff: hide };
+      }
+    );
+  }
+
   async equipBorder(userId: string, characterId: string, itemId: string | null) {
     return withBusinessSpan(
       'shop equip_border',
@@ -820,7 +847,7 @@ export class ShopService {
         if (itemId === null) {
           await this.prisma.haremEntry.update({
             where: { id: entry.id },
-            data: { equippedBorderId: null },
+            data: { equippedBorderId: null, borderOrnamentOff: false },
           });
           return { characterId, equippedBorderId: null, equippedBorder: null };
         }
@@ -859,7 +886,7 @@ export class ShopService {
 
               await tx.haremEntry.update({
                 where: { id: entry.id },
-                data: { equippedBorderId: itemId },
+                data: { equippedBorderId: itemId, borderOrnamentOff: false },
               });
             })
           )

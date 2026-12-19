@@ -156,7 +156,7 @@
     if (cfg.donationOnly === true) {
       card.classList.add('shop-border-donor');
       if (cfg.tier) card.classList.add(`shop-donor-tier-${cfg.tier}`);
-      if (cfg.ornament && cfg.ornament !== 'none') card.classList.add(`shop-orn-${cfg.ornament}`);
+      if (cfg.ornament && cfg.ornament !== 'none' && !(isEntry && entryOrBorder.borderOrnamentOff)) card.classList.add(`shop-orn-${cfg.ornament}`);
       const sides = cfg.sides || { top: style, right: style, bottom: style, left: style };
       card.style.setProperty('--shop-border-style-top', sides.top || style);
       card.style.setProperty('--shop-border-style-right', sides.right || style);
@@ -905,12 +905,24 @@
   function renderChooseBorderList(entry) {
     const grid = document.getElementById('choose-border-grid');
     const removeBtn = document.getElementById('btn-remove-equipped-border');
+    const ornamentBtn = document.getElementById('btn-toggle-border-ornament');
     if (!grid) return;
 
     const currentBorderId = entry?.equippedBorderId || null;
     if (removeBtn) {
       removeBtn.classList.toggle('hidden', !currentBorderId);
       removeBtn.onclick = () => equipBorderOnCharacter(activeChooseBorderCharId, null);
+    }
+    // Enfeite (bolinhas) só existe nas bordas de doação com ornamento; o toggle some nas demais.
+    const isDonorBorder = entry?.equippedBorder?.config?.donationOnly === true;
+    const orn = entry?.equippedBorder?.config?.ornament;
+    const hasDonorOrnament = isDonorBorder && Boolean(orn) && orn !== 'none';
+    if (ornamentBtn) {
+      ornamentBtn.classList.toggle('hidden', !currentBorderId || !hasDonorOrnament);
+      ornamentBtn.textContent = entry?.borderOrnamentOff
+        ? '✨ Mostrar enfeite da borda'
+        : '🚫 Ocultar enfeite da borda (bolinhas)';
+      ornamentBtn.onclick = () => toggleBorderOrnament(activeChooseBorderCharId, entry);
     }
 
     const borders = inventoryState.items.filter((it) => it.item.category === 'BORDER');
@@ -953,6 +965,38 @@
     });
   }
 
+  async function toggleBorderOrnament(characterId, entry) {
+    const token = getToken();
+    if (!token || !characterId) return;
+    const ornamentBtn = document.getElementById('btn-toggle-border-ornament');
+    if (ornamentBtn) ornamentBtn.disabled = true;
+    const hide = !(entry?.borderOrnamentOff === true);
+    try {
+      const res = await fetch('/api/web/user/shop/border-ornament', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, characterId, hide }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || 'Erro ao ajustar o enfeite da borda.');
+      }
+      if (entry) entry.borderOrnamentOff = json.data.borderOrnamentOff;
+      if (typeof haremEntryCache !== 'undefined' && haremEntryCache.has(characterId)) {
+        const cached = haremEntryCache.get(characterId);
+        cached.borderOrnamentOff = json.data.borderOrnamentOff;
+        const cardEl = document.getElementById(`harem-card-${characterId}`);
+        if (cardEl) applyCardShopBorder(cardEl, cached);
+      }
+      Api.showToast(hide ? '🚫 Enfeite da borda oculto.' : '✨ Enfeite da borda restaurado.', '✨');
+      renderChooseBorderList(entry);
+    } catch (err) {
+      Api.showToast(err.message || 'Erro ao ajustar o enfeite da borda.', '❌');
+    } finally {
+      if (ornamentBtn) ornamentBtn.disabled = false;
+    }
+  }
+
   async function equipBorderOnCharacter(characterId, itemId) {
     const token = getToken();
     if (!token || !characterId) return;
@@ -972,6 +1016,7 @@
         const entry = haremEntryCache.get(characterId);
         entry.equippedBorderId = json.data.equippedBorderId;
         entry.equippedBorder = json.data.equippedBorder;
+        entry.borderOrnamentOff = false;
         const cardEl = document.getElementById(`harem-card-${characterId}`);
         if (cardEl) applyCardShopBorder(cardEl, entry);
       }

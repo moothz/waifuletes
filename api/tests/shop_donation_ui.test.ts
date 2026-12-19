@@ -401,6 +401,41 @@ describe('🎁 UI da Lojinha — itens de doação (shop.js em VM) (#179)', () =
     expect(card._classes.has('border-glow-pulse')).toBe(true);
   });
 
+  it('borderOrnamentOff oculta só o enfeite (bolinhas), mantendo cor/estilo da borda de doação', () => {
+    const donConfig = {
+      borderStyle: 'solid',
+      colorMode: 'solid',
+      borderColor: '#e11d48',
+      borderColor2: '#10b981',
+      glowMode: 'static',
+      glowColor: '#fb7185',
+      donationOnly: true,
+      tier: 2,
+      ornament: 'gems',
+    };
+    const entry = {
+      character: { isMythic: false },
+      equippedBorder: { config: donConfig },
+      borderOrnamentOff: true,
+    };
+
+    const card = makeElement('div');
+    ctx.window.applyCardShopBorder(card, entry);
+    expect(card._classes.has('shop-border-donor')).toBe(true);
+    expect(card._classes.has('shop-donor-tier-2')).toBe(true);
+    expect(card._classes.has('shop-orn-gems')).toBe(false);
+    expect(card.style.getPropertyValue('--shop-border-color')).toBe('#e11d48');
+
+    // Sem a flag, o enfeite volta
+    ctx.window.applyCardShopBorder(card, { ...entry, borderOrnamentOff: false });
+    expect(card._classes.has('shop-orn-gems')).toBe(true);
+
+    // Reaplicar com a flag true no mesmo card remove o enfeite mantendo o restante
+    ctx.window.applyCardShopBorder(card, { ...entry, borderOrnamentOff: true });
+    expect(card._classes.has('shop-orn-gems')).toBe(false);
+    expect(card._classes.has('shop-border-donor')).toBe(true);
+  });
+
   it('background de doação já adquirido troca o botão de doação por "Equipar Fundo"', async () => {
     const payload = shopPayload();
     const ownedBg = payload.data.items.find((it: any) => it.id === 'bg_don_goldrush');

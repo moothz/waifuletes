@@ -323,6 +323,50 @@ describe('Loja (Shopping -> Lojinha), Estéticos, Consumíveis & API Externa', (
     expect(smEntry?.equippedBorderId).toBe(borderId);
   });
 
+  it('Toggle de enfeite: oculta/restaura bolinhas da borda equipada e valida sem borda', async () => {
+    // Soulmate já tem borda equipada no teste anterior.
+    const hide = await app.inject({
+      method: 'POST',
+      url: '/api/web/user/shop/border-ornament',
+      payload: { token: userToken, characterId: soulmateCharId, hide: true },
+    });
+    expect(hide.statusCode).toBe(200);
+    expect(hide.json().data.borderOrnamentOff).toBe(true);
+    const entry = await app.prisma.haremEntry.findFirst({
+      where: { userId: testUserId, characterId: soulmateCharId },
+    });
+    expect(entry?.borderOrnamentOff).toBe(true);
+
+    const pubRes = await app.inject({ method: 'GET', url: `/api/web/user/${userPublicId}` });
+    const smEntry = pubRes.json().data.harem.find((e: any) => e.character.id === soulmateCharId);
+    expect(smEntry?.borderOrnamentOff).toBe(true);
+
+    const show = await app.inject({
+      method: 'POST',
+      url: '/api/web/user/shop/border-ornament',
+      payload: { token: userToken, characterId: soulmateCharId, hide: false },
+    });
+    expect(show.statusCode).toBe(200);
+    expect(show.json().data.borderOrnamentOff).toBe(false);
+
+    // Sem borda equipada -> 409
+    const noBorder = await app.inject({
+      method: 'POST',
+      url: '/api/web/user/shop/border-ornament',
+      payload: { token: userToken, characterId: commonCharId, hide: true },
+    });
+    expect(noBorder.statusCode).toBe(409);
+    expect(noBorder.json().error.code).toBe('NO_BORDER_EQUIPPED');
+
+    // Personagem fora do harém -> 404
+    const unknown = await app.inject({
+      method: 'POST',
+      url: '/api/web/user/shop/border-ornament',
+      payload: { token: userToken, characterId: `test_shop_missing_${suffix}`, hide: true },
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
   it('API externa concede itens e Auditoria Admin lista BUY, USE e GRANT', async () => {
     const grantRes = await app.inject({
       method: 'POST',
