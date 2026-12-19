@@ -3,6 +3,9 @@ import {
   config,
   cotaRarityDays,
   cotaRollMultipliers,
+  dailyDivorceMinRate,
+  dailyDivorceTierRates,
+  divorcePenaltyRate,
   marriedProgressionWeights,
   rarityDivorceValues,
   rarityKeyDivorceBonus,
@@ -94,20 +97,11 @@ export function keyRankingPoints(rarity: Rarity, keys: number, isSoulmate: boole
   }
   return Math.floor(extraPoints * (1 + SOULMATE_RANKING_BONUS_RATE) + base * SOULMATE_RANKING_BONUS_RATE);
 }
-export const DIVORCE_PENALTY_RATE = 0.05; // 5% de taxa de divórcio
+export const DIVORCE_PENALTY_RATE = divorcePenaltyRate; // 5% de taxa de divórcio
 
-// Escalonamento do Soft Limite diário de divórcio por raridade
-export const DAILY_DIVORCE_TIER_RATES = [
-  1.0, // 1º e 2º divórcio do dia: 100%
-  1.0,
-  0.8, // 3º e 4º divórcio do dia: 80%
-  0.8,
-  0.5, // 5º e 6º divórcio do dia: 50%
-  0.5,
-  0.2, // 7º e 8º divórcio do dia: 20%
-  0.2,
-];
-export const DAILY_DIVORCE_MIN_RATE = 0.05; // 9º em diante: 5% (Mínimo: 5%)
+// Escalonamento do Soft Limite diário de divórcio por raridade (configurável via DAILY_DIVORCE_TIER_RATES no .env)
+export const DAILY_DIVORCE_TIER_RATES = dailyDivorceTierRates;
+export const DAILY_DIVORCE_MIN_RATE = dailyDivorceMinRate; // piso a partir do divórcio seguinte ao último tier
 
 /**
  * Retorna o multiplicador de reembolso baseado no número do divórcio daquela raridade no dia.

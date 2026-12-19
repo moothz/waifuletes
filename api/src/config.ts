@@ -184,6 +184,11 @@ const envSchema = z.object({
   LIKE_USER_CHARACTER_LIFETIME_LIMIT: z.coerce.number().int().min(1).max(100).default(10),
   RANK_MULTIPLIER_MAX: z.coerce.number().min(1).default(5.0),
   DIVORCE_PAYOUT_MULTIPLIER: z.coerce.number().min(0.1).default(1.0),
+  // Soft limit diário de divórcio por raridade: multiplicadores por ordem do divórcio (1º, 2º, ...).
+  // CSV inválido (vazio, fora de 0-1 ou não decrescente) cai no padrão.
+  DAILY_DIVORCE_TIER_RATES: z.string().default('1.0,1.0,0.8,0.8,0.5,0.5,0.2,0.2'),
+  DAILY_DIVORCE_MIN_RATE: z.coerce.number().min(0).max(1).default(0.05),
+  DIVORCE_PENALTY_RATE: z.coerce.number().min(0).max(0.9).default(0.05),
   // Compensação ao dono quando uma denúncia de remoção é aprovada (múltiplo do valor cheio do divórcio)
   // Comum, Incomum e Raro
   REPORT_REMOVAL_COMPENSATION_MULTIPLIER: z.coerce.number().min(0).default(20),
@@ -401,6 +406,18 @@ export function parseRarityNumbers(
   };
 }
 
+export function parseDivorceTierRates(csv: string | undefined, fallback: number[]): number[] {
+  if (!csv || typeof csv !== 'string') return fallback;
+  const parts = csv.split(',').map((p) => parseFloat(p.trim()));
+  if (parts.length < 1 || parts.length > 12 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 1)) {
+    return fallback;
+  }
+  if (parts.some((n, i) => i > 0 && n > parts[i - 1])) {
+    return fallback;
+  }
+  return parts;
+}
+
 export function parseOptionalRarityNumbers(csv: string | undefined): Record<Rarity, number> | null {
   if (!csv || typeof csv !== 'string' || !csv.trim()) return null;
   const parts = csv.split(',').map((p) => parseFloat(p.trim()));
@@ -453,6 +470,14 @@ export const marriedProgressionWeights: number[] = parseMarriedProgressionWeight
   config.COTA_MARRIED_PROGRESSION_WEIGHTS,
   defaultMarriedProgressionWeights
 );
+
+const defaultDailyDivorceTierRates: number[] = [1.0, 1.0, 0.8, 0.8, 0.5, 0.5, 0.2, 0.2];
+export const dailyDivorceTierRates: number[] = parseDivorceTierRates(
+  config.DAILY_DIVORCE_TIER_RATES,
+  defaultDailyDivorceTierRates
+);
+export const dailyDivorceMinRate: number = config.DAILY_DIVORCE_MIN_RATE;
+export const divorcePenaltyRate: number = config.DIVORCE_PENALTY_RATE;
 
 const rawRarityDivorceValues = parseRarityNumbers(config.RARITY_DIVORCE_VALUES, defaultRarityDivorceValues);
 const rawRarityKeyDivorceBonus = parseRarityNumbers(config.RARITY_KEY_DIVORCE_BONUS, defaultRarityKeyDivorceBonus);
