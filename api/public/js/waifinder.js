@@ -189,6 +189,8 @@ const Waifinder = {
   rollHistory: [],
   rollHistoryIndex: -1,
   isHistoryOpen: false,
+  isItemsOpen: false,
+  _isItemActionBusy: false,
   _rollCountdownTimer: null,
   activeRoll: null,
   activePointerCard: null,
@@ -283,6 +285,13 @@ const Waifinder = {
     document.getElementById('btn-waifinder-mute')?.addEventListener('click', () => WaifinderAudio.toggleMute());
     document.getElementById('btn-waifinder-mode')?.addEventListener('click', () => this.toggleMode());
 
+    // Em modo Rollando, o botão do Harém vira "Itens" (consumíveis); em Olhando, volta ao Harém.
+    document.getElementById('waifinder-harem-link')?.addEventListener('click', (e) => {
+      if (this.mode !== 'ROLLING') return;
+      e.preventDefault();
+      this.toggleItemsPanel();
+    });
+
     // Fechar modais clicando fora
     document.querySelectorAll('.modal-overlay').forEach((overlay) => {
       overlay.addEventListener('click', (e) => {
@@ -324,6 +333,7 @@ const Waifinder = {
 
       const key = e.key.toLowerCase();
       if (key === 'escape') {
+        if (this.isItemsOpen) { this.closeItemsPanel(); return; }
         this.closeModals();
         return;
       }
@@ -559,6 +569,13 @@ const Waifinder = {
   updateHistoryButton() {
     const btn = document.getElementById('btn-action-wishlist');
     if (!btn || this.mode !== 'ROLLING') return;
+    if (this.isItemsOpen) {
+      const html = '<i class="fas fa-times"></i> Fechar';
+      if (btn.innerHTML !== html) btn.innerHTML = html;
+      btn.disabled = false;
+      btn.title = 'Fechar os itens';
+      return;
+    }
     const count = this.getMarriableHistory().length;
     const label = this.isHistoryOpen ? 'Fechar' : 'Histórico';
     const html = `<i class="fas ${this.isHistoryOpen ? 'fa-times' : 'fa-history'}"></i> ${label}${!this.isHistoryOpen && count > 0 ? ` <span class="waifinder-history-count">${count}</span>` : ''}`;
@@ -573,6 +590,10 @@ const Waifinder = {
 
   toggleRollHistory() {
     if (this.mode !== 'ROLLING' || this.isRolling || this.isMarrying) return;
+    if (this.isItemsOpen) {
+      this.closeItemsPanel();
+      return;
+    }
     if (this.isHistoryOpen) {
       this.closeRollHistory();
       return;
@@ -620,6 +641,194 @@ const Waifinder = {
       this.renderRollingReadyState();
     }
     this.updateModeUI();
+  },
+
+  updateHaremLinkButton() {
+    const link = document.getElementById('waifinder-harem-link');
+    if (!link) return;
+    if (this.mode === 'ROLLING') {
+      if (!this.isAuthenticated()) return;
+      link.innerHTML = '🎒 Itens';
+      link.title = 'Ver seus consumíveis (Jogo de Dados e Areias do Tempo)';
+      link.setAttribute('aria-label', 'Itens');
+    } else {
+      if (this.userData?.publicId) {
+        link.href = `/user/${this.userData.publicId}${this.token ? `?token=${encodeURIComponent(this.token)}` : ''}`;
+      }
+      link.innerHTML = '💍 Harém';
+      link.title = 'Voltar ao Meu Harém';
+      link.setAttribute('aria-label', 'Meu Harém');
+    }
+  },
+
+  toggleItemsPanel() {
+    if (this.mode !== 'ROLLING' || this.isRolling || this.isMarrying) return;
+    if (!this.isAuthenticated()) {
+      this.showAuthPrompt('Conecte sua conta para usar seus consumíveis!');
+      return;
+    }
+    if (this.isItemsOpen) {
+      this.closeItemsPanel();
+      return;
+    }
+    if (this.isHistoryOpen) this.closeRollHistory();
+    WaifinderAudio.playPop();
+    this.openItemsPanel();
+  },
+
+  openItemsPanel() {
+    const deckEl = document.getElementById('waifinder-deck');
+    if (!deckEl) return;
+    this.resetFloatingStamps();
+    this.isItemsOpen = true;
+
+    const cardEl = deckEl.querySelector('.waifinder-card.card-layer-0');
+    const show = () => {
+      if (!this.isItemsOpen) return;
+      this.activePointerCard = null;
+      this.renderItemsPanel();
+      this.updateModeUI();
+    };
+    if (cardEl) {
+      cardEl.classList.add('is-flipping-out');
+      setTimeout(show, 200);
+    } else {
+      show();
+    }
+  },
+
+  closeItemsPanel() {
+    this.isItemsOpen = false;
+    WaifinderAudio.playPop();
+    if (this.activeRoll) {
+      this.renderRolledCard(this.activeRoll, { isFlipIn: true });
+    } else {
+      this.renderRollingReadyState();
+    }
+    this.updateModeUI();
+  },
+
+  async renderItemsPanel() {
+    const deckEl = document.getElementById('waifinder-deck');
+    if (!deckEl) return;
+    const panelHtml = (inner) => `
+      <div class="waifinder-history-panel waifinder-items-panel is-flipping-in">
+        <div class="waifinder-history-header">
+          <span><i class="fas fa-box-open"></i> Itens</span>
+          <small>Consumíveis de rolagem</small>
+        </div>
+        <div class="waifinder-history-list">${inner}</div>
+      </div>`;
+    deckEl.innerHTML = panelHtml('<div class="waifinder-history-empty"><div class="waifinder-history-empty-icon">🎒</div><p>Carregando seus consumíveis...</p></div>');
+
+    try {
+      const res = await fetch(`/api/web/shop?token=${encodeURIComponent(this.token)}`);
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erro ao carregar itens.');
+      if (!this.isItemsOpen) return;
+
+      const wanted = ['dice_pack', 'sands_of_time'];
+      const items = (json.data?.items || [])
+        .filter((it) => it.category === 'CONSUMABLE' && wanted.includes(it.id))
+        .sort((a, b) => wanted.indexOf(a.id) - wanted.indexOf(b.id));
+
+      if (items.length === 0) {
+        deckEl.innerHTML = panelHtml('<div class="waifinder-history-empty"><div class="waifinder-history-empty-icon">🎒</div><p>Nenhum consumível de rolagem disponível no momento.</p></div>');
+        return;
+      }
+
+      const kakera = json.data?.userKakera;
+      const rows = items.map((item) => {
+        const owned = Number(item.ownedQuantity) || 0;
+        const exhausted = item.remainingThisWeek !== null && item.remainingThisWeek !== undefined && item.remainingThisWeek <= 0;
+        const inventoryFull = item.maxOwned !== null && item.maxOwned !== undefined && owned >= item.maxOwned;
+        const inCooldown = Number(item.cooldownRemainingSeconds) > 0;
+        const canAfford = kakera === null || kakera === undefined || kakera >= item.price;
+        let action;
+        if (owned > 0) {
+          action = `<button type="button" class="waifinder-item-action" data-use-id="${Api.escapeHtml(item.id)}" ${inCooldown ? 'disabled' : ''}>${inCooldown ? `⏱️ ${item.cooldownRemainingSeconds}s` : '✨ Usar'}</button>`;
+        } else {
+          const disabled = exhausted || inventoryFull || !canAfford;
+          const label = exhausted ? '⏳ Limite semanal' : inventoryFull ? '🎒 Inventário cheio' : !canAfford ? '💸 Saldo insuficiente' : `🛒 Comprar • ${Number(item.price).toLocaleString('pt-BR')} Z`;
+          action = `<button type="button" class="waifinder-item-action" data-buy-id="${Api.escapeHtml(item.id)}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+        }
+        return `
+          <div class="waifinder-history-row waifinder-item-row" style="--rarity-color:#f59e0b;">
+            <img class="waifinder-history-img" src="${Api.escapeHtml(item.imageUrl || '/assets/shop/dice_pack.png')}" alt="${Api.escapeHtml(item.name)}" loading="lazy" draggable="false" onerror="window.handleImgError(this)">
+            <span class="waifinder-history-info">
+              <span class="waifinder-history-name">${Api.escapeHtml(item.name)}</span>
+              <span class="waifinder-history-meta">
+                <span>🎒 ${owned}${item.maxOwned !== null && item.maxOwned !== undefined ? `/${item.maxOwned}` : ''}</span>
+                ${item.weeklyLimit !== null && item.weeklyLimit !== undefined ? `<span>Semana: ${item.weeklyPurchased}/${item.weeklyLimit}</span>` : ''}
+                ${owned === 0 ? `<span>${Number(item.price).toLocaleString('pt-BR')} Z</span>` : ''}
+              </span>
+            </span>
+            ${action}
+          </div>`;
+      }).join('');
+
+      deckEl.innerHTML = panelHtml(rows);
+      deckEl.querySelectorAll('[data-use-id]').forEach((btn) => {
+        btn.addEventListener('click', () => this.useConsumableItem(btn.getAttribute('data-use-id')));
+      });
+      deckEl.querySelectorAll('[data-buy-id]').forEach((btn) => {
+        btn.addEventListener('click', () => this.buyConsumableItem(btn.getAttribute('data-buy-id')));
+      });
+    } catch (err) {
+      console.error('Erro ao carregar painel de itens:', err);
+      if (this.isItemsOpen) {
+        deckEl.innerHTML = panelHtml(`<div class="waifinder-history-empty"><div class="waifinder-history-empty-icon">❌</div><p>${Api.escapeHtml(err.message || 'Erro ao carregar itens.')}</p></div>`);
+      }
+    }
+  },
+
+  async useConsumableItem(itemId) {
+    if (this._isItemActionBusy) return;
+    this._isItemActionBusy = true;
+    const deckEl = document.getElementById('waifinder-deck');
+    deckEl?.querySelectorAll('.waifinder-item-action').forEach((b) => { b.disabled = true; });
+    try {
+      const res = await fetch('/api/web/user/inventory/use', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: this.token, itemId }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Não foi possível usar o item.');
+      this.showToast(json.data?.message || 'Item utilizado com sucesso!', '✨');
+      await Promise.all([
+        this.isItemsOpen ? this.renderItemsPanel() : Promise.resolve(),
+        this.fetchNextBatch(),
+      ]);
+    } catch (err) {
+      this.showToast(err.message || 'Erro ao usar item.', '❌');
+      if (this.isItemsOpen) await this.renderItemsPanel();
+    } finally {
+      this._isItemActionBusy = false;
+    }
+  },
+
+  async buyConsumableItem(itemId) {
+    if (this._isItemActionBusy) return;
+    this._isItemActionBusy = true;
+    const deckEl = document.getElementById('waifinder-deck');
+    deckEl?.querySelectorAll('.waifinder-item-action').forEach((b) => { b.disabled = true; });
+    try {
+      const res = await fetch('/api/web/shop/buy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: this.token, itemId, quantity: 1 }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Não foi possível concluir a compra.');
+      this.showToast('✅ Compra concluída! Use o item aqui mesmo.', '🛒');
+      if (this.isItemsOpen) await this.renderItemsPanel();
+    } catch (err) {
+      this.showToast(err.message || 'Erro ao comprar item.', '❌');
+      if (this.isItemsOpen) await this.renderItemsPanel();
+    } finally {
+      this._isItemActionBusy = false;
+    }
   },
 
   historyRemainingText(entry) {
@@ -784,6 +993,7 @@ const Waifinder = {
   enterRollingMode() {
     this.mode = 'ROLLING';
     this.isHistoryOpen = false;
+    this.isItemsOpen = false;
     this.activeRoll = null;
     this.activePointerCard = null;
     this.loadRollHistory();
@@ -798,6 +1008,7 @@ const Waifinder = {
   enterLookingMode() {
     this.mode = 'LOOKING';
     this.isHistoryOpen = false;
+    this.isItemsOpen = false;
     this.stopRollCountdownTimer();
     this.activeRoll = null;
     this.activePointerCard = null;
@@ -840,10 +1051,12 @@ const Waifinder = {
         btnLike.title = 'Casar com o personagem (Atalho: C)';
         btnLike.disabled = !this.canMarryCurrentRoll();
       }
+      this.updateHaremLinkButton();
       if (hints) {
         hints.innerHTML = '<kbd>R</kbd> Rolar &nbsp;•&nbsp; <kbd>C</kbd> Casar &nbsp;•&nbsp; <kbd>H</kbd> Histórico &nbsp;•&nbsp; <kbd>G / S</kbd> Gênero';
       }
     } else {
+      this.updateHaremLinkButton();
       if (modeBtn) {
         modeBtn.classList.remove('mode-rollando');
         modeBtn.classList.add('mode-olhando');
@@ -875,7 +1088,7 @@ const Waifinder = {
   },
 
   canMarryCurrentRoll() {
-    if (this.mode !== 'ROLLING' || !this.activeRoll || this.isHistoryOpen) return false;
+    if (this.mode !== 'ROLLING' || !this.activeRoll || this.isHistoryOpen || this.isItemsOpen) return false;
     const ch = this.activeRoll.character;
     if (!ch) return false;
     if (this.activeRoll.isMythic || ch.isMythic) return false;
@@ -1219,6 +1432,7 @@ const Waifinder = {
 
   async performRealRoll(direction = 'left') {
     if (this.mode !== 'ROLLING' || this.isRolling) return;
+    if (this.isItemsOpen) { this.closeItemsPanel(); return; }
     if (!this.isAuthenticated()) {
       this.showAuthPrompt('Conecte sua conta para rolar personagens!');
       return;
@@ -1235,6 +1449,7 @@ const Waifinder = {
 
     this.isRolling = true;
     this.isHistoryOpen = false;
+    this.isItemsOpen = false;
     this.resetFloatingStamps();
 
     const prevCard = this.activePointerCard;
