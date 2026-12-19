@@ -913,10 +913,12 @@
       removeBtn.classList.toggle('hidden', !currentBorderId);
       removeBtn.onclick = () => equipBorderOnCharacter(activeChooseBorderCharId, null);
     }
-    // Enfeite (bolinhas) só existe nas bordas de doação; o toggle some nas demais.
+    // Enfeite (bolinhas) só existe nas bordas de doação com ornamento; o toggle some nas demais.
     const isDonorBorder = entry?.equippedBorder?.config?.donationOnly === true;
+    const orn = entry?.equippedBorder?.config?.ornament;
+    const hasDonorOrnament = isDonorBorder && Boolean(orn) && orn !== 'none';
     if (ornamentBtn) {
-      ornamentBtn.classList.toggle('hidden', !currentBorderId || !isDonorBorder);
+      ornamentBtn.classList.toggle('hidden', !currentBorderId || !hasDonorOrnament);
       ornamentBtn.textContent = entry?.borderOrnamentOff
         ? '✨ Mostrar enfeite da borda'
         : '🚫 Ocultar enfeite da borda (bolinhas)';
@@ -966,6 +968,8 @@
   async function toggleBorderOrnament(characterId, entry) {
     const token = getToken();
     if (!token || !characterId) return;
+    const ornamentBtn = document.getElementById('btn-toggle-border-ornament');
+    if (ornamentBtn) ornamentBtn.disabled = true;
     const hide = !(entry?.borderOrnamentOff === true);
     try {
       const res = await fetch('/api/web/user/shop/border-ornament', {
@@ -988,6 +992,8 @@
       renderChooseBorderList(entry);
     } catch (err) {
       Api.showToast(err.message || 'Erro ao ajustar o enfeite da borda.', '❌');
+    } finally {
+      if (ornamentBtn) ornamentBtn.disabled = false;
     }
   }
 

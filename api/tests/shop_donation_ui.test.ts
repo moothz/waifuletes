@@ -429,6 +429,11 @@ describe('🎁 UI da Lojinha — itens de doação (shop.js em VM) (#179)', () =
     // Sem a flag, o enfeite volta
     ctx.window.applyCardShopBorder(card, { ...entry, borderOrnamentOff: false });
     expect(card._classes.has('shop-orn-gems')).toBe(true);
+
+    // Reaplicar com a flag true no mesmo card remove o enfeite mantendo o restante
+    ctx.window.applyCardShopBorder(card, { ...entry, borderOrnamentOff: true });
+    expect(card._classes.has('shop-orn-gems')).toBe(false);
+    expect(card._classes.has('shop-border-donor')).toBe(true);
   });
 
   it('background de doação já adquirido troca o botão de doação por "Equipar Fundo"', async () => {
