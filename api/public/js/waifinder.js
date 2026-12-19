@@ -190,6 +190,7 @@ const Waifinder = {
   rollHistoryIndex: -1,
   isHistoryOpen: false,
   isItemsOpen: false,
+  _isItemActionBusy: false,
   _rollCountdownTimer: null,
   activeRoll: null,
   activePointerCard: null,
@@ -782,6 +783,10 @@ const Waifinder = {
   },
 
   async useConsumableItem(itemId) {
+    if (this._isItemActionBusy) return;
+    this._isItemActionBusy = true;
+    const deckEl = document.getElementById('waifinder-deck');
+    deckEl?.querySelectorAll('.waifinder-item-action').forEach((b) => { b.disabled = true; });
     try {
       const res = await fetch('/api/web/user/inventory/use', {
         method: 'POST',
@@ -791,14 +796,23 @@ const Waifinder = {
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Não foi possível usar o item.');
       this.showToast(json.data?.message || 'Item utilizado com sucesso!', '✨');
-      if (this.isItemsOpen) await this.renderItemsPanel();
-      await this.fetchNextBatch();
+      await Promise.all([
+        this.isItemsOpen ? this.renderItemsPanel() : Promise.resolve(),
+        this.fetchNextBatch(),
+      ]);
     } catch (err) {
       this.showToast(err.message || 'Erro ao usar item.', '❌');
+      if (this.isItemsOpen) await this.renderItemsPanel();
+    } finally {
+      this._isItemActionBusy = false;
     }
   },
 
   async buyConsumableItem(itemId) {
+    if (this._isItemActionBusy) return;
+    this._isItemActionBusy = true;
+    const deckEl = document.getElementById('waifinder-deck');
+    deckEl?.querySelectorAll('.waifinder-item-action').forEach((b) => { b.disabled = true; });
     try {
       const res = await fetch('/api/web/shop/buy', {
         method: 'POST',
@@ -811,6 +825,9 @@ const Waifinder = {
       if (this.isItemsOpen) await this.renderItemsPanel();
     } catch (err) {
       this.showToast(err.message || 'Erro ao comprar item.', '❌');
+      if (this.isItemsOpen) await this.renderItemsPanel();
+    } finally {
+      this._isItemActionBusy = false;
     }
   },
 
