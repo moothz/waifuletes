@@ -70,6 +70,21 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-left: auto;
+}
+
+/* Segunda linha do header: modo (Rollando/Olhando) + Harém/Itens, centralizados */
+.waifinder-header-nav {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.waifinder-header-nav .waifinder-header-btn {
+  padding: 6px 16px;
+  font-size: 13.5px;
 }
 
 .waifinder-header-btn {

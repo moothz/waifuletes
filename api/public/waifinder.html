@@ -7,7 +7,7 @@
   <title>Waifinder • Descubra Waifus ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/retro-theme.css?v=20261217-foto-dialogo-proposta">
-  <link rel="stylesheet" href="/css/waifinder.css?v=20261219-itens-panel">
+  <link rel="stylesheet" href="/css/waifinder.css?v=20261219-header-nav">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <script>
     window.DEFAULT_CHAR_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='400' viewBox='0 0 300 400'%3E%3Crect width='100%25' height='100%25' fill='%231f1333'/%3E%3Ctext x='150' y='200' font-family='sans-serif' font-weight='800' font-size='18' fill='%23ec4899' text-anchor='middle'%3EWaifuletes%3C/text%3E%3C/svg%3E";
@@ -30,12 +30,6 @@
         </a>
 
         <div class="waifinder-header-actions">
-          <button id="btn-waifinder-mode" type="button" class="waifinder-header-btn waifinder-mode-btn mode-olhando" title="Alternar entre modo Olhando e Rollando">
-            <span class="mode-icon">👁️</span> <span class="mode-text">Olhando</span>
-          </button>
-          <a id="waifinder-harem-link" href="#" class="waifinder-header-btn hidden" title="Voltar ao Meu Harém">
-            💍 Harém
-          </a>
           <button id="btn-waifinder-mute" type="button" class="waifinder-header-btn" title="Silenciar efeitos sonoros">
             <i class="fas fa-volume-up"></i>
           </button>
@@ -43,6 +37,15 @@
             <i class="fas fa-moon"></i>
           </button>
         </div>
+      </div>
+
+      <div class="waifinder-header-nav">
+        <button id="btn-waifinder-mode" type="button" class="waifinder-header-btn waifinder-mode-btn mode-olhando" title="Alternar entre modo Olhando e Rollando">
+          <span class="mode-icon">👁️</span> <span class="mode-text">Olhando</span>
+        </button>
+        <a id="waifinder-harem-link" href="#" class="waifinder-header-btn hidden" title="Voltar ao Meu Harém">
+          💍 Harém
+        </a>
       </div>
 
       <!-- Nova linha dedicada ao usuário + contador de rolls -->
