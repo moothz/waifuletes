@@ -172,7 +172,7 @@ export class RollService {
    * (última DAILY_REWARD + penalidade por dia sem resgate). Sem histórico
    * ou em qualquer falha, streak 1 — o roll nunca falha por causa disto.
    */
-  private async getRollStreak(userId: string): Promise<{ streak: number; streakBonusPercent: number }> {
+  async getRollStreak(userId: string): Promise<{ streak: number; streakBonusPercent: number }> {
     try {
       const findFirst = this.prisma.kakeraTransaction?.findFirst;
       if (typeof findFirst !== 'function') return { streak: 1, streakBonusPercent: 0 };
@@ -191,6 +191,77 @@ export class RollService {
     } catch {
       return { streak: 1, streakBonusPercent: 0 };
     }
+  }
+
+  /**
+   * Pré-visualização do ganho por roll para a aba Resumo: o que afeta o valor
+   * (base aleatória, streak em dobro, wishlist, bônus por rolls disponíveis,
+   * bônus de raridade). Não inclui bônus de doador/fazenda — o waifuletes não
+   * conhece esses multiplicadores (vêm da ravena-ai no momento do roll).
+   */
+  async getRollRewardPreview(userId: string): Promise<{
+    baseMin: number;
+    baseMax: number;
+    baseAvg: number;
+    streak: number;
+    streakBonusPercent: number;
+    effectiveStreakBonusPercent: number;
+    streakMultiplier: number;
+    wishlistCount: number;
+    wishlistMultiplier: number;
+    availableRolls: number;
+    maxRolls: number;
+    scrapBonus: number;
+    scrapBonusCap: number;
+    rarityBonuses: Record<string, number>;
+    expectedPerRoll: number;
+    estimatedDailyMax: number;
+  }> {
+    const scrapMin = Math.min(config.ROLL_SCRAP_MIN, config.ROLL_SCRAP_MAX);
+    const scrapMax = Math.max(config.ROLL_SCRAP_MIN, config.ROLL_SCRAP_MAX);
+    const { streak, streakBonusPercent } = await this.getRollStreak(userId);
+    const effectiveStreakBonusPercent = config.ROLL_STREAK_BONUS_FACTOR * streakBonusPercent;
+    const streakMultiplier = 1 + effectiveStreakBonusPercent / 100;
+
+    const [wishlistCount, rollsState] = await Promise.all([
+      typeof this.prisma.wishlistEntry?.count === 'function'
+        ? this.prisma.wishlistEntry.count({ where: { userId } }).catch(() => 0)
+        : Promise.resolve(0),
+      typeof this.cooldownService.getUserRolls === 'function'
+        ? this.cooldownService.getUserRolls(userId, 0).catch(() => ({ availableRolls: 0, maxRolls: config.ROLL_MAX_BASE }))
+        : Promise.resolve({ availableRolls: 0, maxRolls: config.ROLL_MAX_BASE }),
+    ]);
+    const wishlistMultiplier = Math.min(2.0, 1 + wishlistCount / 1000);
+    const scrapBonus = Math.min(
+      config.ROLL_SCRAP_BONUS_CAP,
+      Math.floor(rollsState.availableRolls * config.ROLL_SCRAP_BONUS_FACTOR)
+    );
+    const baseAvg = (scrapMin + scrapMax) / 2;
+    return {
+      baseMin: scrapMin,
+      baseMax: scrapMax,
+      baseAvg,
+      streak,
+      streakBonusPercent,
+      effectiveStreakBonusPercent,
+      streakMultiplier,
+      wishlistCount,
+      wishlistMultiplier,
+      availableRolls: rollsState.availableRolls,
+      maxRolls: rollsState.maxRolls,
+      scrapBonus,
+      scrapBonusCap: config.ROLL_SCRAP_BONUS_CAP,
+      rarityBonuses: {
+        COMMON: 0,
+        UNCOMMON: 0,
+        RARE: config.ROLL_RARITY_BONUS_RARE,
+        EPIC: config.ROLL_RARITY_BONUS_EPIC,
+        LEGENDARY: config.ROLL_RARITY_BONUS_LEGENDARY,
+      },
+      // Sem bônus de raridade (variável por sorteio) — só base média + rolls disponíveis.
+      expectedPerRoll: Math.round((baseAvg + scrapBonus) * streakMultiplier * wishlistMultiplier),
+      estimatedDailyMax: config.ROLL_DAILY_POOL > 0 ? config.ROLL_DAILY_POOL : 0,
+    };
   }
 
   async roll(options: RollOptions) {

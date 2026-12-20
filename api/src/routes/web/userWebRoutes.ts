@@ -2603,6 +2603,18 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const nextHostingBonusAmount = Math.round(nextHostingFeePaid * (nextHostingBonusPercent / 100));
 
       const nextStreakBonusAmount = Math.round(nextBaseMid * (nextStreakBonusPercent / 100));
+
+      // Zinthos de Mineração: pool diária de roll + ganho atual por roll
+      const [miningPool, miningPreview] = await Promise.all([
+        cooldownService.getRollPoolRemaining(userId).catch(() => ({
+          poolLimit: config.ROLL_DAILY_POOL,
+          remaining: config.ROLL_DAILY_POOL,
+          collected: 0,
+          percentRemaining: 100,
+          exhausted: false,
+        })),
+        rollService.getRollRewardPreview(userId).catch(() => null),
+      ]);
       const estimateForBase = (base: number) =>
         base
         + Math.round(base * (nextStreakBonusPercent / 100))
@@ -2687,6 +2699,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             counts: rarityCounts,
             costs: rarityCosts,
             totalWaifus: countedWaifus,
+          },
+          mining: {
+            pool: miningPool,
+            preview: miningPreview,
           },
           dailyReward: {
             claimedToday,

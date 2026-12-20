@@ -449,6 +449,41 @@
               </div>
             </div>
 
+            <!-- Card 0.5: Zinthos de Mineração (pool diária de roll) -->
+            <div class="summary-card" style="background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 16px; box-shadow: var(--shadow-retro-sm);">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color, #2d241e);">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <i class="fas fa-pickaxe" style="color: #f59e0b; font-size: 16px;"></i>
+                  <span style="font-weight: 800; font-size: 15px;">Zinthos de Mineração</span>
+                </div>
+                <span class="badge-tag" id="summary-mining-status-badge" style="background: #6b7280; color: #fff; font-weight: 800;">--</span>
+              </div>
+              <p style="font-size: 12px; color: var(--text-muted); margin: 0 0 12px 0;">
+                Limite de ganho de zinthos diários ganhados via rolls. A barra diminui conforme você coleta; ela recarrega às 04:00 BRT.
+              </p>
+              <div style="background: var(--bg-input, rgba(0,0,0,0.2)); border: 1px solid var(--border-color, #374151); border-radius: 6px; padding: 12px; margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; font-weight: 700;">
+                  <span>Restante hoje:</span>
+                  <span id="summary-mining-remaining-text">--</span>
+                </div>
+                <div style="width: 100%; height: 12px; background: #374151; border-radius: 6px; overflow: hidden; margin-bottom: 8px;">
+                  <div id="summary-mining-progress-bar" style="width: 100%; height: 100%; background: #22c55e; transition: width 0.3s ease;"></div>
+                </div>
+                <div style="display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted);">
+                  <span>Coletado:</span>
+                  <span id="summary-mining-collected-text" style="font-weight: 800; color: var(--text-main);">--</span>
+                </div>
+              </div>
+              <div style="background: var(--bg-input, rgba(0,0,0,0.2)); border: 1px solid #f59e0b; border-radius: 6px; padding: 12px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-size: 12px; color: var(--text-muted); font-weight: 700;">Ganho atual por roll:</span>
+                  <span style="font-size: 18px; font-weight: 900; color: #f59e0b;"><i class="fas fa-coins"></i> <span id="summary-mining-per-roll">--</span></span>
+                </div>
+                <div id="summary-mining-breakdown" style="display: flex; flex-direction: column; gap: 4px; font-size: 12px;"></div>
+                <p style="font-size: 11px; color: var(--text-muted); margin: 8px 0 0 0;">Estimativa com a base média, sem bônus de raridade, doador ou fazenda. O valor real varia por roll.</p>
+              </div>
+            </div>
+
             <!-- Card 1: Divórcios Diários e Diminishing Returns -->
             <div class="summary-card" style="background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 16px; box-shadow: var(--shadow-retro-sm);">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-color, #2d241e);">
@@ -2663,7 +2698,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
-  <script src="/js/user.js?v=20261219-col-editar-descricao"></script>
+  <script src="/js/user.js?v=20261220-mining-card"></script>
   <script src="/js/shop.js?v=20261219-border-ornament"></script>
   <script src="/js/chat.js?v=20261215-doacao"></script>
 </body>
