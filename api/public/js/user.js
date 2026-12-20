@@ -9340,11 +9340,64 @@ async function loadHaremSummary(forceRefresh = false) {
   }
 }
 
+function renderMiningCard(mining) {
+  const badge = document.getElementById('summary-mining-status-badge');
+  const remainingText = document.getElementById('summary-mining-remaining-text');
+  const collectedText = document.getElementById('summary-mining-collected-text');
+  const bar = document.getElementById('summary-mining-progress-bar');
+  const perRoll = document.getElementById('summary-mining-per-roll');
+  const breakdown = document.getElementById('summary-mining-breakdown');
+  if (!mining || !badge || !bar) return;
+
+  const pool = mining.pool || {};
+  const limit = Number(pool.poolLimit || 0);
+  const remaining = Number(pool.remaining || 0);
+  const collected = Number(pool.collected || 0);
+  const pct = limit > 0 ? Math.max(0, Math.min(100, (remaining / limit) * 100)) : 0;
+
+  if (limit <= 0) {
+    badge.textContent = 'Sem limite';
+    badge.style.background = '#22c55e';
+    if (remainingText) remainingText.textContent = 'ilimitado';
+    if (collectedText) collectedText.textContent = '—';
+    bar.style.width = '100%';
+    bar.style.background = '#22c55e';
+  } else {
+    badge.textContent = pool.exhausted ? 'Esgotado' : (pct > 0 && pct < 1 ? '<1% restante' : `${pct.toFixed(0)}% restante`);
+    badge.style.background = pool.exhausted ? '#ef4444' : pct <= 20 ? '#f59e0b' : '#22c55e';
+    if (remainingText) remainingText.textContent = `${remaining.toLocaleString('pt-BR')} / ${limit.toLocaleString('pt-BR')} Zinthos`;
+    if (collectedText) collectedText.textContent = `${collected.toLocaleString('pt-BR')} Zinthos`;
+    bar.style.width = `${pct}%`;
+    bar.style.background = pool.exhausted ? '#ef4444' : pct <= 20 ? '#f59e0b' : '#22c55e';
+  }
+
+  const preview = mining.preview;
+  if (perRoll) perRoll.textContent = preview ? preview.expectedPerRoll.toLocaleString('pt-BR') : '--';
+  if (!breakdown) return;
+  if (!preview) {
+    breakdown.innerHTML = '<span style="color: var(--text-muted);">Ganho por roll indisponível no momento.</span>';
+    return;
+  }
+  const row = (label, value, color = 'var(--text-main)') =>
+    `<div style="display: flex; justify-content: space-between; gap: 10px;"><span style="color: var(--text-muted);">${label}</span><span style="font-weight: 800; color: ${color}; text-align: right;">${value}</span></div>`;
+  const rar = preview.rarityBonuses || {};
+  breakdown.innerHTML = [
+    row('Base aleatória', `${preview.baseMin.toLocaleString('pt-BR')}–${preview.baseMax.toLocaleString('pt-BR')} (média ${preview.baseAvg.toLocaleString('pt-BR')})`),
+    row(`Streak do diário (dia ${preview.streak})`, `${preview.streakMultiplier.toFixed(1)}×` + (preview.effectiveStreakBonusPercent > 0 ? ` (+${preview.effectiveStreakBonusPercent}%)` : ''), '#a855f7'),
+    row(`Wishlist (${preview.wishlistCount.toLocaleString('pt-BR')} itens)`, `${preview.wishlistMultiplier.toFixed(2)}×`, '#3b82f6'),
+    row(`Rolls disponíveis (${preview.availableRolls}/${preview.maxRolls})`, `+${preview.scrapBonus.toLocaleString('pt-BR')} Zinthos`, '#22c55e'),
+    row('Bônus por raridade', `Raro +${rar.RARE ?? 0} · Épico +${rar.EPIC ?? 0} · Lendário +${rar.LEGENDARY ?? 0}`, '#f59e0b'),
+  ].join('');
+}
+
 function renderHaremSummary(data) {
   if (!data) return;
 
   // 0. Resgate diário de Zinthos (!mu-diario)
   renderDailyRewardCard(data.dailyReward);
+
+  // 0.5. Zinthos de Mineração (pool diária de roll)
+  renderMiningCard(data.mining);
 
   // 1. Timers de Reset
   startSummaryCountdowns(data.dailyCycle?.secondsUntilReset, data.weeklyCycle?.secondsUntilReset);

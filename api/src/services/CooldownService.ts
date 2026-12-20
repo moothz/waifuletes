@@ -496,6 +496,33 @@ export class CooldownService {
     return { credited, remaining, poolLimit: cap };
   }
 
+  /**
+   * Saldo atual da pool diária de roll (leitura, sem mutar): usado pela aba
+   * Resumo ("Zinthos de Mineração"). Chave ausente = ciclo intacto.
+   */
+  async getRollPoolRemaining(userId: string): Promise<{
+    poolLimit: number;
+    remaining: number;
+    collected: number;
+    percentRemaining: number;
+    exhausted: boolean;
+  }> {
+    const poolLimit = config.ROLL_DAILY_POOL;
+    if (poolLimit <= 0) {
+      return { poolLimit: 0, remaining: 0, collected: 0, percentRemaining: 0, exhausted: false };
+    }
+    const raw = await this.redis.get(this.rollPoolKey(userId, this.getDailyCycleInfo().currentCycleStart.toISOString()));
+    const parsed = raw === null || raw === undefined ? NaN : Number(raw);
+    const remaining = Number.isFinite(parsed) ? Math.max(0, Math.min(poolLimit, Math.floor(parsed))) : poolLimit;
+    return {
+      poolLimit,
+      remaining,
+      collected: poolLimit - remaining,
+      percentRemaining: Number(((remaining / poolLimit) * 100).toFixed(1)),
+      exhausted: remaining <= 0,
+    };
+  }
+
   async getRollCooldown(userId: string, extraMaxRolls: number = 0) {
     const rollsState = await this.getUserRolls(userId, extraMaxRolls);
     const active = rollsState.availableRolls === 0;
