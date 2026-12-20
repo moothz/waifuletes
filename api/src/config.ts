@@ -54,6 +54,17 @@ const envSchema = z.object({
   ROLL_COTA_PITY_MAX_WEEKS: z.coerce.number().int().min(0).max(52).default(4), // Máximo de 4 semanas de pity por cota
   ROLL_SCRAP_BONUS_FACTOR: z.coerce.number().default(0.3), // Bônus por rolls disponíveis (~15% do valor original de 2.0)
   ROLL_SCRAP_BONUS_CAP: z.coerce.number().default(150), // Teto máximo do bônus de rolls disponíveis
+  // Faixa do sorteio aleatório da base de Zinthos do roll (inteiro inclusivo; 100–250 = base ×10)
+  ROLL_SCRAP_MIN: z.coerce.number().int().min(0).default(100),
+  ROLL_SCRAP_MAX: z.coerce.number().int().min(0).default(250),
+  // Bônus fixo de Zinthos do roll por raridade sorteada (COMMON/UNCOMMON = 0)
+  ROLL_RARITY_BONUS_RARE: z.coerce.number().int().min(0).default(35),
+  ROLL_RARITY_BONUS_EPIC: z.coerce.number().int().min(0).default(100),
+  ROLL_RARITY_BONUS_LEGENDARY: z.coerce.number().int().min(0).default(250),
+  // Multiplica o % do streak do diário (DAILY_STREAK_BONUS_PERCENTS) no roll: 2 = dobro (dia 15 → 5,0x). 0 desativa.
+  ROLL_STREAK_BONUS_FACTOR: z.coerce.number().min(0).default(2),
+  // Pool diária de Zinthos via roll por jogador (ciclo 04:00, scrap + cristal). <= 0 desativa o teto.
+  ROLL_DAILY_POOL: z.coerce.number().int().min(0).default(500000),
   ROLL_RANK_MAX_DIFFICULTY: z.coerce.number().default(7.0),
   ROLL_RANK_REF_CUTOFF: z.coerce.number().default(20000),
   ROLL_MARRIED_REFUND_CHANCE: z.coerce.number().min(0).max(1).default(0.75), // Chance de devolução do roll ao sortear casado de outro jogador

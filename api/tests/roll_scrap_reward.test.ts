@@ -11,6 +11,10 @@ describe('Roll Scrap Reward Formula & Cap (Proposta A - 15% + Teto 150)', () => 
     it('deve respeitar a taxa reduzida (0.3) e o teto (150) configurados', () => {
       expect(config.ROLL_SCRAP_BONUS_FACTOR).toBe(0.3);
       expect(config.ROLL_SCRAP_BONUS_CAP).toBe(150);
+      expect(config.ROLL_SCRAP_MIN).toBe(100);
+      expect(config.ROLL_SCRAP_MAX).toBe(250);
+      expect(config.ROLL_STREAK_BONUS_FACTOR).toBe(2);
+      expect(config.ROLL_DAILY_POOL).toBe(500000);
 
       const calcBonus = (rolls: number) => {
         const raw = Math.floor(rolls * config.ROLL_SCRAP_BONUS_FACTOR);
@@ -88,6 +92,7 @@ describe('Roll Scrap Reward Formula & Cap (Proposta A - 15% + Teto 150)', () => 
           }),
         },
         kakeraTransaction: {
+          findFirst: vi.fn().mockResolvedValue(null),
           create: vi.fn().mockImplementation((args) => {
             capturedTransactions.push(args);
             return Promise.resolve(args);
@@ -125,6 +130,16 @@ describe('Roll Scrap Reward Formula & Cap (Proposta A - 15% + Teto 150)', () => 
         canMarryDaily: vi.fn().mockResolvedValue({ allowed: true }),
         getWeeklyLegendaryCount: vi.fn().mockResolvedValue(0),
         setClaimLock: vi.fn().mockResolvedValue(undefined),
+        consumeRollPool: vi.fn().mockImplementation(async (_userId: string, desired: number) => ({
+          credited: desired,
+          remaining: 500000 - desired,
+          poolLimit: 500000,
+        })),
+        getDailyCycleInfo: vi.fn().mockReturnValue({
+          currentCycleStart: new Date(),
+          nextReset: new Date(Date.now() + 3600_000),
+          secondsUntilReset: 3600,
+        }),
       };
 
       const mockCharacterService: any = {
@@ -153,10 +168,17 @@ describe('Roll Scrap Reward Formula & Cap (Proposta A - 15% + Teto 150)', () => 
       expect(txMeta.scrapRollBonusCapped).toBe(true);
       expect(txMeta.availableRolls).toBe(800);
 
-      // Total de Zinthos creditado deve refletir scrapRandom (10..25) + scrapRollBonus (150) + rarityBonus (0)
+      // Total de Zinthos creditado deve refletir scrapRandom (100..250) + scrapRollBonus (150) + rarityBonus (0)
       const expectedBase = txMeta.scrapRandom + 150;
       expect(txMeta.baseScrap).toBe(expectedBase);
+      expect(txMeta.scrapRandom).toBeGreaterThanOrEqual(100);
+      expect(txMeta.scrapRandom).toBeLessThanOrEqual(250);
       expect(capturedTransactions[0].data.amount).toBe(expectedBase);
+      // Sem histórico de daily: streak 1, sem bônus de streak
+      expect(txMeta.streak).toBe(1);
+      expect(txMeta.streakMultiplier).toBe(1);
+      expect(result.data!.rollReward.streak).toBe(1);
+      expect(result.data!.rollReward.poolLimit).toBe(500000);
     });
   });
 });

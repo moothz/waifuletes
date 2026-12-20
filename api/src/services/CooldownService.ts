@@ -191,6 +191,24 @@ end
 return -1
 `;
 
+/**
+ * Pool diária de Zinthos via roll: desconta atomicamente até o teto do ciclo.
+ * KEYS[1] = chave da pool do ciclo; ARGV[1] = valor desejado; ARGV[2] = teto do ciclo; ARGV[3] = TTL (s).
+ * Retorna { creditado, restante }.
+ */
+const CONSUME_ROLL_POOL_LUA = `
+local key = KEYS[1]
+local desired = tonumber(ARGV[1])
+local cap = tonumber(ARGV[2])
+local ttl = tonumber(ARGV[3])
+local remaining = tonumber(redis.call('GET', key) or '') or cap
+if remaining < 0 then remaining = 0 end
+local credited = math.min(desired, remaining)
+remaining = remaining - credited
+redis.call('SET', key, tostring(remaining), 'EX', ttl)
+return { credited, remaining }
+`;
+
 const ADD_ROLLS_LUA = `
 local key = KEYS[1]
 local amount = tonumber(ARGV[1])
@@ -281,6 +299,10 @@ export class CooldownService {
 
   private weeklyLegendaryKey(userId: string): string {
     return `cooldown:weekly:marry:${userId}:LEGENDARY`;
+  }
+
+  private rollPoolKey(userId: string, cycleStartIso: string): string {
+    return `rollpool:${userId}:${cycleStartIso}`;
   }
 
   private lockKey(groupId: string, characterId: string): string {
@@ -450,6 +472,28 @@ export class CooldownService {
       fullRechargeAt: new Date(now + fullRechargeSeconds * 1000),
       regenSeconds,
     };
+  }
+
+  /**
+   * Desconta `desired` Zinthos da pool diária de roll do usuário (ciclo 04:00),
+   * atomicamente. Chave inclui o início do ciclo, então o teto reseta sozinho
+   * no próximo ciclo (TTL até o próximo reset).
+   */
+  async consumeRollPool(
+    userId: string,
+    desired: number,
+    cap: number
+  ): Promise<{ credited: number; remaining: number; poolLimit: number }> {
+    const cycle = this.getDailyCycleInfo();
+    const [credited, remaining] = (await this.redis.eval(
+      CONSUME_ROLL_POOL_LUA,
+      1,
+      this.rollPoolKey(userId, cycle.currentCycleStart.toISOString()),
+      String(Math.max(0, Math.floor(desired))),
+      String(Math.max(0, Math.floor(cap))),
+      String(Math.max(1, cycle.secondsUntilReset))
+    )) as [number, number];
+    return { credited, remaining, poolLimit: cap };
   }
 
   async getRollCooldown(userId: string, extraMaxRolls: number = 0) {
