@@ -113,8 +113,9 @@ function makeService(opts: {
 
 describe('Roll: streak em dobro, pool diária e cristal de casado', () => {
   it('streak 15 aplica 5,0x sobre baseScrap (bônus do daily em dobro)', async () => {
+    const yesterdayCycle = new Date(cycleStartOf(new Date()).getTime() - 24 * 3600 * 1000);
     const { service, transactions } = makeService({
-      lastDailyTx: { createdAt: new Date('2026-12-18T07:00:00Z'), metadata: { streak: 14 } },
+      lastDailyTx: { createdAt: yesterdayCycle, metadata: { streak: 14 } },
     });
     // getDailyCycleInfo precisa ver o "hoje" do ciclo seguinte ao do lastDailyTx
     const result: any = await service.roll({ userId: 'u_pool', groupId: 'g_pool' });
@@ -126,6 +127,16 @@ describe('Roll: streak em dobro, pool diária e cristal de casado', () => {
     expect(meta.streakMultiplier).toBe(5);
     expect(meta.baseScrap).toBe(meta.scrapRandom + 2 + 0); // available 8 → floor(8*0.3)=2
     expect(transactions[0].data.amount).toBe(Math.round(meta.baseScrap * 5));
+  });
+
+  it('daily já resgatado no ciclo atual mantém o mesmo streak (não soma +1 adiantado)', async () => {
+    const todayCycle = new Date(cycleStartOf(new Date()).getTime() + 60_000);
+    const { service, transactions } = makeService({
+      lastDailyTx: { createdAt: todayCycle, metadata: { streak: 5 } },
+    });
+    const result: any = await service.roll({ userId: 'u_pool', groupId: 'g_pool' });
+    expect(result.success).toBe(true);
+    expect(transactions[0].data.metadata.streak).toBe(5);
   });
 
   it('pool parcial credita só o restante disponível', async () => {
@@ -155,11 +166,12 @@ describe('Roll: streak em dobro, pool diária e cristal de casado', () => {
     const { service, transactions, increments } = makeService({ married: true });
     const result: any = await service.roll({ userId: 'u_pool', groupId: 'g_pool' });
     expect(result.success).toBe(true);
+    const scrapTx = transactions.find((t) => t.data.metadata?.type !== 'MARRIED_CRYSTAL');
     const crystalTx = transactions.find((t) => t.data.metadata?.type === 'MARRIED_CRYSTAL');
     expect(crystalTx).toBeTruthy();
     expect(crystalTx.data.amount).toBe(25);
     expect(crystalTx.data.metadata.kakeraCrystalValue).toBe(25);
-    expect(increments).toContain(25);
+    expect(increments).toEqual([scrapTx.data.amount + 25]);
     expect(result.data.rollReward.crystalCredited).toBe(25);
     expect(result.data.kakeraValue).toBe(25);
   });

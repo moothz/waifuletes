@@ -17,7 +17,7 @@ import {
 import { config, getLegendaryChanceCap } from '../config.js';
 import { COMPETITOR_INVESTMENT_REFUND_RATE } from './MarketInvestmentService.js';
 import { CollectionService } from './CollectionService.js';
-import { KakeraService, DAILY_STREAK_BONUS_PERCENT } from './KakeraService.js';
+import { KakeraService, DAILY_STREAK_BONUS_PERCENT, DAILY_STREAK_MAX_DAYS } from './KakeraService.js';
 import { withBusinessSpan, withSpan, setAttrs, addEvent, chatIdAttr, userIdAttr, recordError, withTxSpans, context, trace, type Span } from '../telemetry.js';
 
 export interface RollOptions {
@@ -168,9 +168,10 @@ export class RollService {
   }
 
   /**
-   * Streak atual do diário para o roll: mesmo cálculo do claimDaily
-   * (última DAILY_REWARD + penalidade por dia sem resgate). Sem histórico
-   * ou em qualquer falha, streak 1 — o roll nunca falha por causa disto.
+   * Streak atual do diário para o roll: se o usuário já resgatou no ciclo atual,
+   * mantém o streak registrado naquele resgate; caso contrário usa o mesmo cálculo
+   * do claimDaily (última DAILY_REWARD + penalidade por dia sem resgate). Sem
+   * histórico ou em qualquer falha, streak 1 — o roll nunca falha por causa disto.
    */
   async getRollStreak(userId: string): Promise<{ streak: number; streakBonusPercent: number }> {
     try {
@@ -181,12 +182,19 @@ export class RollService {
         orderBy: { createdAt: 'desc' },
         select: { createdAt: true, metadata: true },
       });
-      const streak = lastDailyTx
-        ? new KakeraService(this.prisma, this.cooldownService).nextStreak(
-            lastDailyTx as { createdAt: Date; metadata: unknown },
-            this.cooldownService.getDailyCycleInfo().currentCycleStart
-          )
-        : 1;
+      if (!lastDailyTx) return { streak: 1, streakBonusPercent: DAILY_STREAK_BONUS_PERCENT[1] ?? 0 };
+      const currentCycleStart = this.cooldownService.getDailyCycleInfo().currentCycleStart;
+      let streak: number;
+      if (new Date(lastDailyTx.createdAt).getTime() >= currentCycleStart.getTime()) {
+        const meta = lastDailyTx.metadata as any;
+        const rawStreak = typeof meta?.streak === 'number' ? meta.streak : 1;
+        streak = Math.min(DAILY_STREAK_MAX_DAYS, Math.max(1, rawStreak));
+      } else {
+        streak = new KakeraService(this.prisma, this.cooldownService).nextStreak(
+          lastDailyTx as { createdAt: Date; metadata: unknown },
+          currentCycleStart
+        );
+      }
       return { streak, streakBonusPercent: DAILY_STREAK_BONUS_PERCENT[streak] ?? 0 };
     } catch {
       return { streak: 1, streakBonusPercent: 0 };
@@ -946,11 +954,12 @@ export class RollService {
       }, rollSpan);
 
       // Filhos begin/write/commit: o BEGIN/COMMIT da transação interativa não aparece nos `prisma *`.
+      const totalCredited = creditedScrap + creditedCrystal;
       await withSpan('roll reward.apply', {}, () => withTxSpans('roll reward.apply', (inTx) => this.prisma.$transaction((tx) => inTx(async () => {
-        if (creditedScrap > 0) {
+        if (totalCredited > 0) {
           await tx.user.update({
             where: { id: userId },
-            data: { kakera: { increment: creditedScrap } },
+            data: { kakera: { increment: totalCredited } },
           });
         }
 
@@ -988,10 +997,6 @@ export class RollService {
 
         // Cristal de casado-de-outro: antes só calculado/exibido, nunca creditado.
         if (creditedCrystal > 0) {
-          await tx.user.update({
-            where: { id: userId },
-            data: { kakera: { increment: creditedCrystal } },
-          });
           await tx.kakeraTransaction.create({
             data: {
               userId,
