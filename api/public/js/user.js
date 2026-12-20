@@ -3614,10 +3614,21 @@ function createPublicHaremCard(entry) {
       ${rarity.emoji} ${rarity.label}
     </div>`;
 
+  // Feedback #95: etiqueta quando a personagem ja esta nos classificados (harem publico).
+  const listedIds = new Set(
+    (Array.isArray(userSessionData?.listings) ? userSessionData.listings : [])
+      .map((l) => l?.character?.id)
+      .filter(Boolean)
+  );
+  const forSaleBadgeHtml = listedIds.has(char.id)
+    ? `<div class="badge-for-sale" title="Anunciada nos classificados" onclick="event.stopPropagation(); document.getElementById('public-market-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">🏷️ A venda</div>`
+    : '';
+
   if (isMythic) {
     card.innerHTML = `
       <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes e fotos">
         <img decoding="async" src="${char.imageUrl || '/media/characters/default.jpg'}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)" loading="lazy">
+        ${forSaleBadgeHtml}
       </div>
       <div class="card-info">
         <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="${escapeHtml(char.name)}">${escapeHtml(char.name)}</div>
@@ -3629,6 +3640,7 @@ function createPublicHaremCard(entry) {
     card.innerHTML = `
       <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes e fotos">
         <img decoding="async" src="${char.imageUrl || '/media/characters/default.jpg'}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)" loading="lazy">
+        ${forSaleBadgeHtml}
       </div>
       <div class="card-info">
         <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="${escapeHtml(char.name)}">${escapeHtml(char.name)}</div>
@@ -3641,6 +3653,7 @@ function createPublicHaremCard(entry) {
     card.innerHTML = `
       <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes e fotos">
         <img decoding="async" src="${char.imageUrl || '/media/characters/default.jpg'}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)" loading="lazy">
+        ${forSaleBadgeHtml}
         ${rarityBadgeHtml}
         ${entry.keys ? `<div class="badge-keys"><span>🔑</span> <span>${entry.keys}</span></div>` : ''}
         ${entry.isFavorite ? `<div class="badge-married" style="background: #ec4899; color: white; top: 8px; right: ${entry.keys ? '56px' : '8px'};">💖</div>` : ''}
@@ -3775,6 +3788,20 @@ function renderPublicHarem(harem) {
 let currentAssignCharId = null;
 let assignModalCollections = [];
 let assignModalEffectiveColId = '';
+let assignModalCurrentColId = '';
+let pendingAssignContext = null;
+
+function openNewCollectionFromAssign() {
+  if (!currentAssignCharId) return;
+  pendingAssignContext = {
+    characterId: currentAssignCharId,
+    characterName: document.getElementById('assign-col-char-name')?.textContent || currentAssignCharId,
+    charImg: document.getElementById('assign-col-char-img')?.src || '/media/characters/default.jpg',
+    currentCollectionId: assignModalCurrentColId || '',
+  };
+  closeModal('modal-assign-collection');
+  openNewCollectionModal();
+}
 
 function renderAssignCollectionSelectOptions(selectedId, query = '') {
   const selectEl = document.getElementById('assign-col-select');
@@ -3810,7 +3837,7 @@ function filterAssignCollectionSelect() {
   renderAssignCollectionSelectOptions(currentVal, query);
 }
 
-function openAssignCollectionModal(characterId, characterName, charImg, currentCollectionId) {
+function openAssignCollectionModal(characterId, characterName, charImg, currentCollectionId, presetCollectionId) {
   const entry = haremEntryCache.get(characterId);
   const char = entry?.character;
   if (char?.isMythic || String(char?.rarity || '').toUpperCase() === 'MYTHIC') {
@@ -3819,6 +3846,7 @@ function openAssignCollectionModal(characterId, characterName, charImg, currentC
   }
 
   currentAssignCharId = characterId;
+  assignModalCurrentColId = currentCollectionId || '';
   const modal = document.getElementById('modal-assign-collection');
   if (!modal) return;
 
@@ -3838,6 +3866,9 @@ function openAssignCollectionModal(characterId, characterName, charImg, currentC
     effectiveColId = lastForChar;
   } else if (!effectiveColId && lastGlobal && collections.some(c => c.id === lastGlobal)) {
     effectiveColId = lastGlobal;
+  }
+  if (presetCollectionId && collections.some(c => c.id === presetCollectionId)) {
+    effectiveColId = presetCollectionId;
   }
   assignModalEffectiveColId = effectiveColId || '';
 
@@ -3905,6 +3936,10 @@ function openNewCollectionModal() {
   const descInput = document.getElementById('new-collection-desc');
   if (nameInput) nameInput.value = '';
   if (descInput) descInput.value = '';
+  const privateInput = document.getElementById('new-collection-private');
+  if (privateInput) privateInput.checked = false;
+  const blockedInput = document.getElementById('new-collection-blocked');
+  if (blockedInput) blockedInput.checked = false;
   const infoEl = document.getElementById('new-collection-count-info');
   if (infoEl) infoEl.textContent = `Coleções atuais: ${collections.length}/100`;
   openModal('modal-new-collection');
@@ -3915,6 +3950,8 @@ async function submitNewCollection() {
   const descInput = document.getElementById('new-collection-desc');
   const name = nameInput?.value.trim();
   const description = descInput?.value.trim();
+  const isPrivate = Boolean(document.getElementById('new-collection-private')?.checked);
+  const isLocked = Boolean(document.getElementById('new-collection-blocked')?.checked);
 
   if (!name) {
     Api.showToast('Informe o nome da coleção.', '⚠️');
@@ -3929,11 +3966,38 @@ async function submitNewCollection() {
       token: userSessionToken,
       name,
       description,
+      isPrivate,
+      isLocked,
     });
     if (res?.success) {
       Api.showToast(res.data?.message || 'Coleção criada com sucesso!', '📁');
       closeModal('modal-new-collection');
-      loadUserData();
+      const returnToAssign = pendingAssignContext;
+      pendingAssignContext = null;
+      if (returnToAssign && res.data?.id) {
+        const created = {
+          id: res.data.id,
+          name: res.data.name || name,
+          description: res.data.description || null,
+          isPrivate: Boolean(res.data.isPrivate),
+          isLocked: Boolean(res.data.isLocked),
+          position: res.data.position || 0,
+          characterCount: 0,
+        };
+        if (userSessionData) {
+          userSessionData.collections = [...(userSessionData.collections || []), created];
+        }
+        assignModalCollections = [...(assignModalCollections || []), created];
+        openAssignCollectionModal(
+          returnToAssign.characterId,
+          returnToAssign.characterName,
+          returnToAssign.charImg,
+          returnToAssign.currentCollectionId,
+          created.id
+        );
+      } else {
+        loadUserData();
+      }
     } else {
       Api.showToast(res?.error?.message || 'Falha ao criar coleção.', '❌');
     }

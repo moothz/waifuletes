@@ -3934,6 +3934,27 @@ body.dark-mode .sell-keys-warning-title {
 .badge-listed:focus-visible {
   transform: scale(1.12);
 }
+.badge-for-sale {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #f59e0b;
+  color: #000000;
+  border: 1.5px solid #2d241e;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 4px;
+  box-shadow: 1px 1px 0px rgba(0, 0, 0, 0.6);
+  z-index: 5;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.badge-for-sale:hover {
+  transform: translateX(-50%) scale(1.08);
+}
 .waifu-card.listing-highlight {
   outline: 3px dashed #f59e0b;
   outline-offset: 3px;

@@ -283,7 +283,7 @@ export class CollectionService {
    * Cria uma nova coleção para o usuário (limite máximo de 100).
    * Opcionalmente já nasce com palavras-chave de série (regra de preenchimento automático).
    */
-  async createCollection(userId: string, name: string, description?: string, seriesKeywords?: string[]) {
+  async createCollection(userId: string, name: string, description?: string, seriesKeywords?: string[], options?: { isPrivate?: boolean; isLocked?: boolean }) {
     const trimmedName = (name || '').trim();
     if (!trimmedName || trimmedName.length > 50) {
       throw new DomainError('INVALID_COLLECTION_NAME', 'O nome da coleção deve ter entre 1 e 50 caracteres.', 400);
@@ -322,7 +322,8 @@ export class CollectionService {
         name: trimmedName,
         description: description ? description.trim() : null,
         position: nextPosition,
-        isPrivate: false,
+        isPrivate: options?.isPrivate === true,
+        isLocked: options?.isLocked === true,
         seriesKeywords: seriesKeywords && seriesKeywords.length ? this.cleanSeriesKeywords(seriesKeywords) : [],
       },
     });
@@ -339,6 +340,7 @@ export class CollectionService {
       name: collection.name,
       description: collection.description,
       isPrivate: collection.isPrivate,
+      isLocked: collection.isLocked,
       position: collection.position,
       seriesKeywords: collection.seriesKeywords,
       retroactiveAdded,
