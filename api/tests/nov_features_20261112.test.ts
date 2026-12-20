@@ -377,5 +377,39 @@ describe('Features Nov/2026 — Backend Rules', () => {
         'Você atingiu o limite máximo de 100 coleções.'
       );
     });
+
+    it('deve nascer já privada e bloqueada quando as flags são passadas (feedback #98)', async () => {
+      const mockPrisma: any = {
+        userCollection: {
+          count: vi.fn().mockResolvedValue(0),
+          findUnique: vi.fn().mockResolvedValue(null),
+          aggregate: vi.fn().mockResolvedValue({ _max: { position: 0 } }),
+          create: vi.fn().mockResolvedValue({
+            id: 'col_priv',
+            name: 'Segredos',
+            description: null,
+            isPrivate: true,
+            isLocked: true,
+            position: 1,
+            seriesKeywords: [],
+            createdAt: new Date(),
+          }),
+        },
+      };
+      const service = new CollectionService(mockPrisma, {} as any);
+
+      const created = await service.createCollection('u1', 'Segredos', undefined, undefined, { isPrivate: true, isLocked: true });
+      expect(mockPrisma.userCollection.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ isPrivate: true, isLocked: true }) })
+      );
+      expect(created.isPrivate).toBe(true);
+      expect(created.isLocked).toBe(true);
+
+      // Sem flags, os defaults públicos/desbloqueados são preservados
+      await service.createCollection('u1', 'Pública');
+      expect(mockPrisma.userCollection.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ isPrivate: false, isLocked: false }) })
+      );
+    });
   });
 });
