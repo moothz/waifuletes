@@ -17,6 +17,7 @@ import {
 import { config, getLegendaryChanceCap } from '../config.js';
 import { COMPETITOR_INVESTMENT_REFUND_RATE } from './MarketInvestmentService.js';
 import { CollectionService } from './CollectionService.js';
+import { KakeraService, DAILY_STREAK_BONUS_PERCENT } from './KakeraService.js';
 import { withBusinessSpan, withSpan, setAttrs, addEvent, chatIdAttr, userIdAttr, recordError, withTxSpans, context, trace, type Span } from '../telemetry.js';
 
 export interface RollOptions {
@@ -164,6 +165,32 @@ export class RollService {
     this.poolLoaded = false;
     this.lastClaimedRecordsFetch = 0;
     this.lastTotalClaimsFetch = 0;
+  }
+
+  /**
+   * Streak atual do diário para o roll: mesmo cálculo do claimDaily
+   * (última DAILY_REWARD + penalidade por dia sem resgate). Sem histórico
+   * ou em qualquer falha, streak 1 — o roll nunca falha por causa disto.
+   */
+  private async getRollStreak(userId: string): Promise<{ streak: number; streakBonusPercent: number }> {
+    try {
+      const findFirst = this.prisma.kakeraTransaction?.findFirst;
+      if (typeof findFirst !== 'function') return { streak: 1, streakBonusPercent: 0 };
+      const lastDailyTx = await findFirst.call(this.prisma.kakeraTransaction, {
+        where: { userId, reason: 'DAILY_REWARD' },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true, metadata: true },
+      });
+      const streak = lastDailyTx
+        ? new KakeraService(this.prisma, this.cooldownService).nextStreak(
+            lastDailyTx as { createdAt: Date; metadata: unknown },
+            this.cooldownService.getDailyCycleInfo().currentCycleStart
+          )
+        : 1;
+      return { streak, streakBonusPercent: DAILY_STREAK_BONUS_PERCENT[streak] ?? 0 };
+    } catch {
+      return { streak: 1, streakBonusPercent: 0 };
+    }
   }
 
   async roll(options: RollOptions) {
@@ -802,33 +829,64 @@ export class RollService {
       }, rollSpan);
 
       // 8. Recompensa de Fragmentos de Zinthos por Roll
-      const scrapRandom = Math.floor(Math.random() * (25 - 10 + 1)) + 10;
+      const scrapMin = Math.min(config.ROLL_SCRAP_MIN, config.ROLL_SCRAP_MAX);
+      const scrapMax = Math.max(config.ROLL_SCRAP_MIN, config.ROLL_SCRAP_MAX);
+      const scrapRandom = Math.floor(Math.random() * (scrapMax - scrapMin + 1)) + scrapMin;
       const rawScrapRollBonus = Math.floor(rollsState.availableRolls * config.ROLL_SCRAP_BONUS_FACTOR);
       const scrapRollBonus = Math.min(config.ROLL_SCRAP_BONUS_CAP, rawScrapRollBonus);
       const scrapRollBonusCapped = rawScrapRollBonus > config.ROLL_SCRAP_BONUS_CAP;
       let rarityBonus = 0;
-      if (chosen.baseRarity === 'RARE') rarityBonus = 35;
-      else if (chosen.baseRarity === 'EPIC') rarityBonus = 100;
-      else if (chosen.baseRarity === 'LEGENDARY') rarityBonus = 250;
+      if (chosen.baseRarity === 'RARE') rarityBonus = config.ROLL_RARITY_BONUS_RARE;
+      else if (chosen.baseRarity === 'EPIC') rarityBonus = config.ROLL_RARITY_BONUS_EPIC;
+      else if (chosen.baseRarity === 'LEGENDARY') rarityBonus = config.ROLL_RARITY_BONUS_LEGENDARY;
 
       const baseScrap = scrapRandom + scrapRollBonus + rarityBonus;
+      // Multiplicador do streak do diário (em dobro nos rolls): dia 15 → 5,0x
+      const { streak, streakBonusPercent } = await this.getRollStreak(userId);
+      const effectiveStreakBonusPercent = config.ROLL_STREAK_BONUS_FACTOR * streakBonusPercent;
+      const streakMultiplier = 1 + effectiveStreakBonusPercent / 100;
+      const streakBonusAmount = Math.round(baseScrap * streakMultiplier) - baseScrap;
       // Bônus proporcional da Wishlist: cada item na wishlist adiciona 1/1000 (+0.1%), dobrando o valor ao atingir 1000 itens (2.0x)
       const wishlistCount = wishlistRecords.length;
       const wishlistMultiplier = Math.min(2.0, 1 + wishlistCount / 1000);
-      const totalScrap = Math.round(baseScrap * wishlistMultiplier);
-      const wishlistScrapBonus = totalScrap - baseScrap;
+      const totalScrap = Math.round(baseScrap * streakMultiplier * wishlistMultiplier);
+      const wishlistScrapBonus = totalScrap - Math.round(baseScrap * streakMultiplier);
+
+      // Pool diária de Zinthos via roll (scrap + cristal de casado-de-outro).
+      // Desconta atomicamente antes da transação; crédito parcial se faltar saldo.
+      const crystalDesired = kakeraCrystalValue ?? 0;
+      const poolLimit = config.ROLL_DAILY_POOL;
+      let poolRemaining: number | null = poolLimit > 0 ? poolLimit : null;
+      let poolExhausted = false;
+      let creditedScrap = totalScrap;
+      let creditedCrystal = crystalDesired;
+      if (poolLimit > 0 && typeof this.cooldownService.consumeRollPool === 'function') {
+        const poolRes = await this.cooldownService.consumeRollPool(userId, totalScrap + crystalDesired, poolLimit);
+        poolRemaining = poolRes.remaining;
+        poolExhausted = poolRes.remaining <= 0;
+        creditedScrap = Math.min(totalScrap, poolRes.credited);
+        creditedCrystal = poolRes.credited - creditedScrap;
+      }
+      setAttrs({
+        'waifu.roll.streak': streak,
+        'waifu.roll.streak_multiplier': streakMultiplier,
+        'waifu.roll.pool_remaining': poolRemaining,
+        'waifu.roll.pool_exhausted': poolExhausted,
+      }, rollSpan);
 
       // Filhos begin/write/commit: o BEGIN/COMMIT da transação interativa não aparece nos `prisma *`.
       await withSpan('roll reward.apply', {}, () => withTxSpans('roll reward.apply', (inTx) => this.prisma.$transaction((tx) => inTx(async () => {
-        await tx.user.update({
-          where: { id: userId },
-          data: { kakera: { increment: totalScrap } },
-        });
+        if (creditedScrap > 0) {
+          await tx.user.update({
+            where: { id: userId },
+            data: { kakera: { increment: creditedScrap } },
+          });
+        }
 
         await tx.kakeraTransaction.create({
           data: {
             userId,
-            amount: totalScrap,
+            amount: creditedScrap,
             reason: 'ROLL_CRYSTAL',
             metadata: {
               characterId: chosen.id,
@@ -839,13 +897,48 @@ export class RollService {
               scrapRollBonusRaw: rawScrapRollBonus,
               scrapRollBonusCapped,
               rarityBonus,
+              streak,
+              streakBonusPercent,
+              effectiveStreakBonusPercent,
+              streakMultiplier,
+              streakBonusAmount,
               wishlistCount,
               wishlistMultiplier,
               wishlistScrapBonus,
               availableRolls: rollsState.availableRolls,
+              poolLimit,
+              poolRemaining,
+              poolExhausted,
+              crystalDesired,
+              crystalCredited: creditedCrystal,
             },
           },
         });
+
+        // Cristal de casado-de-outro: antes só calculado/exibido, nunca creditado.
+        if (creditedCrystal > 0) {
+          await tx.user.update({
+            where: { id: userId },
+            data: { kakera: { increment: creditedCrystal } },
+          });
+          await tx.kakeraTransaction.create({
+            data: {
+              userId,
+              amount: creditedCrystal,
+              reason: 'ROLL_CRYSTAL',
+              metadata: {
+                type: 'MARRIED_CRYSTAL',
+                characterId: chosen.id,
+                rarity: chosen.baseRarity,
+                kakeraCrystalValue: crystalDesired,
+                creditedAmount: creditedCrystal,
+                poolLimit,
+                poolRemaining,
+                poolExhausted,
+              },
+            },
+          });
+        }
       }))));
 
       const now = Date.now();
@@ -947,14 +1040,23 @@ export class RollService {
           keyProgress: instantMarriage ? { currentKeys: 1, requiredForSoulmate: config.SOULMATE_KEYS_REQUIRED, isSoulmate: false, becameSoulmateNow: false } : keyProgress,
           kakeraValue: kakeraCrystalValue,
           rollReward: {
-            totalScrap,
+            totalScrap: creditedScrap,
             baseScrap,
             scrapRandom,
             scrapRollBonus,
             rarityBonus,
+            streak,
+            streakBonusPercent,
+            effectiveStreakBonusPercent,
+            streakMultiplier,
+            streakBonusAmount,
             wishlistBonus: wishlistScrapBonus,
             wishlistCount,
             wishlistMultiplier,
+            poolLimit,
+            poolRemaining,
+            poolExhausted,
+            crystalCredited: creditedCrystal,
           },
           lockExpiresAt,
           nextRollAt,
