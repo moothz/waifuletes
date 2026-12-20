@@ -2947,12 +2947,14 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           token: { type: 'string' },
           name: { type: 'string', minLength: 1, maxLength: 50 },
           description: { type: 'string', maxLength: 200 },
+          isPrivate: { type: 'boolean' },
+          isLocked: { type: 'boolean' },
         },
       },
     },
     handler: async (request, reply) => {
       const { publicId } = request.params as { publicId: string };
-      const { token, name, description } = request.body as { token: string; name: string; description?: string };
+      const { token, name, description, isPrivate, isLocked } = request.body as { token: string; name: string; description?: string; isPrivate?: boolean; isLocked?: boolean };
 
       const session = publicId === 'token-session'
         ? await webSessionService.validateTokenOnly(token)
@@ -2964,7 +2966,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const result = await collectionService.createCollection(session.userId, name, description);
+      const result = await collectionService.createCollection(session.userId, name, description, undefined, { isPrivate, isLocked });
       return reply.send({ success: true, data: result });
     },
   });

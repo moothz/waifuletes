@@ -69,6 +69,8 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           name: { type: 'string', minLength: 1, maxLength: 50 },
           description: { type: 'string', maxLength: 200 },
+          isPrivate: { type: 'boolean' },
+          isLocked: { type: 'boolean' },
           seriesKeywords: {
             type: 'array',
             maxItems: 20,
@@ -79,12 +81,13 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
     },
     handler: async (request, reply) => {
       const { userId } = request.params as { userId: string };
-      const body = request.body as { name: string; description?: string; seriesKeywords?: string[] };
+      const body = request.body as { name: string; description?: string; isPrivate?: boolean; isLocked?: boolean; seriesKeywords?: string[] };
       const result = await collectionService.createCollection(
         userId,
         body.name,
         body.description,
-        body.seriesKeywords
+        body.seriesKeywords,
+        { isPrivate: body.isPrivate, isLocked: body.isLocked }
       );
       return reply.send({ success: true, data: result });
     },
