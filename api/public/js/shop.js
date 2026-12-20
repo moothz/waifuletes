@@ -84,6 +84,17 @@
     return `${Number(val || 0).toLocaleString('pt-BR')} 💜`;
   }
 
+  // Texto de expiração do inventário: "Expira em 23d e 5horas" (relativo).
+  function formatExpiryRemaining(isoStr) {
+    const diffMs = new Date(isoStr).getTime() - Date.now();
+    if (diffMs <= 0) return 'Expirado';
+    const days = Math.floor(diffMs / 86400000);
+    const hours = Math.floor((diffMs % 86400000) / 3600000);
+    if (days > 0) return `Expira em ${days}d e ${hours}horas`;
+    if (hours > 0) return `Expira em ${hours}horas`;
+    return `Expira em ${Math.floor(diffMs / 60000)}min`;
+  }
+
   function formatResetCountdown(isoStr) {
     if (!isoStr) return 'Segunda 04:00 BRT';
     const diffMs = new Date(isoStr).getTime() - Date.now();
@@ -641,6 +652,7 @@
           card.className = 'waifu-card shop-card';
           card.innerHTML = `
             <div class="shop-visual-box">
+              ${entry.expiresAt ? '<span style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(239,68,68,0.92);color:#fff;font-size:11px;font-weight:800;padding:3px 7px;border-radius:4px;">⏳</span>' : ''}
               <span class="shop-badge-top-right">🎒 ${entry.quantity}x</span>
               <img class="shop-consumable-img" src="${esc(item.imageUrl || '/assets/shop/dice_pack.png')}" alt="${esc(item.name)}" loading="lazy">
             </div>
@@ -648,8 +660,9 @@
               <div class="card-name">${esc(item.name)}</div>
               <div class="card-series" style="white-space:normal;min-height:34px;line-height:1.3;">${esc(item.description || '')}</div>
               <div class="card-actions" style="margin-top:8px;">
-                <button type="button" class="btn-retro btn-sm btn-emerald" style="width:100%;font-weight:800;" data-use-id="${esc(item.id)}">
-                  ✨ Usar Item
+                ${entry.expiresAt ? `<div style="font-size:12px;font-weight:800;color:#ef4444;margin-bottom:6px;text-align:center;">${esc(formatExpiryRemaining(entry.expiresAt))}</div>` : ''}
+                <button type="button" class="btn-retro btn-sm btn-emerald" style="width:100%;font-weight:800;" data-use-id="${esc(item.id)}" ${entry.isExpired ? 'disabled' : ''}>
+                  ${entry.isExpired ? '⛔ Expirado' : '✨ Usar Item'}
                 </button>
               </div>
             </div>
@@ -762,8 +775,8 @@
 
   async function handleUseConsumableClick(item) {
     const cfg = item.config || {};
-    if (cfg.effect === 'UPGRADE_RARITY') {
-      openUpgradeRarityModal(item);
+    if (cfg.effect === 'UPGRADE_RARITY' || cfg.effect === 'ADD_KEY') {
+      openPickCharacterModal(item);
       return;
     }
 
@@ -812,16 +825,23 @@
     }
   }
 
-  function openUpgradeRarityModal(item) {
+  function openPickCharacterModal(item) {
     activeUpgradeItem = item;
     const cfg = item.config || {};
     const titleEl = document.getElementById('upgrade-item-modal-title');
     const descEl = document.getElementById('upgrade-item-modal-desc');
     const searchEl = document.getElementById('upgrade-item-search');
 
-    if (titleEl) titleEl.textContent = `🏆 Usar ${item.name}`;
-    if (descEl) {
-      descEl.textContent = `Selecione 1 personagem ${RARITY_LABELS[cfg.fromRarity] || cfg.fromRarity} do seu harém para promover permanentemente para ${RARITY_LABELS[cfg.toRarity] || cfg.toRarity}:`;
+    if (cfg.effect === 'ADD_KEY') {
+      if (titleEl) titleEl.textContent = `🔑 Usar ${item.name}`;
+      if (descEl) {
+        descEl.textContent = 'Selecione 1 personagem do seu harém (exceto soulmates e míticos) para ganhar instantaneamente +1 chave:';
+      }
+    } else {
+      if (titleEl) titleEl.textContent = `🏆 Usar ${item.name}`;
+      if (descEl) {
+        descEl.textContent = `Selecione 1 personagem ${RARITY_LABELS[cfg.fromRarity] || cfg.fromRarity} do seu harém para promover permanentemente para ${RARITY_LABELS[cfg.toRarity] || cfg.toRarity}:`;
+      }
     }
     if (searchEl) {
       searchEl.value = '';
@@ -845,13 +865,20 @@
     const candidates = haremList.filter((entry) => {
       const c = entry.character;
       if (!c || c.isMythic) return false;
-      if (c.baseRarity !== fromRarity) return false;
+      if (activeUpgradeItem.config?.effect === 'ADD_KEY') {
+        if (entry.isSoulmate || c.isSoulmate || (entry.keys || 0) >= 10) return false;
+      } else if (c.baseRarity !== fromRarity) {
+        return false;
+      }
       if (q && !c.name.toLowerCase().includes(q) && !(c.series || '').toLowerCase().includes(q)) return false;
       return true;
     });
 
     if (candidates.length === 0) {
-      listEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhum personagem elegível (${RARITY_LABELS[fromRarity] || fromRarity}) encontrado no seu harém.</div>`;
+      const emptyLabel = activeUpgradeItem.config?.effect === 'ADD_KEY'
+        ? 'não-soulmate'
+        : (RARITY_LABELS[fromRarity] || fromRarity);
+      listEl.innerHTML = `<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhum personagem elegível (${emptyLabel}) encontrado no seu harém.</div>`;
       return;
     }
 
@@ -865,12 +892,26 @@
           <img src="${esc(c.imageUrl || '/media/characters/default.jpg')}" alt="" style="width:42px;height:56px;object-fit:cover;border-radius:4px;border:1px solid #000;">
           <div style="min-width:0;">
             <div style="font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</div>
-            <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.series || '')}</div>
+            <div style="font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.series || '')}${activeUpgradeItem.config?.effect === 'ADD_KEY' ? ` • 🔑 ${entry.keys || 1}/10` : ''}</div>
           </div>
         </div>
-        <button type="button" class="btn-retro btn-sm btn-gold" style="font-weight:800;flex-shrink:0;">Promover</button>
+        <button type="button" class="btn-retro btn-sm btn-gold" style="font-weight:800;flex-shrink:0;">${activeUpgradeItem.config?.effect === 'ADD_KEY' ? 'Dar chave' : 'Promover'}</button>
       `;
       row.querySelector('button').addEventListener('click', async () => {
+        if (activeUpgradeItem.config?.effect === 'ADD_KEY') {
+          const ok = await Api.showConfirm({
+            icon: '🔑',
+            title: 'Conceder Chave',
+            message: `Deseja consumir "${activeUpgradeItem.name}" para dar +1 chave a "${c.name}" (atual: ${entry.keys || 1}/10)?`,
+            notice: 'Esta ação é permanente e o item será consumido.',
+            noticeTone: 'warning',
+            confirmText: 'Dar chave',
+            cancelText: 'Cancelar',
+            confirmClass: 'btn-gold',
+          });
+          if (ok) executeUseConsumable(activeUpgradeItem.id, c.id);
+          return;
+        }
         const ok = await Api.showConfirm({
           icon: '🏆',
           title: 'Promover Personagem',

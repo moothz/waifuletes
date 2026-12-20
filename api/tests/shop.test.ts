@@ -113,10 +113,10 @@ describe('Loja (Shopping -> Lojinha), Estéticos, Consumíveis & API Externa', (
     }
   });
 
-  it('seed padrão possui 28 backgrounds (20 + 8 doação), 237 bordas (225 + 12 doação) e 6 consumíveis', async () => {
+  it('seed padrão possui 28 backgrounds (20 + 8 doação), 237 bordas (225 + 12 doação) e 7 consumíveis', async () => {
     expect(DEFAULT_SHOP_ITEMS.filter((i) => i.category === 'BACKGROUND')).toHaveLength(28);
     expect(DEFAULT_SHOP_ITEMS.filter((i) => i.category === 'BORDER')).toHaveLength(237);
-    expect(DEFAULT_SHOP_ITEMS.filter((i) => i.category === 'CONSUMABLE')).toHaveLength(6);
+    expect(DEFAULT_SHOP_ITEMS.filter((i) => i.category === 'CONSUMABLE')).toHaveLength(7);
 
     const res = await app.inject({
       method: 'GET',

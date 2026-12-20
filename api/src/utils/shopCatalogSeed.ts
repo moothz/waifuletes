@@ -4,7 +4,7 @@ export type ShopBackgroundType = 'solid' | 'gradient' | 'textured' | 'animated';
 export type ShopBorderStyle = 'solid' | 'dashed' | 'dotted' | 'double' | 'groove';
 export type ShopBorderColorMode = 'solid' | 'gradient' | 'animated_gradient';
 export type ShopBorderGlowMode = 'none' | 'static' | 'pulse';
-export type ShopConsumableEffect = 'ADD_ROLLS' | 'RESET_CLAIM_COOLDOWNS' | 'UPGRADE_RARITY';
+export type ShopConsumableEffect = 'ADD_ROLLS' | 'RESET_CLAIM_COOLDOWNS' | 'UPGRADE_RARITY' | 'ADD_KEY';
 export type ShopDonorTier = 1 | 2 | 3;
 export type ShopBorderOrnament = 'none' | 'studs' | 'gems' | 'sparkles' | 'coins' | 'filigree';
 
@@ -51,6 +51,10 @@ export interface ShopConsumableConfig {
   rollsAmount?: number;
   fromRarity?: Rarity;
   toRarity?: Rarity;
+  /** Dias de validade do estoque a partir do recebimento (null/ausente = não expira). */
+  expiresInDays?: number;
+  /** Oculto: não aparece na loja nem pode ser comprado (concessão externa/evento apenas). */
+  hidden?: boolean;
 }
 
 export interface SeedShopItem {
@@ -130,6 +134,11 @@ export function isDonationOnlyConfig(config: unknown): boolean {
   );
 }
 
+/** True quando o config do item é `hidden` (oculto da loja; só concessão externa). */
+export function isHiddenConfig(config: unknown): boolean {
+  return Boolean(config && typeof config === 'object' && (config as Record<string, unknown>).hidden === true);
+}
+
 export const SHOP_CONSUMABLE_DEFAULTS = {
   DICE_PACK_PRICE: 100_000,
   DICE_PACK_WEEKLY_LIMIT: 10,
@@ -147,6 +156,7 @@ export const SHOP_CONSUMABLE_DEFAULTS = {
   TROPHY_GOLD_PRICE: 30_000_000,
   TROPHY_GOLD_WEEKLY_LIMIT: 1,
   EXTERNAL_OVERFLOW_ZINTHOS_RATE: 0.5,
+  EGIDE_DO_PARAISO_EXPIRES_IN_DAYS: 30,
 } as const;
 
 export const ALLOWED_BORDER_STYLES: readonly ShopBorderStyle[] = [
@@ -595,6 +605,29 @@ function buildConsumableItems(): SeedShopItem[] {
       },
       sortOrder: 60,
       isActive: true,
+    },
+    // Item de evento (Natal): concedido externamente, nunca aparece na loja
+    // (isActive: false). Cada unidade concede +1 chave a 1 personagem do
+    // harém (não-soulmate, não-mítico) e o estoque expira 30 dias após
+    // o recebimento.
+    {
+      id: 'egide_do_paraiso',
+      name: 'Égide do Paraíso',
+      description:
+        'Concede instantaneamente +1 chave a 1 personagem do seu harém (exceto soulmates e míticos). Expira 30 dias após o recebimento.',
+      category: ShopItemCategory.CONSUMABLE,
+      price: 0,
+      weeklyLimit: null,
+      maxOwned: null,
+      cooldownSeconds: null,
+      imageUrl: '/assets/shop/egide_do_paraiso.png',
+      config: {
+        effect: 'ADD_KEY',
+        expiresInDays: SHOP_CONSUMABLE_DEFAULTS.EGIDE_DO_PARAISO_EXPIRES_IN_DAYS,
+        hidden: true,
+      },
+      sortOrder: 70,
+      isActive: false,
     },
   ];
 }

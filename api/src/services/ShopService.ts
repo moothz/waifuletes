@@ -12,7 +12,9 @@ import { Redis } from 'ioredis';
 import { DomainError } from '../errors/DomainError.js';
 import { CooldownService } from './CooldownService.js';
 import { CatalogService } from './CatalogService.js';
-import { isDonationOnlyConfig, SHOP_CONSUMABLE_DEFAULTS, ShopConsumableConfig } from '../utils/shopCatalogSeed.js';
+import { config } from '../config.js';
+import { COMPETITOR_INVESTMENT_REFUND_RATE } from './MarketInvestmentService.js';
+import { isDonationOnlyConfig, isHiddenConfig, SHOP_CONSUMABLE_DEFAULTS, ShopConsumableConfig } from '../utils/shopCatalogSeed.js';
 import { setAttrs, setOutcome, userIdAttr, withBusinessSpan, withTxSpans } from '../telemetry.js';
 
 const RARITY_LABELS_PT: Record<Rarity, string> = {
@@ -49,6 +51,14 @@ export class ShopService {
     private catalogService?: CatalogService
   ) {}
 
+  /** Data de expiração do estoque a partir do recebimento, ou null se o item não expira. */
+  private expiryFromConfig(cfg: unknown, from: Date): Date | null {
+    if (!cfg || typeof cfg !== 'object') return null;
+    const days = (cfg as ShopConsumableConfig).expiresInDays;
+    if (!Number.isInteger(days) || (days as number) <= 0) return null;
+    return new Date(from.getTime() + (days as number) * 24 * 60 * 60 * 1000);
+  }
+
   async listShopForUser(userId?: string): Promise<ShopListResult> {
     return withBusinessSpan(
       'shop list',
@@ -57,10 +67,12 @@ export class ShopService {
         const now = new Date();
         const cycle = this.cooldownService.getWeeklyCycleInfo(now);
 
-        const items = await this.prisma.shopItem.findMany({
-          where: { isActive: true },
-          orderBy: [{ sortOrder: 'asc' }, { price: 'asc' }, { name: 'asc' }],
-        });
+        const items = (
+          await this.prisma.shopItem.findMany({
+            where: { isActive: true },
+            orderBy: [{ sortOrder: 'asc' }, { price: 'asc' }, { name: 'asc' }],
+          })
+        ).filter((item: { config: unknown }) => !isHiddenConfig(item.config));
 
         let userKakera: number | null = null;
         let equippedBackgroundId: string | null = null;
@@ -184,8 +196,10 @@ export class ShopService {
         const items = inventories.map((inv) => {
           const equippedCharacters = equippedByBorder.get(inv.itemId) ?? [];
           const equippedCount = equippedCharacters.length;
-          const availableCount =
-            inv.item.category === ShopItemCategory.BORDER
+          const isExpired = Boolean(inv.expiresAt && inv.expiresAt.getTime() <= now.getTime());
+          const availableCount = isExpired
+            ? 0
+            : inv.item.category === ShopItemCategory.BORDER
               ? Math.max(0, inv.quantity - equippedCount)
               : inv.quantity;
 
@@ -205,6 +219,8 @@ export class ShopService {
             useCooldownRemainingSeconds,
             lastPurchasedAt: inv.lastPurchasedAt?.toISOString() ?? null,
             lastUsedAt: inv.lastUsedAt?.toISOString() ?? null,
+            expiresAt: inv.expiresAt?.toISOString() ?? null,
+            isExpired,
             item: inv.item,
           };
         });
@@ -239,6 +255,9 @@ export class ShopService {
         }
         if (!item.isActive || item.price < 0) {
           throw new DomainError('SHOP_ITEM_INACTIVE', 'Este item não está disponível para compra no momento.', 400);
+        }
+        if (isHiddenConfig(item.config)) {
+          throw new DomainError('SHOP_ITEM_HIDDEN', 'Este item é oculto e só pode ser recebido por concessão/evento.', 403);
         }
         if (isDonationOnlyConfig(item.config)) {
           setOutcome('rejected', 'donation_only_item');
@@ -337,6 +356,7 @@ export class ShopService {
                 data: {
                   quantity: { increment: quantity },
                   lastPurchasedAt: now,
+                  ...(this.expiryFromConfig(item.config, now) ? { expiresAt: this.expiryFromConfig(item.config, now)! } : {}),
                 },
               });
 
@@ -695,6 +715,200 @@ export class ShopService {
           };
         }
 
+        if (cfg.effect === 'ADD_KEY') {
+          const characterId = options?.characterId;
+          if (!characterId) {
+            throw new DomainError('CHARACTER_REQUIRED', 'Selecione um personagem do seu harém para usar este item.', 400);
+          }
+          const maxKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
+          setAttrs({ 'waifu.character.max_keys': maxKeys });
+
+          // Expiração: purga FORA da transação (throw dentro faria rollback do zeroamento).
+          const preInv = await this.prisma.userInventory.findUnique({
+            where: { userId_itemId: { userId, itemId } },
+            select: { expiresAt: true },
+          });
+          if (preInv?.expiresAt && preInv.expiresAt.getTime() <= now.getTime()) {
+            await this.prisma.userInventory.update({
+              where: { userId_itemId: { userId, itemId } },
+              data: { quantity: 0, expiresAt: null },
+            });
+            throw new DomainError(
+              'ITEM_EXPIRED',
+              `"${item.name}" expirou (${preInv.expiresAt.toISOString()}). O estoque expirado foi removido.`,
+              409
+            );
+          }
+
+          const granted = await withTxSpans('shop use_add_key tx', (inTx) =>
+            this.prisma.$transaction((tx) =>
+              inTx(async () => {
+                const entry = await tx.haremEntry.findFirst({
+                  where: { userId, characterId },
+                  include: { character: true },
+                });
+                if (!entry) {
+                  throw new DomainError(
+                    'HAREM_CHARACTER_NOT_FOUND',
+                    'Você só pode usar este item em um personagem que está no seu harém.',
+                    404
+                  );
+                }
+                const char = entry.character;
+                if (char.isMythic) {
+                  throw new DomainError('MYTHIC_NOT_ALLOWED', 'Personagens Míticos não acumulam chaves nem viram soulmate.', 409);
+                }
+                const soulmateRecord = await tx.soulmate.findFirst({
+                  where: { userId, characterId },
+                  select: { id: true },
+                });
+                if (entry.keys >= maxKeys || soulmateRecord) {
+                  throw new DomainError(
+                    'ALREADY_SOULMATE',
+                    `${char.name} já é sua Soulmate (${maxKeys} chaves). Escolha outro personagem.`,
+                    409
+                  );
+                }
+
+                const processingOffer = await tx.marketOffer.findFirst({
+                  where: {
+                    status: OfferStatus.PROCESSING,
+                    listing: { characterId },
+                  },
+                  select: { id: true },
+                });
+                if (processingOffer) {
+                  throw new DomainError(
+                    'CHARACTER_IN_PROCESSING_TRADE',
+                    'Este personagem está em uma negociação em processamento nos Classificados.',
+                    409
+                  );
+                }
+
+                const inv = await tx.userInventory.findUnique({
+                  where: { userId_itemId: { userId, itemId } },
+                  select: { quantity: true, expiresAt: true },
+                });
+                if (inv?.expiresAt && inv.expiresAt.getTime() <= now.getTime()) {
+                  // Corrida após a pré-checagem: recusa sem conceder (purga já feita fora da tx).
+                  throw new DomainError(
+                    'ITEM_EXPIRED',
+                    `"${item.name}" expirou (${inv.expiresAt.toISOString()}). O estoque expirado foi removido.`,
+                    409
+                  );
+                }
+
+                const dec = await tx.userInventory.updateMany({
+                  where: { userId, itemId, quantity: { gte: 1 } },
+                  data: { quantity: { decrement: 1 }, lastUsedAt: now },
+                });
+                if (dec.count === 0) {
+                  throw new DomainError('INSUFFICIENT_ITEM_QUANTITY', `Você não possui "${item.name}" no inventário.`, 400);
+                }
+
+                const fromKeys = entry.keys;
+                const updated = await tx.haremEntry.updateMany({
+                  where: { id: entry.id, userId, keys: { lt: maxKeys } },
+                  data: { keys: { increment: 1 } },
+                });
+                if (updated.count === 0) {
+                  throw new DomainError('ALREADY_SOULMATE', `${char.name} já atingiu o limite de ${maxKeys} chaves.`, 409);
+                }
+
+                const updatedEntry = await tx.haremEntry.findUnique({
+                  where: { id: entry.id },
+                  select: { keys: true },
+                });
+                const toKeys = updatedEntry?.keys ?? Math.min(maxKeys, fromKeys + 1);
+                const becameSoulmate = toKeys >= maxKeys;
+
+                // Ao virar Soulmate, cotas próprias acumuladas viram progresso morto:
+                // reembolsa 50% do investido (mesma proporção do refund quando
+                // outro jogador casa com o personagem) e remove o investimento.
+                // Antes do teto, as cotas seguem inalteradas.
+                let refundedShares = 0;
+                let refundedZinthos = 0;
+                if (becameSoulmate) {
+                  await tx.soulmate.upsert({
+                    where: { userId_characterId: { userId, characterId } },
+                    create: { userId, characterId },
+                    update: {},
+                  });
+                  const ownInvestment = await tx.characterInvestment.findUnique({
+                    where: { characterId_userId: { characterId, userId } },
+                  });
+                  if (ownInvestment) {
+                    refundedShares = ownInvestment.shares;
+                    refundedZinthos = Math.floor(ownInvestment.totalZinthos * COMPETITOR_INVESTMENT_REFUND_RATE);
+                    if (refundedZinthos > 0) {
+                      await tx.user.update({
+                        where: { id: userId },
+                        data: { kakera: { increment: refundedZinthos } },
+                      });
+                      await tx.kakeraTransaction.create({
+                        data: {
+                          userId,
+                          amount: refundedZinthos,
+                          reason: KakeraReason.MARKET_REFUND,
+                          metadata: {
+                            type: 'EGIDE_SOULMATE_SHARE_REFUND',
+                            characterId,
+                            characterName: char.name,
+                            sharesLost: refundedShares,
+                            totalInvested: ownInvestment.totalZinthos,
+                            refundRate: COMPETITOR_INVESTMENT_REFUND_RATE,
+                          },
+                        },
+                      });
+                    }
+                    await tx.characterInvestment.delete({ where: { id: ownInvestment.id } });
+                  }
+                }
+
+                await tx.shopAuditEvent.create({
+                  data: {
+                    userId,
+                    itemId,
+                    action: ShopAuditAction.USE,
+                    quantity: 1,
+                    source: 'inventory',
+                    targetCharacterId: characterId,
+                    metadata: {
+                      itemName: item.name,
+                      effect: cfg.effect,
+                      characterName: char.name,
+                      fromKeys,
+                      toKeys,
+                      becameSoulmate,
+                      refundedShares,
+                      refundedZinthos,
+                    },
+                  },
+                });
+
+                return {
+                  characterId: char.id,
+                  characterName: char.name,
+                  fromKeys,
+                  toKeys,
+                  becameSoulmate,
+                  refundedShares,
+                  refundedZinthos,
+                };
+              })
+            )
+          );
+
+          return {
+            effect: cfg.effect,
+            item,
+            ...granted,
+            message: granted.becameSoulmate
+              ? `💍 ${granted.characterName} virou sua Soulmate! ${granted.refundedZinthos > 0 ? `Suas ${granted.refundedShares} cota(s) foram reembolsadas com ${granted.refundedZinthos.toLocaleString('pt-BR')} Zinthos.` : ''}`
+              : `🔑 ${granted.characterName} ganhou +1 chave (total: ${granted.toKeys}/${maxKeys})!`,
+          };
+        }
+
         throw new DomainError('UNSUPPORTED_CONSUMABLE_EFFECT', 'Efeito de consumível não suportado.', 400);
       }
     );
@@ -944,7 +1158,7 @@ export class ShopService {
 
               const current = await tx.userInventory.findUnique({
                 where: { userId_itemId: { userId: user.id, itemId } },
-                select: { quantity: true },
+                select: { quantity: true, expiresAt: true },
               });
               const currentQty = current?.quantity ?? 0;
 
@@ -960,9 +1174,14 @@ export class ShopService {
 
               let newQuantity = currentQty;
               if (granted > 0) {
+                const newExpiry = this.expiryFromConfig(item.config, new Date());
                 const updated = await tx.userInventory.update({
                   where: { userId_itemId: { userId: user.id, itemId } },
-                  data: { quantity: { increment: granted } },
+                  data: {
+                    quantity: { increment: granted },
+                    // Novo recebimento estende a expiração do estoque para a data mais recente.
+                    ...(newExpiry ? { expiresAt: current?.expiresAt && current.expiresAt.getTime() > newExpiry.getTime() ? current.expiresAt : newExpiry } : {}),
+                  },
                   select: { quantity: true },
                 });
                 newQuantity = updated.quantity;

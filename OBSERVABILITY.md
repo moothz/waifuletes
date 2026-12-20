@@ -148,7 +148,7 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `collection auto assign` (alocação automática pós-casamento quando a série do personagem casa com a regra de alguma coleção; best-effort, chamado por `marry`, `adminMarry`, `roll` (casamento instantâneo por cota) e `market invest` (casamento por 4 cotas)) | `waifu.user.id`, `waifu.collection.auto_assigned` | — |
 | `shop list` / `shop inventory` | `waifu.user.id`, `waifu.shop.items_count`, `waifu.shop.inventory_items` | — |
 | `shop buy` (filho: `shop buy tx`) | `waifu.user.id`, `waifu.shop.item_id`, `waifu.shop.category`, `waifu.shop.quantity`, `waifu.shop.cost` | — |
-| `shop use_consumable` (filhos: `shop use_rolls tx`, `shop use_sands tx`, `shop use_upgrade_rarity tx`) | `waifu.user.id`, `waifu.shop.item_id`, `waifu.shop.rolls_added`, `waifu.character.from_rarity`, `waifu.character.to_rarity` | — |
+| `shop use_consumable` (filhos: `shop use_rolls tx`, `shop use_sands tx`, `shop use_upgrade_rarity tx`, `shop use_add_key tx`) | `waifu.user.id`, `waifu.shop.item_id`, `waifu.shop.rolls_added`, `waifu.character.from_rarity`, `waifu.character.to_rarity`, `waifu.character.max_keys` | — |
 | `shop equip_background` / `shop equip_collection_background` / `shop equip_border` (filho: `shop equip_border tx`) | `waifu.user.id`, `waifu.shop.item_id` | — |
 | `shop toggle_border_ornament` (oculta/mostra enfeite da borda equipada via `POST /api/web/user/shop/border-ornament`) | `waifu.user.id`, `waifu.shop.border_ornament_hide` | — |
 | `shop grant_external` (filho: `shop grant_external tx`) | `waifu.user.id`, `waifu.shop.item_id`, `waifu.shop.quantity`, `waifu.shop.source` | — |
