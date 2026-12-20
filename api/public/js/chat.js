@@ -662,7 +662,7 @@
     if (!firstLoad && incoming) playSound('in');
     if (data.messages.length) convSince = data.messages[data.messages.length - 1].createdAt;
     wireMessageActions(messagesEl);
-    if (atBottom || data.messages.length) messagesEl.scrollTop = messagesEl.scrollHeight;
+    if (atBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
 
     document.getElementById('chat-conv-peer').textContent = data.peer.name;
     renderConvActions(data);
@@ -731,7 +731,7 @@
     if (!firstLoad && incoming) playSound('in');
     if (res.data.messages.length) roomSince = res.data.messages[res.data.messages.length - 1].createdAt;
     wireMessageActions(messagesEl);
-    if (atBottom || res.data.messages.length) messagesEl.scrollTop = messagesEl.scrollHeight;
+    if (atBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 
   async function sendPublicMessage(payload) {
