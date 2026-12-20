@@ -3579,7 +3579,7 @@ function renderPrivateWishlist(wishlist) {
   }
 }
 
-function createPublicHaremCard(entry) {
+function createPublicHaremCard(entry, precomputedListedIds = null) {
   const char = entry.character;
   const rarity = RARITY_CONFIG[char.baseRarity] || RARITY_CONFIG.COMMON;
   const isMythic = Boolean(char.isMythic);
@@ -3615,11 +3615,13 @@ function createPublicHaremCard(entry) {
     </div>`;
 
   // Feedback #95: etiqueta quando a personagem ja esta nos classificados (harem publico).
-  const listedIds = new Set(
-    (Array.isArray(userSessionData?.listings) ? userSessionData.listings : [])
-      .map((l) => l?.character?.id)
-      .filter(Boolean)
-  );
+  const listedIds = precomputedListedIds instanceof Set
+    ? precomputedListedIds
+    : new Set(
+      (Array.isArray(userSessionData?.listings) ? userSessionData.listings : [])
+        .map((l) => l?.character?.id)
+        .filter(Boolean)
+    );
   const forSaleBadgeHtml = listedIds.has(char.id)
     ? `<div class="badge-for-sale" title="Anunciada nos classificados" onclick="event.stopPropagation(); document.getElementById('public-market-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' })">🏷️ A venda</div>`
     : '';
@@ -3725,12 +3727,18 @@ function renderPublicHarem(harem) {
 
   const isMythic = (e) => Boolean(e.character?.isMythic);
   const nonMythic = harem.filter(e => !isMythic(e));
+  const listedIds = new Set(
+    (Array.isArray(userSessionData?.listings) ? userSessionData.listings : [])
+      .map((l) => l?.character?.id)
+      .filter(Boolean)
+  );
+  const createCard = (entry) => createPublicHaremCard(entry, listedIds);
 
   // 1. Favoritos (primeiro bloco da página, inclui míticos)
   const allFavorites = harem.filter(e => e.isFavorite);
   const favoriteIds = new Set(allFavorites.map(e => e.id));
   const shownFavorites = (hasFilter ? allFavorites.filter(matches) : allFavorites).slice(0, HAREM_PAGE_SIZE);
-  renderHaremHighlightGrid(favoritesSection, favoritesGrid, shownFavorites, entry => createPublicHaremCard(entry));
+  renderHaremHighlightGrid(favoritesSection, favoritesGrid, shownFavorites, createCard);
   if (shownFavorites.length > 0) {
     navItems.push({ target: 'public-favorites-section', icon: '<i class="fas fa-star" style="color: #facc15;"></i>', label: 'Favoritos', count: shownFavorites.length, badgeStyle: 'background: #f59e0b; color: #000;' });
   }
@@ -3738,7 +3746,7 @@ function renderPublicHarem(harem) {
   // 2. Míticos Forjados (logo após os favoritos; míticos favoritados já aparecem no bloco de Favoritos)
   const mythicEntries = harem.filter(e => isMythic(e) && !favoriteIds.has(e.id));
   const shownMythics = hasFilter ? mythicEntries.filter(matches) : mythicEntries;
-  renderHaremHighlightGrid(mythicsSection, mythicsGrid, shownMythics, entry => createPublicHaremCard(entry));
+  renderHaremHighlightGrid(mythicsSection, mythicsGrid, shownMythics, createCard);
   if (shownMythics.length > 0) {
     navItems.push({ target: 'public-mythics-section', icon: '<i class="fas fa-hat-wizard"></i>', label: 'Míticos', count: shownMythics.length, badgeStyle: 'background: #7c3aed; color: #fff;' });
   }
@@ -3752,7 +3760,7 @@ function renderPublicHarem(harem) {
     filter: publicHaremFilterState,
     hasFilter,
     isPublic: true,
-    createCard: entry => createPublicHaremCard(entry),
+    createCard,
     navItems,
   });
   collectionsSection?.classList.toggle('hidden', collectionSections.length === 0);
@@ -3768,7 +3776,7 @@ function renderPublicHarem(harem) {
     entries: matchingGeneral,
     filter: publicHaremFilterState,
     key: 'general',
-    createCard: entry => createPublicHaremCard(entry),
+    createCard,
     anchor: sectionTitle,
     emptyHtml: hasFilter
       ? haremEmptyHtml(`Nenhum personagem no harém geral encontrado para "${searchSummary}"`)
@@ -3800,7 +3808,7 @@ function openNewCollectionFromAssign() {
     currentCollectionId: assignModalCurrentColId || '',
   };
   closeModal('modal-assign-collection');
-  openNewCollectionModal();
+  openNewCollectionModal(true);
 }
 
 function renderAssignCollectionSelectOptions(selectedId, query = '') {
@@ -3926,7 +3934,10 @@ async function submitAssignCollection() {
   }
 }
 
-function openNewCollectionModal() {
+function openNewCollectionModal(preserveAssignContext = false) {
+  if (!preserveAssignContext) {
+    pendingAssignContext = null;
+  }
   const collections = userSessionData?.collections || [];
   if (collections.length >= 100) {
     Api.showToast('Você atingiu o limite máximo de 100 coleções.', '⚠️');
