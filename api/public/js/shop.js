@@ -92,7 +92,7 @@
     const hours = Math.floor((diffMs % 86400000) / 3600000);
     if (days > 0) return `Expira em ${days}d e ${hours}horas`;
     if (hours > 0) return `Expira em ${hours}horas`;
-    return `Expira em ${Math.floor(diffMs / 60000)}min`;
+    return `Expira em ${Math.max(1, Math.floor(diffMs / 60000))}min`;
   }
 
   function formatResetCountdown(isoStr) {

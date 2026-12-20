@@ -1156,11 +1156,13 @@ export class ShopService {
                 skipDuplicates: true,
               });
 
+              const now = new Date();
               const current = await tx.userInventory.findUnique({
                 where: { userId_itemId: { userId: user.id, itemId } },
                 select: { quantity: true, expiresAt: true },
               });
-              const currentQty = current?.quantity ?? 0;
+              const isCurrentlyExpired = Boolean(current?.expiresAt && current.expiresAt.getTime() <= now.getTime());
+              const currentQty = isCurrentlyExpired ? 0 : (current?.quantity ?? 0);
 
               let granted = amount;
               if (item.maxOwned !== null) {
@@ -1174,13 +1176,22 @@ export class ShopService {
 
               let newQuantity = currentQty;
               if (granted > 0) {
-                const newExpiry = this.expiryFromConfig(item.config, new Date());
+                const newExpiry = this.expiryFromConfig(item.config, now);
                 const updated = await tx.userInventory.update({
                   where: { userId_itemId: { userId: user.id, itemId } },
                   data: {
-                    quantity: { increment: granted },
-                    // Novo recebimento estende a expiração do estoque para a data mais recente.
-                    ...(newExpiry ? { expiresAt: current?.expiresAt && current.expiresAt.getTime() > newExpiry.getTime() ? current.expiresAt : newExpiry } : {}),
+                    quantity: isCurrentlyExpired ? granted : { increment: granted },
+                    // Novo recebimento estende a expiração do estoque para a data mais recente (ou reinicia se estava expirado).
+                    ...(newExpiry
+                      ? {
+                          expiresAt:
+                            !isCurrentlyExpired && current?.expiresAt && current.expiresAt.getTime() > newExpiry.getTime()
+                              ? current.expiresAt
+                              : newExpiry,
+                        }
+                      : isCurrentlyExpired
+                        ? { expiresAt: null }
+                        : {}),
                   },
                   select: { quantity: true },
                 });

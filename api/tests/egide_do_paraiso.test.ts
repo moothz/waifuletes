@@ -197,4 +197,20 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
     expect(entry?.keys).toBe(2);
     expect((await inventoryRow())?.quantity).toBe(0);
   });
+
+  it('novo grant externo substitui saldo expirado em vez de ressuscitar unidades vencidas', async () => {
+    expect((await grant(3)).statusCode).toBe(200);
+    await app.prisma.userInventory.update({
+      where: { userId_itemId: { userId: testUserId, itemId: 'egide_do_paraiso' } },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+
+    const res = await grant(2);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.newQuantity).toBe(2);
+
+    const row = await inventoryRow();
+    expect(row?.quantity).toBe(2);
+    expect(row?.expiresAt && row.expiresAt.getTime() > Date.now()).toBe(true);
+  });
 });
