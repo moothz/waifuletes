@@ -2613,7 +2613,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           percentRemaining: 100,
           exhausted: false,
         })),
-        rollService.getRollRewardPreview(userId).catch(() => null),
+        rollService.getRollRewardPreview(userId, { wishlistCount: dailyWishlistCount, lastDailyTx }).catch(() => null),
       ]);
       const estimateForBase = (base: number) =>
         base

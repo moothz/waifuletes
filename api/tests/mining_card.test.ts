@@ -21,16 +21,20 @@ describe('Zinthos de Mineração — backend', () => {
   });
 
   it('getRollRewardPreview: streak 15 → 5,0x, base média e wishlist', async () => {
+    const cycleStartOf = (date: Date) => {
+      const today = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 7, 0, 0, 0));
+      return date.getTime() < today.getTime() ? new Date(today.getTime() - 86400000) : today;
+    };
+    const yesterdayCycle = new Date(cycleStartOf(new Date()).getTime() - 86400000);
     const prisma: any = {
       kakeraTransaction: {
-        findFirst: vi.fn().mockResolvedValue({ createdAt: new Date('2026-12-18T07:00:00Z'), metadata: { streak: 14 } }),
+        findFirst: vi.fn().mockResolvedValue({ createdAt: yesterdayCycle, metadata: { streak: 14 } }),
       },
       wishlistEntry: { count: vi.fn().mockResolvedValue(500) },
     };
     const cooldown: any = {
       getDailyCycleInfo: vi.fn((date: Date = new Date()) => {
-        const today = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 7, 0, 0, 0));
-        const start = date.getTime() < today.getTime() ? new Date(today.getTime() - 86400000) : today;
+        const start = cycleStartOf(date);
         return { currentCycleStart: start, nextReset: new Date(start.getTime() + 86400000), secondsUntilReset: 3600 };
       }),
       getUserRolls: vi.fn().mockResolvedValue({ availableRolls: 9, maxRolls: 9 }),

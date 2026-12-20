@@ -9361,8 +9361,9 @@ function renderMiningCard(mining) {
     if (remainingText) remainingText.textContent = 'ilimitado';
     if (collectedText) collectedText.textContent = '—';
     bar.style.width = '100%';
+    bar.style.background = '#22c55e';
   } else {
-    badge.textContent = pool.exhausted ? 'Esgotado' : `${pct.toFixed(0)}% restante`;
+    badge.textContent = pool.exhausted ? 'Esgotado' : (pct > 0 && pct < 1 ? '<1% restante' : `${pct.toFixed(0)}% restante`);
     badge.style.background = pool.exhausted ? '#ef4444' : pct <= 20 ? '#f59e0b' : '#22c55e';
     if (remainingText) remainingText.textContent = `${remaining.toLocaleString('pt-BR')} / ${limit.toLocaleString('pt-BR')} Zinthos`;
     if (collectedText) collectedText.textContent = `${collected.toLocaleString('pt-BR')} Zinthos`;
