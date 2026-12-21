@@ -2347,7 +2347,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.get('/api/web/user/:publicId/summary', {
     schema: {
-      description: 'Retorna estatísticas consolidadas do usuário: divórcios diários com DR, casamentos, custos de hospedagem, classificados, DR de lendários, pity semanal (falta de lendário e cotas de investimento) e o resgate diário (!mu-diario) com a memória de cálculo',
+      description: 'Retorna estatísticas consolidadas do usuário: divórcios diários com DR, casamentos, custos de hospedagem, classificados, DR de lendários, pity semanal (falta de lendário e cotas de investimento), o resgate diário (!mu-diario) com a memória de cálculo e o CD de casamento (claim) por raridade',
       tags: ['Usuário (Web)'],
       params: {
         type: 'object',
@@ -2613,7 +2613,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const nextStreakBonusAmount = Math.round(nextBaseMid * (nextStreakBonusPercent / 100));
 
       // Zinthos de Mineração: pool diária de roll + ganho atual por roll
-      const [miningPool, miningPreview] = await Promise.all([
+      const [miningPool, miningPreview, claimCooldownState] = await Promise.all([
         cooldownService.getRollPoolRemaining(userId).catch(() => ({
           poolLimit: config.ROLL_DAILY_POOL,
           remaining: config.ROLL_DAILY_POOL,
@@ -2622,7 +2622,27 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           exhausted: false,
         })),
         rollService.getRollRewardPreview(userId, { wishlistCount: dailyWishlistCount, lastDailyTx }).catch(() => null),
+        // CD de casamento (claim) por raridade: falha de Redis não derruba a aba inteira
+        cooldownService.getAllClaimCooldowns(userId).catch(() => null),
       ]);
+      // Shape completo por raridade (duração total + horário de liberação) para o card do Resumo
+      const claimCooldowns = claimCooldownState
+        ? {
+            active: claimCooldownState.active,
+            remainingSeconds: claimCooldownState.remainingSeconds,
+            byRarity: Object.fromEntries(
+              Object.entries(claimCooldownState.byRarity).map(([rarity, cd]) => [
+                rarity,
+                {
+                  active: cd.active,
+                  remainingSeconds: cd.remainingSeconds,
+                  retryAfter: cd.retryAfter ? cd.retryAfter.toISOString() : null,
+                  cooldownSeconds: cd.cooldownSeconds,
+                },
+              ])
+            ),
+          }
+        : null;
       const estimateForBase = (base: number) =>
         base
         + Math.round(base * (nextStreakBonusPercent / 100))
@@ -2712,6 +2732,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             pool: miningPool,
             preview: miningPreview,
           },
+          claimCooldowns,
           dailyReward: {
             claimedToday,
             claimedAt: claimedToday && lastDailyTx ? lastDailyTx.createdAt.toISOString() : null,

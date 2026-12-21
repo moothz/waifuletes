@@ -9474,7 +9474,7 @@ function renderHaremSummary(data) {
   renderMiningCard(data.mining);
 
   // 1. Timers de Reset
-  startSummaryCountdowns(data.dailyCycle?.secondsUntilReset, data.weeklyCycle?.secondsUntilReset);
+  startSummaryCountdowns(data.dailyCycle?.secondsUntilReset, data.weeklyCycle?.secondsUntilReset, data.claimCooldowns);
 
   // 2. Divórcios Diários e Diminishing Returns
   const divBadge = document.getElementById('summary-divorces-today-badge');
@@ -9525,6 +9525,9 @@ function renderHaremSummary(data) {
     }
     raritiesListEl.innerHTML = html;
   }
+
+  // 2.5. CD de casamento (claim) por raridade
+  renderClaimCooldownCard(data.claimCooldowns);
 
   // 3. Rolls da Semana & DR de Lendários
   const legDR = data.weeklyLegendaryDR || {};
@@ -9652,6 +9655,91 @@ function renderHaremSummary(data) {
   if (mRec) mRec.textContent = market.pendingOffersReceived || 0;
   const mSent = document.getElementById('summary-market-offers-sent');
   if (mSent) mSent.textContent = market.pendingOffersSent || 0;
+}
+
+// Renderiza o card "CD de Casamento por Raridade": restante em countdown
+// (decrementado por startSummaryCountdowns) ou "Disponível" com a duração
+// total do CD. Falha de Redis no backend chega como null → estado indisponível.
+function renderClaimCooldownCard(claimCooldowns) {
+  const listEl = document.getElementById('summary-claim-cooldown-list');
+  const badge = document.getElementById('summary-claim-cooldown-badge');
+  if (!listEl) return;
+
+  const rarityLabels = {
+    COMMON: { label: 'Comum', color: '#9ca3af', bg: 'rgba(156, 163, 175, 0.15)', border: '#4b5563' },
+    UNCOMMON: { label: 'Incomum', color: '#22c55e', bg: 'rgba(34, 197, 94, 0.15)', border: '#16a34a' },
+    RARE: { label: 'Raro', color: '#3b82f6', bg: 'rgba(59, 130, 246, 0.15)', border: '#2563eb' },
+    EPIC: { label: 'Épico', color: '#a855f7', bg: 'rgba(168, 85, 247, 0.15)', border: '#9333ea' },
+    LEGENDARY: { label: 'Lendário', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', border: '#d97706' },
+  };
+  const formatDuration = (seconds) => {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    if (total < 60) return `${total}s`;
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return `${m}m`;
+  };
+  const formatCountdown = (seconds) => {
+    const total = Math.max(0, Math.round(Number(seconds) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  if (!claimCooldowns || !claimCooldowns.byRarity) {
+    listEl.innerHTML = '<div style="color: var(--text-muted); font-style: italic; font-size: 12px;">CDs indisponíveis no momento. Tente atualizar o resumo.</div>';
+    if (badge) {
+      badge.textContent = 'Indisponível';
+      badge.style.background = '#6b7280';
+    }
+    return;
+  }
+
+  let activeCount = 0;
+  let html = '';
+  for (const [key, meta] of Object.entries(rarityLabels)) {
+    const info = claimCooldowns.byRarity[key] || { active: false, remainingSeconds: 0, cooldownSeconds: 0 };
+    const durationText = info.cooldownSeconds ? `CD total: ${formatDuration(info.cooldownSeconds)}` : '';
+    if (info.active) {
+      activeCount++;
+      const releaseText = info.retryAfter
+        ? `libera às ${new Date(info.retryAfter).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })} (BRT)`
+        : '';
+      const subText = [releaseText, durationText].filter(Boolean).join(' • ');
+      html += `
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: wrap; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span style="font-weight: 800; font-size: 12px; color: ${meta.color}; white-space: nowrap;">${meta.label}</span>
+            ${subText ? `<span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">${subText}</span>` : ''}
+          </div>
+          <span class="badge-tag" data-claim-cd="${key}" style="background: #f59e0b; color: #000; font-weight: 800; font-size: 11px; font-variant-numeric: tabular-nums;">${formatCountdown(info.remainingSeconds)}</span>
+        </div>
+      `;
+    } else {
+      html += `
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: wrap; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+            <span style="font-weight: 800; font-size: 12px; color: ${meta.color}; white-space: nowrap;">${meta.label}</span>
+            ${durationText ? `<span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">${durationText}</span>` : ''}
+          </div>
+          <span class="badge-tag" style="background: #22c55e; color: #fff; font-weight: 700; font-size: 11px;">Disponível</span>
+        </div>
+      `;
+    }
+  }
+  listEl.innerHTML = html;
+
+  if (badge) {
+    if (activeCount > 0) {
+      badge.textContent = `${activeCount} em CD`;
+      badge.style.background = '#f59e0b';
+    } else {
+      badge.textContent = 'Livre';
+      badge.style.background = '#22c55e';
+    }
+  }
 }
 
 // Renderiza o pity semanal no card "Casamentos & Harém":
@@ -9827,13 +9915,22 @@ function renderDailyRewardCard(daily) {
   }
 }
 
-function startSummaryCountdowns(dailySeconds, weeklySeconds) {
+function startSummaryCountdowns(dailySeconds, weeklySeconds, claimCooldowns) {
   if (summaryCountdownInterval) {
     clearInterval(summaryCountdownInterval);
   }
 
   let dSec = Math.max(0, parseInt(dailySeconds, 10) || 0);
   let wSec = Math.max(0, parseInt(weeklySeconds, 10) || 0);
+  // CD de casamento por raridade: restantes decrementados a cada tick
+  const claimRemaining = {};
+  if (claimCooldowns?.byRarity) {
+    for (const [rarity, info] of Object.entries(claimCooldowns.byRarity)) {
+      if (info?.active && Number(info.remainingSeconds) > 0) {
+        claimRemaining[rarity] = Math.round(Number(info.remainingSeconds));
+      }
+    }
+  }
 
   const updateDisplays = () => {
     const dailyEl = document.getElementById('summary-daily-reset-time');
@@ -9852,8 +9949,27 @@ function startSummaryCountdowns(dailySeconds, weeklySeconds) {
       weeklyEl.textContent = `${days}d ${hours}h ${minutes}m`;
     }
 
+    for (const [rarity, remaining] of Object.entries(claimRemaining)) {
+      const el = document.querySelector?.(`[data-claim-cd="${rarity}"]`);
+      if (!el) continue;
+      if (remaining <= 0) {
+        el.textContent = 'Disponível';
+        el.style.background = '#22c55e';
+        el.style.color = '#fff';
+        delete claimRemaining[rarity];
+      } else {
+        const h = Math.floor(remaining / 3600);
+        const m = Math.floor((remaining % 3600) / 60);
+        const s = remaining % 60;
+        el.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      }
+    }
+
     if (dSec > 0) dSec--;
     if (wSec > 0) wSec--;
+    for (const rarity of Object.keys(claimRemaining)) {
+      claimRemaining[rarity]--;
+    }
   };
 
   updateDisplays();

@@ -144,6 +144,7 @@ describe('👀 Filtros Cobiçados - Novos / Vistos (matchesHaremCard)', () => {
     expect(userHtml).toContain('<option value="COVETED_NEW">👀 Cobiçados - Novos</option>');
     expect(userHtml).toContain('<option value="COVETED_SEEN">👀 Cobiçados - Vistos</option>');
     expect(userHtml).not.toContain('value="COVETED"');
-    expect(userHtml).toMatch(/\/js\/user\.js\?v=20261221-cobicosos-novos-vistos"/);
+    expect(userHtml).toMatch(/\/js\/user\.js\?v=\d{8}-[\w-]+"/);
+    expect(userHtml).not.toContain('/js/user.js?v=20261220-feedbacks-210"');
   });
 });
