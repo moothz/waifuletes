@@ -108,17 +108,46 @@ function loadWaifinder(fetchImpl: any) {
 }
 
 describe('Waifinder — painel de Itens (feedback #85)', () => {
-  it('cabeçalho mostra "Itens" em ROLLING e "Harém" em Olhando', () => {
+  it('Harém é sempre o link de navegação; Itens é botão separado só em Rollando', () => {
     const { W, getEl } = loadWaifinder(async () => ({ ok: true, json: async () => SHOP_JSON }));
     W.updateHaremLinkButton();
     const link = getEl('waifinder-harem-link');
-    expect(link.innerHTML).toContain('🎒 Itens');
-    expect(link.title).toContain('consumíveis');
+    const itens = getEl('btn-waifinder-itens');
+    expect(link.innerHTML).toContain('💍 Harém');
+    expect(link.href).toBe('/user/pub-123?token=tok-teste');
+    expect(link.classList.contains('hidden')).toBe(false);
+    expect(itens.classList.contains('hidden')).toBe(false);
 
     W.mode = 'LOOKING';
     W.updateHaremLinkButton();
     expect(link.innerHTML).toContain('💍 Harém');
     expect(link.href).toBe('/user/pub-123?token=tok-teste');
+    expect(itens.classList.contains('hidden')).toBe(true);
+
+    // Sem autenticação, Itens fica oculto mesmo em Rollando.
+    W.mode = 'ROLLING';
+    W.token = '';
+    W.updateHaremLinkButton();
+    expect(itens.classList.contains('hidden')).toBe(true);
+  });
+
+  it('toggleItemsPanel avisa em vez de falhar em silêncio durante roll/casamento', () => {
+    const { W } = loadWaifinder(async () => ({ ok: true, json: async () => SHOP_JSON }));
+    const toasts: string[] = [];
+    W.showToast = (msg: string) => toasts.push(msg);
+    W.isRolling = true;
+    W.toggleItemsPanel();
+    expect(W.isItemsOpen).toBe(false);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toContain('roll/casamento');
+  });
+
+  it('HTML tem controles independentes: <a> de Harém e <button> de Itens sem href', () => {
+    const html = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
+    expect(html).toMatch(/<a id="waifinder-harem-link"[^>]*href="#"/);
+    expect(html).toMatch(/<button id="btn-waifinder-itens"[^>]*>/);
+    expect(html).not.toMatch(/<button id="btn-waifinder-itens"[^>]*href=/);
+    expect(html).toContain('?v=20261221-itens-harem-separados');
   });
 
   it('renderItemsPanel mostra Usar quando tem posse e Comprar quando não tem', async () => {
