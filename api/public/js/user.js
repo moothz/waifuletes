@@ -146,14 +146,12 @@ function matchesHaremCard(entry, searchText, rarityFilter) {
 
   if (rarityFilter) {
     const normFilter = rarityFilter.toUpperCase();
-    if (normFilter === 'COVETED') {
-      // Cobiças ativas = PENDING + SEEN (IGNORED não conta). O backend ainda não envia
-      // essa contagem (totalCovetsCount inclui IGNORED); enquanto activeCovetsCount não
-      // existir, só é possível usar as não vistas (PENDING).
-      const activeCovets = entry.activeCovetsCount !== undefined && entry.activeCovetsCount !== null
-        ? Number(entry.activeCovetsCount)
-        : Number(entry.unseenCovetsCount || 0);
-      if (!(activeCovets > 0)) return false;
+    if (normFilter === 'COVETED_NEW') {
+      // Novos = cobiças ainda não vistas (PENDING)
+      if (!(Number(entry.unseenCovetsCount || 0) > 0)) return false;
+    } else if (normFilter === 'COVETED_SEEN') {
+      // Vistos = cobiças já vistas (SEEN); IGNORED não conta em nenhum dos dois
+      if (!(Number(entry.seenCovetsCount || 0) > 0)) return false;
     } else {
       const r = (char.baseRarity || char.rarity || 'COMMON').toUpperCase();
       if (r !== normFilter) return false;
@@ -3137,7 +3135,8 @@ function haremEmptyHtml(text) {
 }
 
 const COLLECTION_LOCAL_RARITY_OPTIONS = [
-  { value: 'COVETED', label: '👀 Cobiçados' },
+  { value: 'COVETED_NEW', label: '👀 Cobiçados - Novos' },
+  { value: 'COVETED_SEEN', label: '👀 Cobiçados - Vistos' },
   { value: 'LEGENDARY', label: '⭐ Lendário' },
   { value: 'EPIC', label: '🟣 Épico' },
   { value: 'RARE', label: '🔵 Raro' },
@@ -3280,7 +3279,7 @@ function renderPrivateHarem(harem) {
   const searchText = (haremFilterState.search || '').trim();
   const rarityFilter = (haremFilterState.rarity || '').trim();
   const hasFilter = Boolean(searchText || rarityFilter);
-  const filterLabel = rarityFilter === 'COVETED' ? 'Cobiçados' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
+  const filterLabel = rarityFilter === 'COVETED_NEW' ? 'Cobiçados - Novos' : rarityFilter === 'COVETED_SEEN' ? 'Cobiçados - Vistos' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
   const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
   const matches = (e) => matchesHaremCard(e, searchText, rarityFilter);
   const navItems = [];
@@ -3720,7 +3719,7 @@ function renderPublicHarem(harem) {
   const searchText = (publicHaremFilterState.search || '').trim();
   const rarityFilter = (publicHaremFilterState.rarity || '').trim();
   const hasFilter = Boolean(searchText || rarityFilter);
-  const filterLabel = rarityFilter === 'COVETED' ? 'Cobiçados' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
+  const filterLabel = rarityFilter === 'COVETED_NEW' ? 'Cobiçados - Novos' : rarityFilter === 'COVETED_SEEN' ? 'Cobiçados - Vistos' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
   const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
   const matches = (e) => matchesHaremCard(e, searchText, rarityFilter);
   const navItems = [];
