@@ -192,4 +192,62 @@ describe('Harem Sorting — Soulmates e Raridades', () => {
       { claimedAt: 'desc' },
     ]);
   });
+
+  it('deve expor becameSoulmateAt (linha soulmates) com fallback claimedAt para 10+ chaves', async () => {
+    const becameAt = new Date('2026-12-10T20:00:00.000Z');
+    const claimedAt = new Date('2026-11-25T22:00:00.000Z');
+    const makeEntry = (id: string, characterId: string, keys: number) => ({
+      id,
+      characterId,
+      userId: 'user-1',
+      claimedAt,
+      claimedInGroup: 'group-1',
+      keys,
+      isFavorite: false,
+      isLocked: false,
+      note: null,
+      collectionId: null,
+      collection: null,
+      pinnedPhoto: null,
+      character: {
+        id: characterId,
+        name: `Personagem ${characterId}`,
+        series: 'Serie',
+        baseRarity: 'COMMON',
+        isMythic: false,
+        imageUrls: ['img.jpg'],
+        claimCount: 1,
+        _count: { wishlists: 0 },
+      },
+    });
+    const mockEntries = [
+      makeEntry('entry-soulmate-row', 'char-row', 12),
+      makeEntry('entry-soulmate-keys', 'char-keys', 10),
+      makeEntry('entry-plain', 'char-plain', 3),
+    ];
+    const mockPrisma: any = {
+      haremEntry: {
+        findMany: vi.fn().mockResolvedValue(mockEntries),
+        count: vi.fn().mockResolvedValue(mockEntries.length),
+      },
+      soulmate: {
+        findMany: vi.fn().mockResolvedValue([
+          { characterId: 'char-row', becameSoulmateAt: becameAt },
+        ]),
+      },
+    };
+    const mockCharService: any = {
+      formatImageUrl: vi.fn((_id, u) => u),
+      getRandomImageUrl: vi.fn((_id, imgs) => imgs?.[0] || ''),
+    };
+
+    const service = new HaremService(mockPrisma, mockCharService);
+    const result = await service.getUserHarem('user-1', 1, 20, 'keys');
+    const byId = new Map(result.data.map((d: any) => [d.id, d]));
+
+    expect(byId.get('entry-soulmate-row')!.becameSoulmateAt).toEqual(becameAt);
+    expect(byId.get('entry-soulmate-keys')!.becameSoulmateAt).toEqual(claimedAt);
+    expect(byId.get('entry-plain')!.becameSoulmateAt).toBeNull();
+    expect(byId.get('entry-plain')!.isSoulmate).toBe(false);
+  });
 });
