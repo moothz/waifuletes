@@ -303,21 +303,24 @@ export class CovetService {
    */
   async getHaremCovetCounts(
     ownerId: string
-  ): Promise<Record<string, { unseen: number; active: number; total: number }>> {
+  ): Promise<Record<string, { unseen: number; seen: number; active: number; total: number }>> {
     const covets = await this.prisma.characterCovet.findMany({
       where: { ownerId },
       select: { characterId: true, status: true },
     });
 
-    // unseen = PENDING; active = tudo que não foi ignorado (PENDING + SEEN); total inclui IGNORED
-    const map: Record<string, { unseen: number; active: number; total: number }> = {};
+    // unseen = PENDING; seen = SEEN; active = tudo que não foi ignorado (PENDING + SEEN); total inclui IGNORED
+    const map: Record<string, { unseen: number; seen: number; active: number; total: number }> = {};
     for (const c of covets) {
       if (!map[c.characterId]) {
-        map[c.characterId] = { unseen: 0, active: 0, total: 0 };
+        map[c.characterId] = { unseen: 0, seen: 0, active: 0, total: 0 };
       }
       map[c.characterId].total++;
       if (c.status === CovetStatus.PENDING) {
         map[c.characterId].unseen++;
+      }
+      if (c.status === CovetStatus.SEEN) {
+        map[c.characterId].seen++;
       }
       if (c.status !== CovetStatus.IGNORED) {
         map[c.characterId].active++;
