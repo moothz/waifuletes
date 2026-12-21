@@ -3924,7 +3924,9 @@ async function submitAssignCollection() {
       closeModal('modal-assign-collection');
       loadUserData();
     } else {
-      Api.showToast(res?.error?.message || 'Falha ao mover personagem.', '❌');
+      // Erro da API (ex.: 409 ALREADY_IN_COLLECTION): exibe a mensagem do
+      // servidor e mantém o modal aberto — nunca tratar como sucesso.
+      Api.showToast(res?.error?.message || res?.message || 'Falha ao mover personagem.', '❌');
     }
   } catch (err) {
     Api.showToast('Erro de comunicação.', '❌');

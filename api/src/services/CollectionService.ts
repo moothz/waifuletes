@@ -538,6 +538,14 @@ export class CollectionService {
       throw new DomainError('MYTHIC_CANNOT_BE_IN_COLLECTION', 'Personagens míticos não podem ser colocados em coleções/pastas.', 400);
     }
 
+    if (haremEntry.collectionId === collection.id) {
+      throw new DomainError(
+        'ALREADY_IN_COLLECTION',
+        `${haremEntry.character.name} já está nesta coleção ("${collection.name}").`,
+        409,
+      );
+    }
+
     await this.prisma.haremEntry.update({
       where: { id: haremEntry.id },
       data: { collectionId: collection.id },
