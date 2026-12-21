@@ -414,6 +414,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         const enrichedHarem = (haremResult?.data ?? [] as HaremEntryLike[]).map((item) => ({
           ...item,
           unseenCovetsCount: covetCountsMap[item.character.id]?.unseen || 0,
+          seenCovetsCount: covetCountsMap[item.character.id]?.seen || 0,
           totalCovetsCount: covetCountsMap[item.character.id]?.total || 0,
           activeCovetsCount: covetCountsMap[item.character.id]?.active || 0,
         }));
@@ -497,6 +498,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const visibleEntries = haremResult.data.filter((item) => !item.collection?.isPrivate);
 
       // Visualização pública: proteção estrita de PII (omite claimedInGroup, notas privadas e IDs internos)
+      // Só contagens agregadas de cobiça (sem quem cobiçou) para os filtros Cobiçados - Novos/Vistos
+      const covetCountsMap = await covetService.getHaremCovetCounts(user.id);
       const publicHarem = visibleEntries.map((item) => ({
         id: item.id,
         character: {
@@ -520,6 +523,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         equippedBorderId: item.equippedBorderId || null,
         borderOrnamentOff: Boolean(item.borderOrnamentOff),
         equippedBorder: item.equippedBorder || null,
+        unseenCovetsCount: covetCountsMap[item.character.id]?.unseen || 0,
+        seenCovetsCount: covetCountsMap[item.character.id]?.seen || 0,
+        totalCovetsCount: covetCountsMap[item.character.id]?.total || 0,
+        activeCovetsCount: covetCountsMap[item.character.id]?.active || 0,
       }));
 
       // Busca os classificados ativos deste usuário para a aba pública de classificados
@@ -636,6 +643,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           const data = result.data.map((item) => ({
             ...item,
             unseenCovetsCount: covetCountsMap[item.character.id]?.unseen || 0,
+            seenCovetsCount: covetCountsMap[item.character.id]?.seen || 0,
             totalCovetsCount: covetCountsMap[item.character.id]?.total || 0,
             activeCovetsCount: covetCountsMap[item.character.id]?.active || 0,
           }));

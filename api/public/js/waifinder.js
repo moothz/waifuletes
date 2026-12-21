@@ -285,10 +285,9 @@ const Waifinder = {
     document.getElementById('btn-waifinder-mute')?.addEventListener('click', () => WaifinderAudio.toggleMute());
     document.getElementById('btn-waifinder-mode')?.addEventListener('click', () => this.toggleMode());
 
-    // Em modo Rollando, o botão do Harém vira "Itens" (consumíveis); em Olhando, volta ao Harém.
-    document.getElementById('waifinder-harem-link')?.addEventListener('click', (e) => {
-      if (this.mode !== 'ROLLING') return;
-      e.preventDefault();
+    // Botão de Itens é um controle próprio (só em Rollando + autenticado);
+    // o link de Harém sempre navega para /user/... — nunca troca de rótulo.
+    document.getElementById('btn-waifinder-itens')?.addEventListener('click', () => {
       this.toggleItemsPanel();
     });
 
@@ -645,24 +644,29 @@ const Waifinder = {
 
   updateHaremLinkButton() {
     const link = document.getElementById('waifinder-harem-link');
-    if (!link) return;
-    if (this.mode === 'ROLLING') {
-      if (!this.isAuthenticated()) return;
-      link.innerHTML = '🎒 Itens';
-      link.title = 'Ver seus consumíveis (Jogo de Dados e Areias do Tempo)';
-      link.setAttribute('aria-label', 'Itens');
-    } else {
+    if (link) {
+      // Harém é sempre o link de navegação — nunca vira "Itens".
       if (this.userData?.publicId) {
         link.href = `/user/${this.userData.publicId}${this.token ? `?token=${encodeURIComponent(this.token)}` : ''}`;
       }
       link.innerHTML = '💍 Harém';
       link.title = 'Voltar ao Meu Harém';
       link.setAttribute('aria-label', 'Meu Harém');
+      link.classList.toggle('hidden', !this.userData?.publicId);
+    }
+    const itensBtn = document.getElementById('btn-waifinder-itens');
+    if (itensBtn) {
+      // Itens só existe em Rollando, autenticado; oculto em Olhando.
+      itensBtn.classList.toggle('hidden', !(this.mode === 'ROLLING' && this.isAuthenticated()));
     }
   },
 
   toggleItemsPanel() {
-    if (this.mode !== 'ROLLING' || this.isRolling || this.isMarrying) return;
+    if (this.mode !== 'ROLLING') return;
+    if (this.isRolling || this.isMarrying) {
+      this.showToast('Aguarde o roll/casamento terminar para abrir seus itens.', '⏳');
+      return;
+    }
     if (!this.isAuthenticated()) {
       this.showAuthPrompt('Conecte sua conta para usar seus consumíveis!');
       return;
@@ -1264,11 +1268,7 @@ const Waifinder = {
             this.loadRollHistory();
           }
 
-          const haremLink = document.getElementById('waifinder-harem-link');
-          if (haremLink) {
-            haremLink.href = `/user/${this.userData.publicId}${this.token ? `?token=${encodeURIComponent(this.token)}` : ''}`;
-            haremLink.classList.remove('hidden');
-          }
+          this.updateHaremLinkButton();
         }
 
         if (this.mode === 'LOOKING') {

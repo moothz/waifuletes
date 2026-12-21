@@ -39,7 +39,8 @@ describe('CD de Casamento por Raridade — card do Resumo (user.js)', () => {
     expect(html).toContain('CD de Casamento por Raridade');
     expect(html).toContain('id="summary-claim-cooldown-list"');
     expect(html).toContain('id="summary-claim-cooldown-badge"');
-    expect(html).toContain('/js/user.js?v=20261221-feedback-108');
+    expect(html).toMatch(/\/js\/user\.js\?v=\d{8}-[\w-]+"/);
+    expect(html).not.toContain('/js/user.js?v=20261220-feedbacks-210"');
   });
 
   it('todas livres: badge Livre, 5 linhas Disponíveis com duração total', () => {

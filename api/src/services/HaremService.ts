@@ -91,11 +91,14 @@ export class HaremService {
       }),
       this.prisma.soulmate.findMany({
         where: { userId },
-        select: { characterId: true },
+        select: { characterId: true, becameSoulmateAt: true },
       }),
     ]);
 
     const soulmateSet = new Set(soulmateRecords.map((s) => s.characterId));
+    const soulmateBecameAtByCharacterId = new Map(
+      soulmateRecords.map((s) => [s.characterId, s.becameSoulmateAt])
+    );
 
     const data = entries.map((e) => {
       const { _count, ...charRest } = e.character;
@@ -119,6 +122,11 @@ export class HaremService {
           ? { id: e.equippedBorder.id, name: e.equippedBorder.name, config: e.equippedBorder.config }
           : null,
         isSoulmate: (e.keys ?? 1) >= 10 || soulmateSet.has(e.characterId),
+        // Soulmate só por 10+ chaves (sem linha em `soulmates`) usa `claimedAt`,
+        // espelhando o fallback de `getSoulmates`.
+        becameSoulmateAt:
+          soulmateBecameAtByCharacterId.get(e.characterId) ??
+          ((e.keys ?? 1) >= 10 ? e.claimedAt : null),
         character: {
           ...charRest,
           wishlistCount: _count?.wishlists ?? 0,
