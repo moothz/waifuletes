@@ -1,13 +1,40 @@
 import { FastifyPluginAsync } from 'fastify';
 import { HaremService } from '../../services/HaremService.js';
 import { CharacterService } from '../../services/CharacterService.js';
+import { UserLabelService } from '../../services/UserLabelService.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 
 export const privateHaremRoutes: FastifyPluginAsync = async (fastify) => {
   const characterService = new CharacterService(fastify.prisma);
   const haremService = new HaremService(fastify.prisma, characterService);
+  const labelService = new UserLabelService(fastify.prisma);
 
   fastify.addHook('preHandler', verifyApiKey);
+
+  // Acesso compartilhado por etiqueta: o bot consulta se `viewerId` tem
+  // uma etiqueta (ligada) aplicada pelo dono `userId` do harém alvo.
+  fastify.get('/harem/:userId/shared-access', {
+    schema: {
+      description: 'Indica se o visualizador tem etiqueta compartilhada do dono (pode ver harém privado)',
+      tags: ['Harém & Coleção (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        properties: { userId: { type: 'string' } },
+      },
+      querystring: {
+        type: 'object',
+        required: ['viewerId'],
+        additionalProperties: false,
+        properties: { viewerId: { type: 'string', minLength: 1 } },
+      },
+    },
+    handler: async (request) => {
+      const { userId } = request.params as { userId: string };
+      const { viewerId } = request.query as { viewerId: string };
+      return { success: true, data: { hasSharedAccess: await labelService.hasSharedHaremAccess(userId, viewerId) } };
+    },
+  });
 
   fastify.get('/harem/:userId', {
     schema: {

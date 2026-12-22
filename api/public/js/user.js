@@ -11087,6 +11087,21 @@ async function searchUsersForLabels(query) {
   }
 }
 
+/** Olho da etiqueta: liga/desliga o acesso compartilhado (padrão off). */
+async function toggleLabelShare(labelId) {
+  if (!labelId || !userSessionToken || !userPublicId) return;
+  const labelObj = (userLabelsCache.labels || []).find(l => l.id === labelId);
+  if (!labelObj) return;
+  const next = !labelObj.canViewPrivateHarem;
+  const res = await Api.patch(`${labelsApiBase()}/${encodeURIComponent(labelId)}?token=${encodeURIComponent(userSessionToken)}`, { token: userSessionToken, canViewPrivateHarem: next });
+  if (res?.success) {
+    Api.showToast(next ? 'Etiqueta compartilhada: quem tem ela vê seu harém mesmo privado.' : 'Etiqueta privada: quem tem ela não vê mais seu harém privado.', '👁️');
+    await loadUserLabels();
+  } else {
+    Api.showToast(res?.error?.message || 'Falha ao alternar o compartilhamento.', '❌');
+  }
+}
+
 function renderUserLabels() {
   const counter = document.getElementById('labels-counter');
   const list = document.getElementById('labels-list');
@@ -11112,11 +11127,13 @@ function renderUserLabels() {
       return `<div class="labels-row" data-label-id="${escapeHtml(l.id)}">
         <span class="labels-swatch" style="background: ${escapeHtml(l.color)};"></span>
         <span class="labels-row-name" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>
+        <button type="button" class="btn-retro btn-sm labels-share-toggle ${l.canViewPrivateHarem ? 'is-on' : ''}" data-action="labels-toggle-share" data-can-view="${l.canViewPrivateHarem ? '1' : '0'}" aria-pressed="${l.canViewPrivateHarem ? 'true' : 'false'}" title="${l.canViewPrivateHarem ? 'Compartilhada: quem tem esta etiqueta vê seu harém mesmo privado — clique para desligar' : 'Privada: clique para quem tem esta etiqueta ver seu harém mesmo privado'}"><i class="fas ${l.canViewPrivateHarem ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-edit" title="Renomear/recolorar"><i class="fas fa-pen"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-delete" title="Apagar etiqueta"><i class="fas fa-trash"></i></button>
       </div>`;
     }).join('');
     bindDataActions(list, {
+      'labels-toggle-share': (e, el) => toggleLabelShare(el.dataset.labelId || el.closest('.labels-row')?.dataset.labelId),
       'labels-edit': (e, el) => {
         labelsEditingId = el.dataset.labelId || el.closest('.labels-row')?.dataset.labelId || null;
         renderUserLabels();
