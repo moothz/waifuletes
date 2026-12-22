@@ -43,6 +43,100 @@ export interface ShopListResult {
   equippedBackgroundId: string | null;
 }
 
+export type BorderBulkMode = 'auto' | 'assign' | 'clear';
+
+export interface BorderBulkOptions {
+  scope?: 'harem' | 'collection';
+  collectionId?: string | null;
+  mode: BorderBulkMode;
+  itemId?: string | null;
+  characterIds?: string[];
+  dryRun?: boolean;
+}
+
+export interface BorderBulkAssignment {
+  characterId: string;
+  itemId: string;
+  characterName?: string;
+  itemName?: string;
+}
+
+const BORDER_RARITY_ORDER: Record<string, number> = {
+  COMMON: 0,
+  UNCOMMON: 1,
+  RARE: 2,
+  EPIC: 3,
+  LEGENDARY: 4,
+};
+
+export function borderTierOf(item: { config?: unknown }): number {
+  const tier = (item.config as { tier?: unknown } | null | undefined)?.tier;
+  return Number.isInteger(tier) && (tier as number) >= 0 ? (tier as number) : 0;
+}
+
+export function compareBorderCandidates(
+  a: { config?: unknown; price: number; name: string; id: string },
+  b: { config?: unknown; price: number; name: string; id: string }
+): number {
+  const byTier = borderTierOf(b) - borderTierOf(a);
+  if (byTier !== 0) return byTier;
+  if (b.price !== a.price) return b.price - a.price;
+  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}
+
+export interface BorderCandidateEntry {
+  characterId: string;
+  keys: number;
+  claimedAt?: Date | string | null;
+  character: { id: string; name: string; baseRarity: string; isMythic: boolean };
+}
+
+export function compareHaremBorderCandidates(a: BorderCandidateEntry, b: BorderCandidateEntry): number {
+  const byRarity = (BORDER_RARITY_ORDER[b.character.baseRarity] ?? 0) - (BORDER_RARITY_ORDER[a.character.baseRarity] ?? 0);
+  if (byRarity !== 0) return byRarity;
+  if (b.keys !== a.keys) return b.keys - a.keys;
+  const aTime = a.claimedAt ? new Date(a.claimedAt).getTime() : 0;
+  const bTime = b.claimedAt ? new Date(b.claimedAt).getTime() : 0;
+  if (aTime !== bTime) return aTime - bTime;
+  return a.characterId.localeCompare(b.characterId);
+}
+
+export function planAutoBorderAssignments(
+  entries: BorderCandidateEntry[],
+  ownedBorders: Array<{ item: { id: string; name: string; price: number; config?: unknown }; quantity: number }>,
+  equippedOutsideScope: Map<string, number>
+): { assignments: BorderBulkAssignment[]; skippedMythic: string[]; unassigned: string[] } {
+  const skippedMythic: string[] = [];
+  const eligible = entries
+    .filter((entry) => {
+      if (entry.character.isMythic) {
+        skippedMythic.push(entry.characterId);
+        return false;
+      }
+      return true;
+    })
+    .sort(compareHaremBorderCandidates);
+
+  const slots: string[] = [];
+  const sortedBorders = [...ownedBorders].sort((a, b) => compareBorderCandidates(a.item, b.item));
+  for (const { item, quantity } of sortedBorders) {
+    const available = Math.max(0, quantity - (equippedOutsideScope.get(item.id) ?? 0));
+    for (let i = 0; i < available; i++) slots.push(item.id);
+  }
+
+  const assignments: BorderBulkAssignment[] = [];
+  const unassigned: string[] = [];
+  eligible.forEach((entry, index) => {
+    const itemId = slots[index];
+    if (itemId) {
+      assignments.push({ characterId: entry.characterId, itemId, characterName: entry.character.name });
+    } else {
+      unassigned.push(entry.characterId);
+    }
+  });
+  return { assignments, skippedMythic, unassigned };
+}
+
 export class ShopService {
   constructor(
     private prisma: PrismaClient,
@@ -1107,6 +1201,239 @@ export class ShopService {
         );
 
         return { characterId, equippedBorderId: item.id, equippedBorder: item };
+      }
+    );
+  }
+
+  async equipBordersBulk(userId: string, opts: BorderBulkOptions) {
+    return withBusinessSpan(
+      'shop equip_borders_bulk',
+      {
+        'waifu.user.id': userIdAttr(userId),
+        'waifu.shop.bulk_mode': opts.mode,
+        'waifu.shop.bulk_scope': opts.scope ?? 'harem',
+      },
+      async () => {
+        const mode = opts.mode;
+        if (!['auto', 'assign', 'clear'].includes(mode)) {
+          throw new DomainError('INVALID_BORDER_BULK_MODE', 'Modo de equipação em massa inválido.', 400);
+        }
+        const scope = opts.scope === 'collection' ? 'collection' : 'harem';
+        const dryRun = Boolean(opts.dryRun);
+        const collectionId = scope === 'collection' ? opts.collectionId ?? null : null;
+
+        if (scope === 'collection') {
+          if (!collectionId) {
+            throw new DomainError('COLLECTION_REQUIRED', 'Informe a coleção para este escopo.', 400);
+          }
+          const col = await this.prisma.userCollection.findFirst({
+            where: { id: collectionId, userId },
+            select: { id: true },
+          });
+          if (!col) {
+            throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
+          }
+        }
+
+        const dedupedCharacterIds = [...new Set((opts.characterIds ?? []).filter((id) => typeof id === 'string' && id.length > 0))];
+
+        const scopeWhere = scope === 'collection' ? { collectionId: collectionId as string } : {};
+
+        const buildResult = (
+          plan: {
+            assignments: BorderBulkAssignment[];
+            skippedMythic: string[];
+            skippedNotFound?: string[];
+            unassigned?: string[];
+          },
+          cleared: number
+        ) => {
+          setAttrs({
+            'waifu.shop.bulk_applied': plan.assignments.length,
+            'waifu.shop.bulk_cleared': cleared,
+            'waifu.shop.bulk_skipped_mythic': plan.skippedMythic.length,
+            'waifu.shop.bulk_unassigned': plan.unassigned?.length ?? 0,
+          });
+          return {
+            mode,
+            scope,
+            collectionId,
+            dryRun,
+            applied: mode === 'clear' ? cleared : plan.assignments.length,
+            assignments: plan.assignments,
+            cleared,
+            skippedMythic: plan.skippedMythic,
+            skippedNotFound: plan.skippedNotFound ?? [],
+            unassigned: plan.unassigned ?? [],
+          };
+        };
+
+        if (mode === 'clear') {
+          const where: Prisma.HaremEntryWhereInput = {
+            userId,
+            equippedBorderId: { not: null },
+            ...(dedupedCharacterIds.length > 0 ? { characterId: { in: dedupedCharacterIds } } : scopeWhere),
+          };
+          if (dryRun) {
+            const count = await this.prisma.haremEntry.count({ where });
+            return buildResult({ assignments: [], skippedMythic: [] }, count);
+          }
+          const cleared = await withTxSpans('shop equip_borders_bulk clear tx', (inTx) =>
+            this.prisma.$transaction((tx) =>
+              inTx(async () => {
+                const res = await tx.haremEntry.updateMany({
+                  where,
+                  data: { equippedBorderId: null, borderOrnamentOff: false },
+                });
+                return res.count;
+              })
+            )
+          );
+          return buildResult({ assignments: [], skippedMythic: [] }, cleared);
+        }
+
+        if (mode === 'assign') {
+          if (!opts.itemId) {
+            throw new DomainError('BORDER_ITEM_REQUIRED', 'Informe a borda a equipar.', 400);
+          }
+          if (dedupedCharacterIds.length === 0) {
+            throw new DomainError('NO_CHARACTERS_SELECTED', 'Selecione ao menos um personagem.', 400);
+          }
+          const item = await this.prisma.shopItem.findUnique({ where: { id: opts.itemId } });
+          if (!item || item.category !== ShopItemCategory.BORDER) {
+            throw new DomainError('INVALID_BORDER_ITEM', 'Borda inválida ou não encontrada.', 404);
+          }
+
+          const runAssign = async (db: PrismaClient | Prisma.TransactionClient) => {
+            const entries = await db.haremEntry.findMany({
+              where: { userId, characterId: { in: dedupedCharacterIds } },
+              include: { character: { select: { id: true, name: true, isMythic: true } } },
+            });
+            const foundIds = new Set(entries.map((e) => e.characterId));
+            const skippedNotFound = dedupedCharacterIds.filter((id) => !foundIds.has(id));
+            const skippedMythic: string[] = [];
+            const eligible = entries.filter((e) => {
+              if (e.character.isMythic) {
+                skippedMythic.push(e.characterId);
+                return false;
+              }
+              return true;
+            });
+            const alreadyEquippedIds = new Set(
+              eligible.filter((e) => e.equippedBorderId === item.id).map((e) => e.characterId)
+            );
+            const toAssign = eligible.filter((e) => !alreadyEquippedIds.has(e.characterId));
+
+            const inv = await db.userInventory.findUnique({
+              where: { userId_itemId: { userId, itemId: item.id } },
+              select: { quantity: true },
+            });
+            if (!inv || inv.quantity < 1) {
+              throw new DomainError('ITEM_NOT_OWNED', 'Você não possui esta borda no seu inventário.', 403);
+            }
+            const equippedOutside = await db.haremEntry.count({
+              where: {
+                userId,
+                equippedBorderId: item.id,
+                characterId: { notIn: eligible.map((e) => e.characterId) },
+              },
+            });
+            if (equippedOutside + toAssign.length > inv.quantity) {
+              throw new DomainError(
+                'BORDER_ALL_COPIES_EQUIPPED',
+                `Todas as suas ${inv.quantity} cópia(s) desta borda já estão equipadas ou em uso. Selecione menos personagens ou compre outra unidade.`,
+                409
+              );
+            }
+
+            const assignments: BorderBulkAssignment[] = toAssign.map((e) => ({
+              characterId: e.characterId,
+              itemId: item.id,
+              characterName: e.character.name,
+              itemName: item.name,
+            }));
+            if (dryRun) return { assignments, skippedMythic, skippedNotFound };
+            if (toAssign.length > 0) {
+              await db.haremEntry.updateMany({
+                where: { id: { in: toAssign.map((e) => e.id) } },
+                data: { equippedBorderId: item.id, borderOrnamentOff: false },
+              });
+            }
+            return { assignments, skippedMythic, skippedNotFound };
+          };
+
+          if (dryRun) {
+            return buildResult(await runAssign(this.prisma), 0);
+          }
+          const plan = await withTxSpans('shop equip_borders_bulk assign tx', (inTx) =>
+            this.prisma.$transaction((tx) => inTx(async () => runAssign(tx)))
+          );
+          return buildResult(plan, 0);
+        }
+
+        // mode === 'auto'
+        const runAuto = async (db: PrismaClient | Prisma.TransactionClient) => {
+          const entries = await db.haremEntry.findMany({
+            where: { userId, ...scopeWhere },
+            include: { character: { select: { id: true, name: true, baseRarity: true, isMythic: true } } },
+          });
+          const owned = await db.userInventory.findMany({
+            where: { userId, quantity: { gt: 0 }, item: { category: ShopItemCategory.BORDER } },
+            include: { item: true },
+          });
+          const equippedOutsideScope = new Map<string, number>();
+          if (scope === 'collection') {
+            const groups = await db.haremEntry.groupBy({
+              by: ['equippedBorderId'],
+              where: {
+                userId,
+                equippedBorderId: { not: null },
+                OR: [{ collectionId: { not: collectionId as string } }, { collectionId: null }],
+              },
+              _count: { _all: true },
+            });
+            for (const g of groups) {
+              if (g.equippedBorderId) equippedOutsideScope.set(g.equippedBorderId, g._count._all);
+            }
+          }
+          const plan = planAutoBorderAssignments(
+            entries,
+            owned.map((inv) => ({ item: inv.item, quantity: inv.quantity })),
+            equippedOutsideScope
+          );
+          const itemNameById = new Map(owned.map((inv) => [inv.itemId, inv.item.name]));
+          const enriched = plan.assignments.map((a) => ({ ...a, itemName: itemNameById.get(a.itemId) }));
+          const cleared = entries.filter((e) => e.equippedBorderId !== null).length;
+          if (dryRun) {
+            return { ...plan, assignments: enriched, cleared };
+          }
+          if (entries.length > 0) {
+            await db.haremEntry.updateMany({
+              where: { id: { in: entries.map((e) => e.id) } },
+              data: { equippedBorderId: null, borderOrnamentOff: false },
+            });
+          }
+          const entryIdByCharacter = new Map(entries.map((e) => [e.characterId, e.id]));
+          for (const assignment of enriched) {
+            const entryId = entryIdByCharacter.get(assignment.characterId);
+            if (entryId) {
+              await db.haremEntry.update({
+                where: { id: entryId },
+                data: { equippedBorderId: assignment.itemId, borderOrnamentOff: false },
+              });
+            }
+          }
+          return { ...plan, assignments: enriched, cleared };
+        };
+
+        if (dryRun) {
+          const result = await runAuto(this.prisma);
+          return buildResult(result, result.cleared);
+        }
+        const result = await withTxSpans('shop equip_borders_bulk auto tx', (inTx) =>
+          this.prisma.$transaction((tx) => inTx(async () => runAuto(tx)))
+        );
+        return buildResult(result, result.cleared);
       }
     );
   }

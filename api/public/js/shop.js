@@ -27,6 +27,10 @@
 
   let activeChooseBorderCharId = null;
   let activeUpgradeItem = null;
+  let activeApplyBorderEntry = null;
+  const applyBorderSelected = new Set();
+  let bulkBordersMode = 'auto';
+  let bulkBordersPhase = 'preview';
 
   const BG_TYPE_META = {
     solid: { label: 'Cor Sólida', badge: '🎨 Sólido' },
@@ -738,16 +742,23 @@
               <div class="card-name">${esc(item.name)}</div>
               <div class="card-series" style="white-space:normal;font-size:11px;">${esc(item.description || '')}</div>
               ${eqNames ? `<div style="margin-top:6px;">${eqNames}</div>` : '<div style="font-size:11px;color:var(--text-muted);margin-top:6px;">Nenhuma personagem equipada</div>'}
+              <div class="card-actions" style="margin-top:8px;">
+                <button type="button" class="btn-retro btn-sm btn-gold" style="width:100%;font-weight:800;" data-apply-border="1">🎯 Aplicar em...</button>
+              </div>
             </div>
           `;
           card.querySelectorAll('[data-unequip-char]').forEach((btn) => {
             btn.addEventListener('click', () => equipBorderOnCharacter(btn.dataset.unequipChar, null));
           });
+          card.querySelector('[data-apply-border]')?.addEventListener('click', () => openApplyBorderModal(entry));
           borderGrid.appendChild(card);
         });
       }
     }
   }
+
+  document.getElementById('btn-bulk-borders-auto').onclick = () => openBulkBordersModal('auto');
+  document.getElementById('btn-bulk-borders-clear').onclick = () => openBulkBordersModal('clear');
 
   async function equipBackgroundItem(itemId) {
     const token = getToken();
@@ -926,6 +937,250 @@
       });
       listEl.appendChild(row);
     });
+  }
+
+  // ==================== BORDAS EM MASSA (auto / assign / clear) ====================
+
+  const BULK_RARITY_ORDER = { LEGENDARY: 4, EPIC: 3, RARE: 2, UNCOMMON: 1, COMMON: 0 };
+
+  async function bulkBordersRequest(payload) {
+    const token = getToken();
+    if (!token) throw new Error('Sessão expirada.');
+    const res = await fetch('/api/web/user/shop/equip-borders-bulk', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, ...payload }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erro ao aplicar bordas em massa.');
+    return json.data;
+  }
+
+  function borderBulkCollections() {
+    return typeof userSessionData !== 'undefined' && Array.isArray(userSessionData?.collections)
+      ? userSessionData.collections
+      : [];
+  }
+
+  function haremEntriesForBorders() {
+    if (typeof haremEntryCache !== 'undefined' && haremEntryCache.size > 0) {
+      return Array.from(haremEntryCache.values());
+    }
+    return typeof userSessionData !== 'undefined' && Array.isArray(userSessionData?.harem) ? userSessionData.harem : [];
+  }
+
+  function sortedBorderCandidates(entries) {
+    return entries
+      .map((e) => ({
+        characterId: e.character?.id || e.characterId,
+        keys: e.keys || 1,
+        collectionId: e.collectionId || null,
+        equippedBorderId: e.equippedBorderId || null,
+        character: e.character,
+      }))
+      .filter((e) => e.character && e.characterId)
+      .sort((a, b) => {
+        const byRarity = (BULK_RARITY_ORDER[b.character.baseRarity] ?? 0) - (BULK_RARITY_ORDER[a.character.baseRarity] ?? 0);
+        if (byRarity !== 0) return byRarity;
+        return (b.keys || 1) - (a.keys || 1);
+      });
+  }
+
+  function refreshAfterBulkBorders() {
+    if (typeof closeModal === 'function') {
+      closeModal('modal-apply-border');
+      closeModal('modal-bulk-borders');
+    }
+    if (typeof loadUserHarem === 'function') loadUserHarem(true);
+    if (inventoryState.loaded) loadInventoryTab();
+    if (shopState.loaded) loadShopTab();
+  }
+
+  // --- "Aplicar em..." no card da borda do inventário ---
+
+  function openApplyBorderModal(entry) {
+    activeApplyBorderEntry = entry;
+    applyBorderSelected.clear();
+    (entry.equippedCharacters || []).forEach((c) => applyBorderSelected.add(c.id));
+    const titleEl = document.getElementById('apply-border-modal-title');
+    if (titleEl) titleEl.textContent = `🎯 Aplicar ${entry.item.name}`;
+    const scopeEl = document.getElementById('apply-border-scope');
+    if (scopeEl) {
+      scopeEl.innerHTML = '<option value="all">Todas as coleções</option><option value="__none__">Sem coleção</option>'
+        + borderBulkCollections().map((c) => `<option value="${esc(c.id)}">${esc(c.name || 'Coleção')}</option>`).join('');
+      scopeEl.onchange = () => renderApplyBorderList();
+    }
+    const searchEl = document.getElementById('apply-border-search');
+    if (searchEl) {
+      searchEl.value = '';
+      searchEl.oninput = () => renderApplyBorderList();
+    }
+    document.getElementById('btn-apply-border-select-visible').onclick = () => {
+      applyBorderVisibleEntries().forEach((e) => { if (!e.character.isMythic) applyBorderSelected.add(e.characterId); });
+      renderApplyBorderList();
+    };
+    document.getElementById('btn-apply-border-clear-selection').onclick = () => {
+      applyBorderSelected.clear();
+      renderApplyBorderList();
+    };
+    document.getElementById('btn-apply-border-confirm').onclick = confirmApplyBorder;
+    if (typeof openModal === 'function') openModal('modal-apply-border');
+    renderApplyBorderList();
+  }
+
+  function applyBorderVisibleEntries() {
+    const scope = document.getElementById('apply-border-scope')?.value || 'all';
+    const q = (document.getElementById('apply-border-search')?.value || '').trim().toLowerCase();
+    return sortedBorderCandidates(haremEntriesForBorders()).filter((e) => {
+      if (scope !== 'all' && (scope === '__none__' ? e.collectionId : e.collectionId !== scope)) return false;
+      if (q && !e.character.name.toLowerCase().includes(q) && !(e.character.series || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function renderApplyBorderList() {
+    const listEl = document.getElementById('apply-border-list');
+    const summaryEl = document.getElementById('apply-border-summary');
+    if (!listEl || !activeApplyBorderEntry) return;
+    const visible = applyBorderVisibleEntries();
+    const entry = activeApplyBorderEntry;
+    const free = entry.availableCount ?? 0;
+    const already = (entry.equippedCharacters || []).length;
+    if (summaryEl) {
+      summaryEl.textContent = `${applyBorderSelected.size} selecionado(s) • ${free} livre(s) / ${entry.quantity} (já equipada em ${already})`;
+    }
+    if (visible.length === 0) {
+      listEl.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);">Nenhum personagem neste filtro.</div>';
+      return;
+    }
+    listEl.innerHTML = '';
+    visible.forEach((e) => {
+      const isMythic = Boolean(e.character.isMythic);
+      const checked = applyBorderSelected.has(e.characterId);
+      const row = document.createElement('label');
+      row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--border-color,#2d241e);border-radius:6px;background:var(--bg-card-subtle,rgba(0,0,0,0.03));';
+      row.innerHTML = `
+        <input type="checkbox" ${checked ? 'checked' : ''} ${isMythic ? 'disabled' : ''} style="width:18px;height:18px;flex-shrink:0;">
+        <img src="${esc(e.character.imageUrl || '/media/characters/default.jpg')}" alt="" style="width:34px;height:44px;object-fit:cover;border-radius:4px;border:1px solid #000;flex-shrink:0;">
+        <span style="min-width:0;flex:1;">
+          <span style="display:block;font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(e.character.name)} ${e.equippedBorderId === entry.item.id ? '✅' : ''}</span>
+          <span style="display:block;font-size:11px;color:var(--text-muted);">${RARITY_LABELS[e.character.baseRarity] || e.character.baseRarity} • 🔑 ${e.keys || 1}/10${isMythic ? ' • mítico (sem borda comum)' : ''}</span>
+        </span>`;
+      const checkbox = row.querySelector('input');
+      if (checkbox && !isMythic) {
+        checkbox.addEventListener('change', () => {
+          if (checkbox.checked) applyBorderSelected.add(e.characterId);
+          else applyBorderSelected.delete(e.characterId);
+          renderApplyBorderList();
+        });
+      }
+      listEl.appendChild(row);
+    });
+  }
+
+  async function confirmApplyBorder() {
+    if (!activeApplyBorderEntry || applyBorderSelected.size === 0) {
+      Api.showToast('Selecione ao menos um personagem.', '❌');
+      return;
+    }
+    const characterIds = [...applyBorderSelected];
+    try {
+      const preview = await bulkBordersRequest({
+        mode: 'assign', itemId: activeApplyBorderEntry.item.id, characterIds, dryRun: true,
+      });
+      if (preview.applied === 0) {
+        Api.showToast('Nada a equipar: todos os selecionados já têm esta borda ou foram pulados.', '❌');
+        return;
+      }
+      const ok = await Api.showConfirm({
+        icon: '🎯',
+        title: `Aplicar ${activeApplyBorderEntry.item.name}`,
+        message: `Equipar em ${preview.applied} personagem(ns)?${preview.skippedMythic.length ? ` ${preview.skippedMythic.length} mítico(s) serão pulados.` : ''}${preview.skippedNotFound.length ? ` ${preview.skippedNotFound.length} não encontrado(s) no harém.` : ''}`,
+        confirmText: 'Aplicar agora',
+        cancelText: 'Cancelar',
+        confirmClass: 'btn-gold',
+      });
+      if (!ok) return;
+      const data = await bulkBordersRequest({
+        mode: 'assign', itemId: activeApplyBorderEntry.item.id, characterIds,
+      });
+      Api.showToast(`🖼️ Borda equipada em ${data.applied} personagem(ns)!`, '✨');
+      refreshAfterBulkBorders();
+    } catch (err) {
+      Api.showToast(err.message || 'Erro ao aplicar borda em massa.', '❌');
+    }
+  }
+
+  // --- Aplicar em massa (automático) / Remover todas (inventário) ---
+
+  function openBulkBordersModal(mode) {
+    bulkBordersMode = mode;
+    bulkBordersPhase = 'preview';
+    const titleEl = document.getElementById('bulk-borders-modal-title');
+    const descEl = document.getElementById('bulk-borders-desc');
+    const previewEl = document.getElementById('bulk-borders-preview');
+    const confirmBtn = document.getElementById('btn-bulk-borders-confirm');
+    const scopeEl = document.getElementById('bulk-borders-scope');
+    if (titleEl) titleEl.textContent = mode === 'auto' ? '✨ Aplicar em massa (automático)' : '🧹 Remover todas as bordas';
+    if (descEl) {
+      descEl.textContent = mode === 'auto'
+        ? 'Distribui todas as suas bordas: os melhores personagens (raridade e chaves) recebem as melhores bordas (tier e preço), respeitando as cópias. As bordas atuais do escopo são substituídas.'
+        : 'Remove as bordas de todos os personagens do escopo. Míticos não usam borda comum e já estão de fora.';
+    }
+    if (previewEl) previewEl.innerHTML = '';
+    if (confirmBtn) {
+      confirmBtn.textContent = '👀 Ver prévia';
+      confirmBtn.onclick = confirmBulkBorders;
+    }
+    if (scopeEl) {
+      scopeEl.innerHTML = '<option value="harem">Harém inteiro</option>'
+        + borderBulkCollections().map((c) => `<option value="${esc(c.id)}">Coleção: ${esc(c.name || 'Coleção')}</option>`).join('');
+      scopeEl.onchange = () => { if (previewEl) previewEl.innerHTML = ''; bulkBordersPhase = 'preview'; if (confirmBtn) confirmBtn.textContent = '👀 Ver prévia'; };
+    }
+    if (typeof openModal === 'function') openModal('modal-bulk-borders');
+  }
+
+  function bulkBordersScopePayload() {
+    const value = document.getElementById('bulk-borders-scope')?.value || 'harem';
+    return value === 'harem' ? { scope: 'harem' } : { scope: 'collection', collectionId: value };
+  }
+
+  async function confirmBulkBorders() {
+    const previewEl = document.getElementById('bulk-borders-preview');
+    const confirmBtn = document.getElementById('btn-bulk-borders-confirm');
+    try {
+      if (bulkBordersPhase === 'preview') {
+        const preview = await bulkBordersRequest({ mode: bulkBordersMode, ...bulkBordersScopePayload(), dryRun: true });
+        if (bulkBordersMode === 'clear') {
+          if (preview.cleared === 0) {
+            if (previewEl) previewEl.innerHTML = '<p>Nenhuma borda equipada neste escopo.</p>';
+            return;
+          }
+          if (previewEl) previewEl.innerHTML = `<p>Serão removidas <strong>${preview.cleared}</strong> borda(s) do escopo.</p>`;
+        } else {
+          const first = preview.assignments.slice(0, 8)
+            .map((a) => `${esc(a.characterName || a.characterId)} → ${esc(a.itemName || a.itemId)}`).join('<br>');
+          if (previewEl) previewEl.innerHTML = `
+            <p>Serão equipadas <strong>${preview.applied}</strong> borda(s)${preview.cleared ? ` (substituindo ${preview.cleared} atual(is))` : ''}.</p>
+            ${first ? `<div style="margin-bottom:8px;">${first}${preview.assignments.length > 8 ? '<br>…' : ''}</div>` : ''}
+            ${preview.skippedMythic.length ? `<p>Míticos pulados: ${preview.skippedMythic.length}</p>` : ''}
+            ${preview.unassigned.length ? `<p>Sem cópia livre: ${preview.unassigned.length} personagem(ns) ficarão sem borda.</p>` : ''}`;
+        }
+        bulkBordersPhase = 'apply';
+        if (confirmBtn) confirmBtn.textContent = bulkBordersMode === 'auto' ? '✨ Aplicar distribuição' : '🧹 Remover agora';
+        return;
+      }
+      const data = await bulkBordersRequest({ mode: bulkBordersMode, ...bulkBordersScopePayload() });
+      Api.showToast(
+        bulkBordersMode === 'auto'
+          ? `🖼️ Distribuição aplicada: ${data.applied} borda(s) equipada(s)!`
+          : `🧹 ${data.cleared} borda(s) removida(s).`,
+        '✨'
+      );
+      refreshAfterBulkBorders();
+    } catch (err) {
+      Api.showToast(err.message || 'Erro nas bordas em massa.', '❌');
+    }
   }
 
   // ==================== MODAL ESCOLHER BORDA (OPÇÕES DO CARD) ====================
@@ -1199,6 +1454,8 @@
   // Exporta helpers globais consumidos pelo user.js
   window.loadShopTab = loadShopTab;
   window.loadInventoryTab = loadInventoryTab;
+  window.openApplyBorderModal = openApplyBorderModal;
+  window.openBulkBordersModal = openBulkBordersModal;
   window.openChooseBorderModal = openChooseBorderModal;
   window.openCollectionBackgroundModal = openCollectionBackgroundModal;
   window.applyCardShopBorder = applyCardShopBorder;
