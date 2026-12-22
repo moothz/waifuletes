@@ -9674,20 +9674,11 @@ function renderClaimCooldownCard(claimCooldowns) {
     EPIC: { label: 'Épico', color: '#a855f7', bg: 'rgba(168, 85, 247, 0.15)', border: '#9333ea' },
     LEGENDARY: { label: 'Lendário', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', border: '#d97706' },
   };
-  const formatDuration = (seconds) => {
-    const total = Math.max(0, Math.round(Number(seconds) || 0));
-    if (total < 60) return `${total}s`;
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
-    return `${m}m`;
-  };
   const formatCountdown = (seconds) => {
     const total = Math.max(0, Math.round(Number(seconds) || 0));
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
   };
 
   if (!claimCooldowns || !claimCooldowns.byRarity) {
@@ -9703,30 +9694,23 @@ function renderClaimCooldownCard(claimCooldowns) {
   let html = '';
   for (const [key, meta] of Object.entries(rarityLabels)) {
     const info = claimCooldowns.byRarity[key] || { active: false, remainingSeconds: 0, cooldownSeconds: 0 };
-    const durationText = info.cooldownSeconds ? `CD total: ${formatDuration(info.cooldownSeconds)}` : '';
     if (info.active) {
       activeCount++;
-      const releaseText = info.retryAfter
-        ? `libera às ${new Date(info.retryAfter).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })} (BRT)`
-        : '';
-      const subText = [releaseText, durationText].filter(Boolean).join(' • ');
       html += `
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: wrap; gap: 6px;">
-          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: nowrap; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0;">
             <span style="font-weight: 800; font-size: 12px; color: ${meta.color}; white-space: nowrap;">${meta.label}</span>
-            ${subText ? `<span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">${subText}</span>` : ''}
           </div>
-          <span class="badge-tag" data-claim-cd="${key}" style="background: #f59e0b; color: #000; font-weight: 800; font-size: 11px; font-variant-numeric: tabular-nums;">${formatCountdown(info.remainingSeconds)}</span>
+          <span class="badge-tag" data-claim-cd="${key}" style="background: #f59e0b; color: #000; font-weight: 800; font-size: 11px; font-variant-numeric: tabular-nums; flex-shrink: 0;">${formatCountdown(info.remainingSeconds)}</span>
         </div>
       `;
     } else {
       html += `
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: wrap; gap: 6px;">
-          <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; background: ${meta.bg}; border: 1px solid ${meta.border}; border-radius: 6px; flex-wrap: nowrap; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0;">
             <span style="font-weight: 800; font-size: 12px; color: ${meta.color}; white-space: nowrap;">${meta.label}</span>
-            ${durationText ? `<span style="font-size: 11px; color: var(--text-muted); white-space: nowrap;">${durationText}</span>` : ''}
           </div>
-          <span class="badge-tag" style="background: #22c55e; color: #fff; font-weight: 700; font-size: 11px;">Disponível</span>
+          <span class="badge-tag" style="background: #22c55e; color: #fff; font-weight: 700; font-size: 11px; flex-shrink: 0;">Disponível</span>
         </div>
       `;
     }
@@ -9962,8 +9946,7 @@ function startSummaryCountdowns(dailySeconds, weeklySeconds, claimCooldowns) {
       } else {
         const h = Math.floor(remaining / 3600);
         const m = Math.floor((remaining % 3600) / 60);
-        const s = remaining % 60;
-        el.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        el.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
       }
     }
 
