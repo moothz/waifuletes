@@ -15,6 +15,7 @@ import {
   RollBonuses,
 } from '../utils/rarityCalculator.js';
 import { config, getLegendaryChanceCap } from '../config.js';
+import { getChamadaOutroraState, applyChamadaOutroraWeight, type ChamadaOutroraState } from '../utils/chamadaOutrora.js';
 import { COMPETITOR_INVESTMENT_REFUND_RATE } from './MarketInvestmentService.js';
 import { CollectionService } from './CollectionService.js';
 import { KakeraService, DAILY_STREAK_BONUS_PERCENT, DAILY_STREAK_MAX_DAYS } from './KakeraService.js';
@@ -285,6 +286,36 @@ export class RollService {
     };
   }
 
+  /** Estado atual da Chamada de Outrora (buff pós-reset) a partir do config; inativo fora da janela. */
+  getChamadaOutroraStatus(now: number = Date.now()): ChamadaOutroraState {
+    return getChamadaOutroraState({
+      startIso: config.CHAMADA_OUTRORA_START_ISO,
+      peakPercent: config.CHAMADA_OUTRORA_PEAK_PERCENT,
+      fullDays: config.CHAMADA_OUTRORA_FULL_DAYS,
+      decayDays: config.CHAMADA_OUTRORA_DECAY_DAYS,
+      now,
+    });
+  }
+
+  /**
+   * Personagens do snapshot congelado da Season 0 do usuário. O delegate
+   * `seasonSnapshotEntry` só existe após a migration da virada de temporada;
+   * sem ele (ou fora da janela) o buff não aplica e o roll segue igual.
+   */
+  private async getChamadaSnapshotIds(userId: string): Promise<Set<string>> {
+    const findMany = (this.prisma as any).seasonSnapshotEntry?.findMany;
+    if (typeof findMany !== 'function') return new Set();
+    try {
+      const rows = await findMany.call((this.prisma as any).seasonSnapshotEntry, {
+        where: { userId },
+        select: { characterId: true },
+      });
+      return new Set(Array.isArray(rows) ? rows.map((r: any) => r.characterId).filter(Boolean) : []);
+    } catch {
+      return new Set();
+    }
+  }
+
   async roll(options: RollOptions) {
     return withBusinessSpan(
       'roll',
@@ -405,6 +436,17 @@ export class RollService {
           }
         }
       }
+      const chamadaState = this.getChamadaOutroraStatus();
+      const chamadaIds = chamadaState.active ? await this.getChamadaSnapshotIds(userId) : new Set<string>();
+      if (chamadaState.active) {
+        setAttrs({
+          'waifu.roll.chamada_outrora.active': true,
+          'waifu.roll.chamada_outrora.percent': chamadaState.percent,
+          'waifu.roll.chamada_outrora.multiplier': chamadaState.multiplier,
+          'waifu.roll.chamada_outrora.snapshot_count': chamadaIds.size,
+        }, rollSpan);
+      }
+
       const wishMap = new Map(wishlistRecords.map((w) => [w.characterId, w.isStarWish]));
       const claimedMap = new Map(claimedRecords.map((c) => [c.id, c.claimCount]));
       const investmentMap = new Map(investmentRecords.map((i) => [i.characterId, i.shares]));
@@ -462,6 +504,7 @@ export class RollService {
           }
 
           const isWish = wishMap.has(char.id);
+          const isChamada = chamadaIds.has(char.id);
           const claimCount = claimedMap.get(char.id) ?? 0;
           const shares = investmentMap.get(char.id) ?? 0;
 
@@ -472,7 +515,7 @@ export class RollService {
             config.ROLL_RANK_REF_CUTOFF
           );
 
-          if (isWish || claimCount > 0 || shares > 0 || isMythic) {
+          if (isWish || claimCount > 0 || shares > 0 || isMythic || isChamada) {
             const effectiveRarity: Rarity = isMythic ? 'RARE' : char.baseRarity;
             if (isLegBlocked && effectiveRarity === 'LEGENDARY') {
               continue;
@@ -481,7 +524,7 @@ export class RollService {
             const cotaPityBonus = shares > 0
               ? calculateCotaPityBonus(cotaPityWeeks, shares, ownedInvestmentIds.has(char.id))
               : 0;
-            const weight = calculateCharacterWeight({
+            const baseWeight = calculateCharacterWeight({
               baseRarity: effectiveRarity,
               claimCount,
               totalActiveUsersOrClaims: totalClaims,
@@ -494,6 +537,8 @@ export class RollService {
               cotaPityBonus: shares > 0 ? cotaPityBonus : undefined,
               rollRankWeight: rankWeight / config.ROLL_RANK_MAX_DIFFICULTY,
             });
+            // Chamada de Outrora: peso do personagem do snapshot da Season 0 × buff ativo.
+            const weight = isChamada ? applyChamadaOutroraWeight(baseWeight, chamadaState) : baseWeight;
             if (weight > 0) {
               specialCandidates.push({ id: char.id, weight, rarity: effectiveRarity });
               specialTotalWeight += weight;
@@ -1109,6 +1154,13 @@ export class RollService {
           available: !isClaimed && !instantMarriage,
           isWishlist: wishMap.has(chosen.id),
           isStarWish: wishMap.get(chosen.id) ?? false,
+          chamadaOutrora: {
+            active: chamadaState.active,
+            percent: chamadaState.percent,
+            multiplier: chamadaState.multiplier,
+            daysRemaining: chamadaState.daysRemaining,
+            snapshotCount: chamadaIds.size,
+          },
           wishlistUsers,
           isOwner: isOwner || instantMarriage,
           owner: isClaimed
