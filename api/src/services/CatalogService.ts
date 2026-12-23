@@ -1,6 +1,7 @@
 import { PrismaClient, Rarity, Gender } from '@prisma/client';
 import { Redis } from 'ioredis';
 import { config } from '../config.js';
+import { stripMudaeRankTags } from './CharacterService.js';
 
 export interface CatalogCardItem {
   id: string;
@@ -296,7 +297,7 @@ export class CatalogService {
         claimCount: char.claimCount,
         wishlistCount: char._count?.wishlists ?? 0,
         gender: char.gender,
-        tags: char.tags,
+        tags: stripMudaeRankTags(char.tags),
         isWishlisted: userWishlistIds.has(char.id),
         isLikedToday: likedTodayMap.get(char.id) || false,
       });

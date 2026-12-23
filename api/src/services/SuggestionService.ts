@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../utils/imageOptimizer.js';
-import { CharacterService, slugify } from './CharacterService.js';
+import { CharacterService, slugify, stripMudaeRankTags } from './CharacterService.js';
 import { localMarriagePhotoPath } from './HaremService.js';
 import { TelegramNotificationService } from './TelegramNotificationService.js';
 import { NotificationService } from './NotificationService.js';
@@ -30,6 +30,13 @@ export const BLOCK_SECONDS: Record<SuggestionBlockDuration, number> = {
 };
 
 export const BLOCK_DURATIONS = Object.keys(BLOCK_SECONDS) as SuggestionBlockDuration[];
+
+/** Normaliza um rank do Mudae vindo de JSON/multipart: vazio = não sugerido; inválido = undefined (validação no submit). */
+export function parseSuggestedRank(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  return Number.isInteger(n) && n >= 1 && n <= 10_000_000 ? n : undefined;
+}
 
 export interface UserSuggestionBlockInfo {
   userId: string;
@@ -639,6 +646,7 @@ export class SuggestionService {
       suggestedDescription?: string;
       suggestedRarity?: Rarity;
       suggestedTags?: string[];
+      suggestedRank?: number | null;
       reason: string;
     }
   ) {
@@ -657,6 +665,7 @@ export class SuggestionService {
       suggestedDescription?: string;
       suggestedRarity?: Rarity;
       suggestedTags?: string[];
+      suggestedRank?: number | null;
       reason: string;
     }
   ) {
@@ -673,9 +682,21 @@ export class SuggestionService {
       throw new DomainError('REASON_REQUIRED', 'É obrigatório informar uma justificativa clara (mínimo de 5 caracteres) para as alterações.', 400);
     }
 
-    const curTagsNorm = [...(character.tags || [])].sort().join(',');
-    const sugTagsNorm = [...(data.suggestedTags || [])].sort().join(',');
-    const tagsChanged = data.suggestedTags !== undefined && sugTagsNorm !== curTagsNorm;
+    if (
+      data.suggestedRank !== undefined &&
+      data.suggestedRank !== null &&
+      (!Number.isInteger(data.suggestedRank) || data.suggestedRank < 1 || data.suggestedRank > 10_000_000)
+    ) {
+      throw new DomainError('INVALID_RANK', 'O rank do Mudae deve ser um número inteiro positivo.', 400);
+    }
+
+    // A tag mudae-rank:* é derivada do campo rank — nunca editável pelo usuário.
+    const cleanSuggestedTags = data.suggestedTags !== undefined ? stripMudaeRankTags(data.suggestedTags) : undefined;
+    const curTagsNorm = [...stripMudaeRankTags(character.tags)].sort().join(',');
+    const sugTagsNorm = [...(cleanSuggestedTags || [])].sort().join(',');
+    const tagsChanged = cleanSuggestedTags !== undefined && sugTagsNorm !== curTagsNorm;
+    const rankChanged =
+      data.suggestedRank !== undefined && data.suggestedRank !== null && data.suggestedRank !== character.rank;
 
     const hasChanges = Boolean(
       (data.suggestedName && data.suggestedName.trim() !== character.name.trim()) ||
@@ -683,11 +704,12 @@ export class SuggestionService {
       (data.suggestedGender && data.suggestedGender !== character.gender) ||
       (data.suggestedDescription !== undefined && data.suggestedDescription.trim() !== (character.description || '').trim()) ||
       (data.suggestedRarity && data.suggestedRarity !== character.baseRarity) ||
-      tagsChanged
+      tagsChanged ||
+      rankChanged
     );
 
     if (!hasChanges) {
-      throw new DomainError('NO_CHANGES', 'Nenhuma alteração foi sugerida em relação aos dados atuais do personagem. Altere ao menos um campo (nome, série, gênero, raridade, tags ou descrição) antes de enviar.', 400);
+      throw new DomainError('NO_CHANGES', 'Nenhuma alteração foi sugerida em relação aos dados atuais do personagem. Altere ao menos um campo (nome, série, gênero, raridade, tags, rank Mudae ou descrição) antes de enviar.', 400);
     }
 
     // Personagem que já é Lendário não está passando por upgrade: não há o que verificar.
@@ -730,7 +752,7 @@ export class SuggestionService {
 
     const fingerprint = createHash('sha256')
       .update(
-        `edit:${user.id}:${character.id}:${data.suggestedName || ''}:${data.suggestedSeries || ''}:${data.suggestedGender || ''}:${data.suggestedRarity || ''}:${(data.suggestedTags || []).join(',')}:${data.suggestedDescription || ''}`
+        `edit:${user.id}:${character.id}:${data.suggestedName || ''}:${data.suggestedSeries || ''}:${data.suggestedGender || ''}:${data.suggestedRarity || ''}:${(cleanSuggestedTags || []).join(',')}:${data.suggestedRank ?? ''}:${data.suggestedDescription || ''}`
       )
       .digest('hex');
 
@@ -750,7 +772,9 @@ export class SuggestionService {
           suggestedGender: data.suggestedGender || null,
           suggestedDescription: data.suggestedDescription !== undefined ? data.suggestedDescription.trim() : null,
           suggestedRarity: data.suggestedRarity || null,
-          suggestedTags: data.suggestedTags || [],
+          // Sem suggestedTags, grava as tags atuais (sem mudae-rank:*) para a aprovação não apagar nada.
+          suggestedTags: cleanSuggestedTags !== undefined ? cleanSuggestedTags : stripMudaeRankTags(character.tags),
+          suggestedRank: data.suggestedRank ?? null,
           reason: data.reason.trim(),
         },
         include: {
@@ -772,7 +796,8 @@ export class SuggestionService {
         suggestedGender: data.suggestedGender || null,
         suggestedDescription: data.suggestedDescription !== undefined ? data.suggestedDescription.trim() : null,
         suggestedRarity: data.suggestedRarity || null,
-        suggestedTags: data.suggestedTags || null,
+        suggestedTags: cleanSuggestedTags || null,
+        suggestedRank: data.suggestedRank ?? null,
         reason: data.reason.trim(),
         userName: user.name || userId,
         userId: user.id,
@@ -1049,6 +1074,7 @@ export class SuggestionService {
     suggestedGender?: string | null;
     suggestedDescription?: string | null;
     suggestedTags?: string[] | null;
+    suggestedRank?: number | null;
     character?: {
       name?: string | null;
       series?: string | null;
@@ -1056,22 +1082,25 @@ export class SuggestionService {
       gender?: string | null;
       description?: string | null;
       tags?: string[] | null;
+      rank?: number | null;
     } | null;
   }): { rarityChanged: boolean; generalChanged: boolean } {
     const char = s.character;
     const baseRarity = s.currentRarity || char?.baseRarity || null;
     const rarityChanged = Boolean(s.suggestedRarity && (!baseRarity || s.suggestedRarity !== baseRarity));
+    const mudaeRankChanged =
+      s.suggestedRank !== undefined && s.suggestedRank !== null && s.suggestedRank !== (char?.rank ?? null);
 
     if (!char) {
-      return { rarityChanged, generalChanged: !rarityChanged };
+      return { rarityChanged, generalChanged: !rarityChanged || mudaeRankChanged };
     }
 
     const nameChanged = Boolean(s.suggestedName && s.suggestedName.trim() !== (char.name || '').trim());
     const seriesChanged = Boolean(s.suggestedSeries && s.suggestedSeries.trim() !== (char.series || '').trim());
     const genderChanged = Boolean(s.suggestedGender && s.suggestedGender !== char.gender);
 
-    const curTagsNorm = [...(char.tags || [])].sort().join(',');
-    const sugTagsNorm = [...(s.suggestedTags || [])].sort().join(',');
+    const curTagsNorm = [...stripMudaeRankTags(char.tags)].sort().join(',');
+    const sugTagsNorm = [...stripMudaeRankTags(s.suggestedTags)].sort().join(',');
     const tagsChanged = s.suggestedTags !== undefined && s.suggestedTags !== null && sugTagsNorm !== curTagsNorm;
 
     const curDesc = (char.description || '').trim();
@@ -1079,7 +1108,7 @@ export class SuggestionService {
     const descChanged =
       s.suggestedDescription !== undefined && s.suggestedDescription !== null && sugDesc !== curDesc;
 
-    const generalChanged = nameChanged || seriesChanged || genderChanged || tagsChanged || descChanged;
+    const generalChanged = nameChanged || seriesChanged || genderChanged || tagsChanged || descChanged || mudaeRankChanged;
     return { rarityChanged, generalChanged };
   }
 
@@ -1108,6 +1137,7 @@ export class SuggestionService {
           gender: true,
           description: true,
           tags: true,
+          rank: true,
           imageUrls: true,
           haremEntries: {
             select: {
@@ -1145,6 +1175,7 @@ export class SuggestionService {
           suggestedGender: true,
           suggestedDescription: true,
           suggestedTags: true,
+          suggestedRank: true,
           character: {
             select: {
               name: true,
@@ -1153,6 +1184,7 @@ export class SuggestionService {
               gender: true,
               description: true,
               tags: true,
+              rank: true,
             },
           },
         },
@@ -1286,6 +1318,7 @@ export class SuggestionService {
           suggestedGender: s.suggestedGender,
           suggestedDescription: s.suggestedDescription,
           suggestedTags: s.suggestedTags,
+          suggestedRank: s.suggestedRank,
           reason: s.reason,
           imageUrl: s.imageUrl ? `${config.PUBLIC_BASE_URL}/media/${s.imageUrl}` : null,
           rawImageUrl: s.imageUrl,
@@ -1337,6 +1370,7 @@ export class SuggestionService {
         suggestedGender: true,
         suggestedDescription: true,
         suggestedTags: true,
+        suggestedRank: true,
         character: {
           select: {
             name: true,
@@ -1345,6 +1379,7 @@ export class SuggestionService {
             gender: true,
             description: true,
             tags: true,
+            rank: true,
           },
         },
       },
@@ -1430,6 +1465,7 @@ export class SuggestionService {
         suggestedGender: s.suggestedGender,
         suggestedDescription: s.suggestedDescription,
         suggestedTags: s.suggestedTags,
+        suggestedRank: s.suggestedRank,
         reason: s.reason,
         imageUrl: s.imageUrl ? `${config.PUBLIC_BASE_URL}/media/${s.imageUrl}` : null,
         reviewedAt: s.reviewedAt,
@@ -1549,9 +1585,20 @@ export class SuggestionService {
           );
         }
       }
-      if (suggestion.suggestedTags !== undefined && suggestion.suggestedTags !== null) {
-        dataToUpdate.tags = suggestion.suggestedTags;
-        changesSummary.push(`Tags atualizadas: ${suggestion.suggestedTags.length > 0 ? suggestion.suggestedTags.join(', ') : '(nenhuma)'}`);
+      const hasSuggestedTags = suggestion.suggestedTags !== undefined && suggestion.suggestedTags !== null;
+      const hasSuggestedRank = suggestion.suggestedRank !== undefined && suggestion.suggestedRank !== null;
+      if (hasSuggestedRank && suggestion.suggestedRank !== suggestion.character.rank) {
+        dataToUpdate.rank = suggestion.suggestedRank;
+        changesSummary.push(`Rank Mudae atualizado de ${suggestion.character.rank ?? '(sem rank)'} para ${suggestion.suggestedRank}`);
+      }
+      if (hasSuggestedTags || hasSuggestedRank) {
+        // mudae-rank:* é derivada do rank: preserva/sincroniza a partir dele, nunca da lista sugerida.
+        const baseTags = stripMudaeRankTags(hasSuggestedTags ? suggestion.suggestedTags : suggestion.character.tags);
+        const effectiveRank = hasSuggestedRank ? suggestion.suggestedRank : suggestion.character.rank;
+        dataToUpdate.tags = effectiveRank != null ? [...baseTags, `mudae-rank:${effectiveRank}`] : baseTags;
+        if (hasSuggestedTags) {
+          changesSummary.push(`Tags atualizadas: ${baseTags.length > 0 ? baseTags.join(', ') : '(nenhuma)'}`);
+        }
       }
 
       const updated = await this.prisma.character.update({
@@ -2230,6 +2277,7 @@ export class SuggestionService {
       suggestedGender: suggestion.suggestedGender,
       suggestedDescription: suggestion.suggestedDescription,
       suggestedTags: suggestion.suggestedTags,
+      suggestedRank: suggestion.suggestedRank,
       photoAction: (actionData?.action as any) || (suggestion.type === 'IMAGE' ? 'ADD' : null),
       targetPhoto: actionData?.targetPhoto || null,
       reason: suggestion.reason,

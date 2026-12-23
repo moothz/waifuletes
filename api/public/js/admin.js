@@ -1143,14 +1143,16 @@ function createSuggestionItem(s) {
     const seriesChanged = s.suggestedSeries && s.suggestedSeries.trim() !== (char.series || '').trim();
     const genderChanged = s.suggestedGender && s.suggestedGender !== char.gender;
     const rarityChanged = s.suggestedRarity && s.suggestedRarity !== (char.baseRarity || s.currentRarity);
-    const curTagsNorm = [...(char.tags || [])].sort().join(',');
-    const sugTagsNorm = [...(s.suggestedTags || [])].sort().join(',');
-    const tagsChanged = s.suggestedTags && s.suggestedTags.length > 0 && sugTagsNorm !== curTagsNorm;
+    const stripRankTag = (tags) => (tags || []).filter((t) => !String(t).toLowerCase().startsWith('mudae-rank:'));
+    const curTagsNorm = [...stripRankTag(char.tags)].sort().join(',');
+    const sugTagsNorm = [...stripRankTag(s.suggestedTags)].sort().join(',');
+    const tagsChanged = s.suggestedTags && stripRankTag(s.suggestedTags).length > 0 && sugTagsNorm !== curTagsNorm;
+    const rankChanged = s.suggestedRank !== undefined && s.suggestedRank !== null && s.suggestedRank !== char.rank;
     const curDesc = (char.description || '').trim();
     const sugDesc = (s.suggestedDescription || '').trim();
     const descChanged = s.suggestedDescription !== undefined && s.suggestedDescription !== null && sugDesc !== curDesc;
 
-    const hasAnyChange = nameChanged || seriesChanged || genderChanged || rarityChanged || tagsChanged || descChanged;
+    const hasAnyChange = nameChanged || seriesChanged || genderChanged || rarityChanged || tagsChanged || descChanged || rankChanged;
 
     bodyContent = `
       <div style="margin: 10px 0; background: #eff6ff; border: 1.5px solid #3b82f6; border-radius: 6px; padding: 12px;">
@@ -1173,7 +1175,8 @@ function createSuggestionItem(s) {
             ${seriesChanged ? `<div><strong>Série:</strong> <span style="text-decoration: line-through; color: #64748b;">${escapeHtml(char.series || '')}</span> ➔ <strong style="color: #2563eb;">${escapeHtml(s.suggestedSeries)}</strong></div>` : ''}
             ${genderChanged ? `<div><strong>Gênero:</strong> <span style="text-decoration: line-through; color: #64748b;">${escapeHtml(char.gender || '(não definido)')}</span> ➔ <strong style="color: #2563eb;">${escapeHtml(s.suggestedGender)}</strong></div>` : ''}
             ${rarityChanged ? `<div><strong>Raridade:</strong> <span style="text-decoration: line-through; color: #64748b;">${escapeHtml(char.baseRarity || '')}</span> ➔ <strong style="color: #2563eb;">${escapeHtml(char.baseRarity)} -> ${escapeHtml(s.suggestedRarity)}</strong></div>` : ''}
-            ${tagsChanged ? `<div><strong>Tags:</strong> <strong style="color: #2563eb;">${escapeHtml((char.tags || []).join(', ') || '(nenhuma)')} ➔ ${escapeHtml(s.suggestedTags.join(', '))}</strong></div>` : ''}
+            ${tagsChanged ? `<div><strong>Tags:</strong> <strong style="color: #2563eb;">${escapeHtml(stripRankTag(char.tags).join(', ') || '(nenhuma)')} ➔ ${escapeHtml(stripRankTag(s.suggestedTags).join(', '))}</strong></div>` : ''}
+            ${rankChanged ? `<div><strong>🌐 Rank Mudae:</strong> <span style="text-decoration: line-through; color: #64748b;">${char.rank ?? '(sem rank)'}</span> ➔ <strong style="color: #2563eb;">${s.suggestedRank}</strong></div>` : ''}
           </div>
           ${descChanged ? `
             <div style="margin-top: 8px; font-size: 12px; background: #fff; padding: 8px; border-radius: 4px; border: 1px solid #bfdbfe;">
