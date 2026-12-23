@@ -169,6 +169,7 @@ async function main() {
         suggestedGender: s.suggestedGender as any,
         suggestedDescription: s.suggestedDescription,
         suggestedTags: s.suggestedTags,
+        suggestedRank: (s as any).suggestedRank ?? null,
         photoAction,
         targetPhoto,
         reason: s.reason,

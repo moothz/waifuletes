@@ -1,7 +1,7 @@
 import { PrismaClient, ListingStatus, OfferStatus, KakeraReason, Rarity } from '@prisma/client';
 import { config, ravenaMarketHeaders } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
-import { CharacterService } from './CharacterService.js';
+import { CharacterService, stripMudaeRankTags } from './CharacterService.js';
 import { CooldownService } from './CooldownService.js';
 import { NotificationService } from './NotificationService.js';
 import { withBusinessSpan, userIdAttr, addEvent, setAttrs, setOutcome, recordError, activeSpan, reasonFromCode } from '../telemetry.js';
@@ -114,6 +114,7 @@ export class MarketService {
     }
     return {
       ...character,
+      tags: stripMudaeRankTags((character as any).tags),
       imageUrl,
       imageUrls,
     };

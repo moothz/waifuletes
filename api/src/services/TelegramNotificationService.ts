@@ -19,6 +19,7 @@ export interface SuggestionNotifyData {
   suggestedGender?: string | null;
   suggestedDescription?: string | null;
   suggestedTags?: string[] | null;
+  suggestedRank?: number | null;
   photoAction?: 'ADD' | 'DELETE' | 'REPLACE' | null;
   targetPhoto?: string | null;
   reason?: string | null;
@@ -231,8 +232,13 @@ export class TelegramNotificationService {
             changes.push(`📝 <b>Descrição:</b> <i>${this.escapeHtml(curDesc || '(vazia)')}</i> ➔ <i>${this.escapeHtml(sugDesc || '(vazia)')}</i>`);
           }
 
-          const curTags = Array.isArray(data.character.tags) ? data.character.tags : [];
-          const sugTags = Array.isArray(data.suggestedTags) ? data.suggestedTags : [];
+          if (data.suggestedRank !== undefined && data.suggestedRank !== null && data.suggestedRank !== data.character.rank) {
+            changes.push(`🌐 <b>Rank Mudae:</b> <b>${data.character.rank ?? '(sem rank)'} -> ${data.suggestedRank}</b>`);
+          }
+
+          const stripRankTag = (tags: string[]) => tags.filter((t) => !String(t).toLowerCase().startsWith('mudae-rank:'));
+          const curTags = stripRankTag(Array.isArray(data.character.tags) ? data.character.tags : []);
+          const sugTags = stripRankTag(Array.isArray(data.suggestedTags) ? data.suggestedTags : []);
           const curTagsNorm = [...curTags].sort().join(',');
           const sugTagsNorm = [...sugTags].sort().join(',');
           if (data.suggestedTags && sugTagsNorm !== curTagsNorm) {

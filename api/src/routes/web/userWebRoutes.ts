@@ -7,7 +7,7 @@ import { HaremService } from '../../services/HaremService.js';
 import { WishlistService } from '../../services/WishlistService.js';
 import { DivorceService } from '../../services/DivorceService.js';
 import { CharacterService } from '../../services/CharacterService.js';
-import { SuggestionService } from '../../services/SuggestionService.js';
+import { SuggestionService, parseSuggestedRank } from '../../services/SuggestionService.js';
 import { MarketService } from '../../services/MarketService.js';
 import { MarketInvestmentService } from '../../services/MarketInvestmentService.js';
 import { CovetService } from '../../services/CovetService.js';
@@ -3392,6 +3392,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         let suggestedDescription = '';
         let suggestedTags: string[] = [];
         let suggestedRarity = '';
+        let suggestedRank: number | undefined;
         let action: 'ADD' | 'DELETE' | 'REPLACE' = 'ADD';
         let targetPhoto = '';
         let reason = '';
@@ -3416,6 +3417,10 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               suggestedTags = String(part.value).split(',').map((t) => t.trim()).filter(Boolean);
             }
             if (part.fieldname === 'suggestedRarity' || part.fieldname === 'rarity') suggestedRarity = String(part.value);
+            if (['suggestedRank', 'suggestedMudaeRank', 'mudaeRank', 'rank'].includes(part.fieldname)) {
+              const parsed = parseSuggestedRank(part.value);
+              if (parsed !== undefined) suggestedRank = parsed;
+            }
             if (part.fieldname === 'action' || part.fieldname === 'photoAction') {
               const act = String(part.value).toUpperCase();
               if (act === 'DELETE' || act === 'DELETE_PHOTO') action = 'DELETE';
@@ -3567,6 +3572,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             suggestedDescription: suggestedDescription || (description ? description : undefined),
             suggestedRarity: (suggestedRarity as Rarity) || undefined,
             suggestedTags: suggestedTags.length > 0 ? suggestedTags : undefined,
+            suggestedRank,
             reason,
           });
           return reply.send({
@@ -3707,6 +3713,9 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         suggestedDescription,
         suggestedTags,
         suggestedRarity,
+        suggestedRank: rawSuggestedRank,
+        suggestedMudaeRank,
+        mudaeRank,
         action: bodyAction,
         photoAction,
         targetPhoto,
@@ -3863,6 +3872,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           suggestedTags: Array.isArray(suggestedTags)
             ? suggestedTags
             : (typeof suggestedTags === 'string' ? suggestedTags.split(',').map((t: string) => t.trim()).filter(Boolean) : undefined),
+          suggestedRank: parseSuggestedRank(rawSuggestedRank ?? suggestedMudaeRank ?? mudaeRank),
           reason,
         });
         return reply.send({

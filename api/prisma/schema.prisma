@@ -342,6 +342,7 @@ model CharacterSuggestion {
   suggestedDescription String?
   suggestedGender Gender?
   suggestedTags   String[]         @default([])
+  suggestedRank   Int?             @map("suggested_rank")
   reason          String?
   imageUrl        String?
   reviewedAt      DateTime?

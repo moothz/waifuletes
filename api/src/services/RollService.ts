@@ -1,6 +1,6 @@
 import { PrismaClient, Gender, Rarity } from '@prisma/client';
 import { CooldownService, UserRollsState } from './CooldownService.js';
-import { CharacterService } from './CharacterService.js';
+import { CharacterService, stripMudaeRankTags } from './CharacterService.js';
 import {
   calculateCharacterWeight,
   calculateRollRankWeight,
@@ -1140,7 +1140,7 @@ export class RollService {
             mythicCustomization: chosen.mythicCustomization || null,
             imageUrl: this.characterService.getRandomImageUrl(chosen.id, chosen.imageUrls),
             imageUrls: chosen.imageUrls.map((img) => this.characterService.formatImageUrl(chosen.id, img)),
-            tags: chosen.tags,
+            tags: stripMudaeRankTags(chosen.tags),
             likeCount: chosen.likeCount,
             claimCount: chosen.claimCount,
             wishlistCount: (chosen as any)._count?.wishlists ?? 0,

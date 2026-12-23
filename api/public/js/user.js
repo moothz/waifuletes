@@ -5386,6 +5386,7 @@ async function loadUserSuggestions() {
           if (s.suggestedRarity && s.suggestedRarity !== s.character.baseRarity) changes.push(`Raridade: ${escapeHtml(s.suggestedRarity)}`);
           if (s.suggestedGender && s.suggestedGender !== s.character.gender) changes.push(`Gênero: ${escapeHtml(s.suggestedGender)}`);
           if (s.suggestedTags && s.suggestedTags.length > 0) changes.push(`Tags`);
+          if (s.suggestedRank != null && s.suggestedRank !== s.character?.rank) changes.push(`Rank Mudae: ${escapeHtml(s.suggestedRank)}`);
           if (s.suggestedDescription) changes.push(`Descrição`);
           if (changes.length > 0) {
             detail += ` &rarr; ${changes.join(', ')}`;

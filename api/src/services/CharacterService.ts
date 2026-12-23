@@ -48,6 +48,14 @@ export interface CharacterFilter {
   excludeMythics?: boolean;
 }
 
+export const MUDAE_RANK_TAG_PREFIX = 'mudae-rank:';
+
+/** Remove as tags derivadas do rank Mudae (ex.: `mudae-rank:9293`) de listas expostas publicamente. */
+export function stripMudaeRankTags<T extends string>(tags: T[] | null | undefined): T[] {
+  if (!Array.isArray(tags)) return [];
+  return tags.filter((t) => typeof t === 'string' && !t.toLowerCase().startsWith(MUDAE_RANK_TAG_PREFIX));
+}
+
 export function slugify(text: string): string {
   return text
     .toString()
@@ -451,6 +459,7 @@ export class CharacterService {
 
           return {
             ...charRest,
+            tags: stripMudaeRankTags(c.tags),
             imageUrl: this.getRandomImageUrl(c.id, c.imageUrls),
             imageUrls: c.imageUrls.map((img: string) => this.formatImageUrl(c.id, img)),
             isClaimed: !!rawOwner,
@@ -527,6 +536,7 @@ export class CharacterService {
 
         return {
           ...charRest,
+          tags: stripMudaeRankTags(c.tags),
           imageUrl: this.getRandomImageUrl(c.id, c.imageUrls),
           imageUrls: c.imageUrls.map((img: string) => this.formatImageUrl(c.id, img)),
           isClaimed: !!rawOwner,
@@ -558,6 +568,7 @@ export class CharacterService {
 
     return {
       ...charRest,
+      tags: stripMudaeRankTags(c.tags),
       imageUrl: this.getRandomImageUrl(c.id, c.imageUrls),
       imageUrls: c.imageUrls.map((img: string) => this.formatImageUrl(c.id, img)),
       isClaimed: !!rawOwner,
@@ -941,6 +952,7 @@ export class CharacterService {
 
     return {
       ...charRest,
+      tags: stripMudaeRankTags(character.tags),
       imageUrl: this.getRandomImageUrl(character.id, character.imageUrls),
       imageUrls: character.imageUrls.map((img) => this.formatImageUrl(character.id, img)),
       isClaimed: !!rawOwner,

@@ -153,16 +153,22 @@
                 </div>
               </div>
 
-              <div class="form-group">
-                <label class="retro-label">Tags do Personagem (Adicionar e Remover):</label>
-                <div id="suggest-tags-chips-container" class="tag-manager-container"></div>
-                <div style="display: flex; gap: 8px; margin-top: 6px;">
-                  <input type="text" id="suggest-new-tag-input" class="retro-input" placeholder="Nova tag..." style="flex: 1;">
-                  <button type="button" class="btn-retro btn-sm btn-gold" id="btn-add-suggest-tag" style="white-space: nowrap;">
-                    <i class="fas fa-plus"></i> Adicionar
-                  </button>
+              <div style="display: grid; grid-template-columns: 3fr 1fr; gap: 12px; align-items: start;">
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label class="retro-label">Tags do Personagem (Adicionar e Remover):</label>
+                  <div id="suggest-tags-chips-container" class="tag-manager-container"></div>
+                  <div style="display: flex; gap: 8px; margin-top: 6px;">
+                    <input type="text" id="suggest-new-tag-input" class="retro-input" placeholder="Nova tag..." style="flex: 1;">
+                    <button type="button" class="btn-retro btn-sm btn-gold" id="btn-add-suggest-tag" style="white-space: nowrap;">
+                      <i class="fas fa-plus"></i> Adicionar
+                    </button>
+                  </div>
+                  <input type="hidden" id="suggest-edit-tags">
                 </div>
-                <input type="hidden" id="suggest-edit-tags">
+                <div class="form-group" style="margin-bottom: 0;">
+                  <label class="retro-label">🌐 Rank Mudae:</label>
+                  <input type="number" id="suggest-edit-mudae-rank" class="retro-input" min="1" step="1" inputmode="numeric" placeholder="Ex: 9293">
+                </div>
               </div>
 
               <div class="form-group">
@@ -298,7 +304,7 @@
       });
 
       // Campos de Dados
-      ['suggest-edit-name', 'suggest-edit-series', 'suggest-edit-description', 'suggest-edit-reason'].forEach((id) => {
+      ['suggest-edit-name', 'suggest-edit-series', 'suggest-edit-description', 'suggest-edit-reason', 'suggest-edit-mudae-rank'].forEach((id) => {
         document.getElementById(id)?.addEventListener('input', () => this._updateEditInfoSubmitButtonState());
       });
 
@@ -535,6 +541,13 @@
       this._updateEditInfoSubmitButtonState();
     },
 
+    _parseMudaeRank() {
+      const raw = (document.getElementById('suggest-edit-mudae-rank')?.value || '').trim();
+      if (!raw) return undefined;
+      const n = Number(raw);
+      return Number.isInteger(n) && n >= 1 && n <= 10000000 ? n : null;
+    },
+
     _updateEditInfoSubmitButtonState() {
       const btn = document.getElementById('btn-submit-edit-info');
       const hint = document.getElementById('suggest-edit-hint');
@@ -558,6 +571,7 @@
       const suggestedTags = Array.isArray(this._tagsState) ? this._tagsState : [];
       const suggestedDescription = (document.getElementById('suggest-edit-description')?.value || '').trim();
       const reason = (document.getElementById('suggest-edit-reason')?.value || '').trim();
+      const suggestedRank = this._parseMudaeRank();
 
       const isReasonValid = reason.length >= 5;
       const wasEverMarried = this._marriedGuardActive();
@@ -622,14 +636,15 @@
       const seriesChanged = suggestedSeries !== (this._activeCharacter.series || '').trim();
       const genderChanged = suggestedGender !== (this._activeCharacter.gender || 'FEMALE');
       const rarityChanged = suggestedRarity !== curRarity;
-      const curTagsNorm = [...(this._activeCharacter.tags || [])].sort().join(',');
+      const curTagsNorm = [...(this._activeCharacter.tags || []).filter((t) => !String(t).toLowerCase().startsWith('mudae-rank:'))].sort().join(',');
       const sugTagsNorm = [...suggestedTags].sort().join(',');
       const tagsChanged = sugTagsNorm !== curTagsNorm;
       const curDesc = (this._activeCharacter.description || '').trim();
       const descChanged = suggestedDescription !== curDesc;
+      const rankChanged = suggestedRank !== undefined && suggestedRank !== null && suggestedRank !== (this._activeCharacter.rank ?? null);
 
-      const hasAnyChange = nameChanged || seriesChanged || genderChanged || rarityChanged || tagsChanged || descChanged;
-      const canSubmit = hasAnyChange && isReasonValid;
+      const hasAnyChange = nameChanged || seriesChanged || genderChanged || rarityChanged || tagsChanged || descChanged || rankChanged;
+      const canSubmit = hasAnyChange && isReasonValid && suggestedRank !== null;
 
       btn.disabled = !canSubmit;
       if (hint) {
@@ -639,7 +654,10 @@
           hint.style.color = '#dc2626';
           hint.style.border = '1px solid #fecaca';
           if (!hasAnyChange && !isReasonValid) {
-            hint.textContent = 'ℹ️ Altere pelo menos um dado (nome, série, gênero, raridade, tags ou biografia) e informe uma justificativa com no mínimo 5 caracteres para liberar o envio.';
+            hint.textContent = 'ℹ️ Altere pelo menos um dado (nome, série, gênero, raridade, tags, rank Mudae ou biografia) e informe uma justificativa com no mínimo 5 caracteres para liberar o envio.';
+          } else if (suggestedRank === null) {
+            hint.textContent = '⚠️ O rank do Mudae deve ser um número inteiro positivo (ou deixe vazio).';
+            btn.title = hint.textContent;
           } else if (!hasAnyChange) {
             hint.textContent = 'ℹ️ Modifique ao menos um campo do personagem acima para liberar o envio.';
           } else if (!isReasonValid) {
@@ -686,6 +704,11 @@
 
       if (rawTag.length < 2 || rawTag.length > 30) {
         getApi()?.showToast('A tag deve ter entre 2 e 30 caracteres.', '⚠️');
+        return;
+      }
+
+      if (rawTag.startsWith('mudae-rank:')) {
+        getApi()?.showToast('A tag mudae-rank é derivada do Rank Mudae — use o campo de rank ao lado.', '⚠️');
         return;
       }
 
@@ -913,8 +936,13 @@
         editRarity.value = (this._activeCharacter.baseRarity || this._activeCharacter.rarity || currentRarity || 'COMMON').toUpperCase();
       }
 
-      this._tagsState = Array.isArray(this._activeCharacter.tags) ? [...this._activeCharacter.tags] : [];
+      this._tagsState = Array.isArray(this._activeCharacter.tags)
+        ? this._activeCharacter.tags.filter((t) => !String(t).toLowerCase().startsWith('mudae-rank:'))
+        : [];
       this._renderTagsChips();
+
+      const editRank = document.getElementById('suggest-edit-mudae-rank');
+      if (editRank) editRank.value = this._activeCharacter.rank != null ? String(this._activeCharacter.rank) : '';
 
       const editDesc = document.getElementById('suggest-edit-description');
       if (editDesc) editDesc.value = this._activeCharacter.description || '';
@@ -1139,9 +1167,15 @@
       const suggestedTags = Array.isArray(this._tagsState) ? this._tagsState : [];
       const suggestedDescription = (document.getElementById('suggest-edit-description')?.value || '').trim();
       const reason = (document.getElementById('suggest-edit-reason')?.value || '').trim();
+      const suggestedRank = this._parseMudaeRank();
 
       if (!reason || reason.length < 5) {
         api?.showToast('Por favor, informe uma justificativa válida com pelo menos 5 caracteres.', '⚠️');
+        return;
+      }
+
+      if (suggestedRank === null) {
+        api?.showToast('O rank do Mudae deve ser um número inteiro positivo (ou deixe vazio).', '⚠️');
         return;
       }
 
@@ -1248,14 +1282,15 @@
       const seriesChanged = suggestedSeries && suggestedSeries !== (this._activeCharacter.series || '').trim();
       const genderChanged = suggestedGender && suggestedGender !== (this._activeCharacter.gender || '');
       const rarityChanged = suggestedRarity && suggestedRarity !== curRarity;
-      const curTagsNorm = [...(this._activeCharacter.tags || [])].sort().join(',');
+      const curTagsNorm = [...(this._activeCharacter.tags || []).filter((t) => !String(t).toLowerCase().startsWith('mudae-rank:'))].sort().join(',');
       const sugTagsNorm = [...suggestedTags].sort().join(',');
       const tagsChanged = sugTagsNorm !== curTagsNorm;
       const curDesc = (this._activeCharacter.description || '').trim();
       const descChanged = suggestedDescription !== curDesc;
+      const rankChanged = suggestedRank !== undefined && suggestedRank !== (this._activeCharacter.rank ?? null);
 
-      if (!nameChanged && !seriesChanged && !genderChanged && !rarityChanged && !tagsChanged && !descChanged) {
-        api?.showToast('Nenhum campo do personagem foi modificado! Altere a descrição, nome, série ou tags diretamente nos campos acima em vez de colocar apenas na justificativa.', '⚠️');
+      if (!nameChanged && !seriesChanged && !genderChanged && !rarityChanged && !tagsChanged && !descChanged && !rankChanged) {
+        api?.showToast('Nenhum campo do personagem foi modificado! Altere a descrição, nome, série, tags ou rank Mudae diretamente nos campos acima em vez de colocar apenas na justificativa.', '⚠️');
         return;
       }
 
@@ -1278,6 +1313,7 @@
           suggestedRarity,
           suggestedTags,
           suggestedDescription,
+          ...(rankChanged ? { suggestedRank } : {}),
           reason,
         };
 
