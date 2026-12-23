@@ -838,6 +838,10 @@
                 <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #a855f7;">✨ Bordas Adquiridas</span>
                 <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
               </div>
+              <div id="inventory-borders-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                <button type="button" class="btn-retro btn-sm btn-gold" id="btn-bulk-borders-auto">✨ Aplicar em massa (automático)</button>
+                <button type="button" class="btn-retro btn-sm btn-danger" id="btn-bulk-borders-clear">🧹 Remover todas as bordas</button>
+              </div>
               <div id="inventory-borders-grid" class="waifu-grid"></div>
             </div>
           </div>
@@ -2682,6 +2686,55 @@
     </div>
   </div>
 
+  <!-- Modal: Aplicar borda em vários personagens -->
+  <div class="modal-overlay hidden" id="modal-apply-border" style="z-index: 10015;">
+    <div class="modal-box" style="max-width: 720px;">
+      <div class="modal-header">
+        <span class="modal-title" id="apply-border-modal-title">🎯 Aplicar Borda</span>
+        <button class="modal-close" onclick="closeModal('modal-apply-border')">&times;</button>
+      </div>
+      <div class="modal-body" style="max-height: 75vh; overflow-y: auto;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <select id="apply-border-scope" class="retro-input" style="max-width:240px;"></select>
+          <input type="search" id="apply-border-search" class="retro-input" placeholder="🔍 Buscar personagem ou série…" style="flex:1;min-width:180px;">
+          <button type="button" class="btn-retro btn-sm" id="btn-apply-border-select-visible">Selecionar visíveis</button>
+          <button type="button" class="btn-retro btn-sm" id="btn-apply-border-clear-selection">Limpar</button>
+        </div>
+        <p style="font-size:12px;color:var(--text-muted);margin:0 0 10px 0;">Personagens ordenados por raridade e chaves (melhores primeiro). Míticos usam borda própria e não podem ser marcados.</p>
+        <div id="apply-border-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span id="apply-border-summary" style="font-size:12px;font-weight:700;">0 selecionados</span>
+        <span style="display:flex;gap:8px;">
+          <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-apply-border')">Cancelar</button>
+          <button type="button" class="btn-retro btn-sm btn-gold" id="btn-apply-border-confirm">✨ Aplicar borda</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Bordas em massa (auto / remover todas) -->
+  <div class="modal-overlay hidden" id="modal-bulk-borders" style="z-index: 10015;">
+    <div class="modal-box" style="max-width: 640px;">
+      <div class="modal-header">
+        <span class="modal-title" id="bulk-borders-modal-title">✨ Bordas em massa</span>
+        <button class="modal-close" onclick="closeModal('modal-bulk-borders')">&times;</button>
+      </div>
+      <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
+          <label for="bulk-borders-scope" style="font-weight:800;font-size:13px;">Escopo:</label>
+          <select id="bulk-borders-scope" class="retro-input" style="max-width:300px;"></select>
+        </div>
+        <p id="bulk-borders-desc" style="font-size:13px;margin:0 0 12px 0;"></p>
+        <div id="bulk-borders-preview" style="font-size:13px;"></div>
+      </div>
+      <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-bulk-borders')">Cancelar</button>
+        <button type="button" class="btn-retro btn-sm btn-gold" id="btn-bulk-borders-confirm">👀 Ver prévia</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal: Editar Fundo da Coleção -->
   <div class="modal-overlay hidden" id="modal-collection-bg" style="z-index: 10015;">
     <div class="modal-box" style="max-width: 780px;">
@@ -2730,7 +2783,7 @@
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
   <script src="/js/suggestion-modal.js?v=20261121-sugestoes-fix"></script>
   <script src="/js/user.js?v=20261222-etiqueta-compartilhada"></script>
-  <script src="/js/shop.js?v=20261220-egide-do-paraiso"></script>
+  <script src="/js/shop.js?v=20261222-bulk-borders"></script>
   <script src="/js/chat.js?v=20261220-chat-scroll"></script>
 </body>
 </html>

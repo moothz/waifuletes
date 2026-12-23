@@ -5967,6 +5967,65 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
     },
   });
 
+  fastify.post('/api/web/user/shop/equip-borders-bulk', {
+    schema: {
+      description: 'Equipa/remove bordas em massa: auto (distribui as melhores bordas aos melhores personagens do escopo), assign (uma borda nos personagens marcados) ou clear (remove do escopo). dryRun retorna o plano sem gravar.',
+      tags: ['Loja (Web)'],
+      body: {
+        type: 'object',
+        required: ['mode'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          mode: { type: 'string', enum: ['auto', 'assign', 'clear'] },
+          scope: { type: 'string', enum: ['harem', 'collection'], default: 'harem' },
+          collectionId: { type: ['string', 'null'] },
+          itemId: { type: ['string', 'null'] },
+          characterIds: { type: 'array', items: { type: 'string' }, maxItems: 5000 },
+          dryRun: { type: 'boolean', default: false },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const token = extractWebToken(request);
+      const session = await webSessionService.validateTokenOnly(token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+
+      const { mode, scope, collectionId, itemId, characterIds, dryRun } = request.body as {
+        mode: 'auto' | 'assign' | 'clear';
+        scope?: 'harem' | 'collection';
+        collectionId?: string | null;
+        itemId?: string | null;
+        characterIds?: string[];
+        dryRun?: boolean;
+      };
+      try {
+        const result = await shopService.equipBordersBulk(session.userId, {
+          mode,
+          scope: scope ?? 'harem',
+          collectionId: collectionId ?? null,
+          itemId: itemId ?? null,
+          characterIds,
+          dryRun: Boolean(dryRun),
+        });
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        if (err instanceof DomainError) {
+          return reply.status(err.statusCode).send({
+            success: false,
+            error: { code: err.code, message: err.message },
+          });
+        }
+        throw err;
+      }
+    },
+  });
+
   fastify.post('/api/web/user/collections/:collectionId/background', {
     schema: {
       description: 'Equipa ou remove um plano de fundo comprado na Loja especificamente para uma coleção do harém',
