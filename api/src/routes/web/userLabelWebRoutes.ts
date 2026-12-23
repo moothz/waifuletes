@@ -51,6 +51,7 @@ const updateLabelBody = {
     token: tokenString,
     name: { type: 'string', minLength: 1, maxLength: LABEL_LIMITS.maxNameLength },
     color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+    canViewPrivateHarem: { type: 'boolean' },
   },
 } as const;
 
@@ -125,8 +126,8 @@ export const userLabelWebRoutes: FastifyPluginAsync = async (fastify) => {
     handler: async (request) => {
       const meId = await sessionUserId(request);
       const { labelId } = request.params as { labelId: string };
-      const { name, color } = request.body as { name?: string; color?: string };
-      return { success: true, data: await labels.update(meId, labelId, name, color) };
+      const { name, color, canViewPrivateHarem } = request.body as { name?: string; color?: string; canViewPrivateHarem?: boolean };
+      return { success: true, data: await labels.update(meId, labelId, name, color, canViewPrivateHarem) };
     },
   });
 

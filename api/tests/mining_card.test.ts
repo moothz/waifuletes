@@ -20,6 +20,39 @@ describe('Zinthos de Mineração — backend', () => {
     await expect(svc.getRollPoolRemaining('u1')).resolves.toMatchObject({ remaining: 499000, collected: 1000 });
   });
 
+  it('getAllUserCooldowns expõe mining (intacta, parcial, esgotada) e é fail-soft', async () => {
+    const svc: any = new CooldownService({} as any);
+    svc.getRollCooldown = vi.fn().mockResolvedValue({ availableRolls: 3, maxRolls: 9 });
+    svc.getAllClaimCooldowns = vi.fn().mockResolvedValue({ active: false });
+    svc.getDailyCooldown = vi.fn().mockResolvedValue({ active: false });
+    svc.getDailyMarryStatus = vi.fn().mockResolvedValue({});
+
+    svc.getRollPoolRemaining = vi.fn().mockResolvedValue({
+      poolLimit: config.ROLL_DAILY_POOL, remaining: config.ROLL_DAILY_POOL, collected: 0, percentRemaining: 100, exhausted: false,
+    });
+    await expect(svc.getAllUserCooldowns('u1')).resolves.toMatchObject({
+      roll: { availableRolls: 3 }, mining: { remaining: config.ROLL_DAILY_POOL, exhausted: false },
+    });
+
+    svc.getRollPoolRemaining = vi.fn().mockResolvedValue({
+      poolLimit: config.ROLL_DAILY_POOL, remaining: 100000, collected: config.ROLL_DAILY_POOL - 100000, percentRemaining: 20, exhausted: false,
+    });
+    await expect(svc.getAllUserCooldowns('u1')).resolves.toMatchObject({
+      mining: { remaining: 100000, percentRemaining: 20, exhausted: false },
+    });
+
+    svc.getRollPoolRemaining = vi.fn().mockResolvedValue({
+      poolLimit: config.ROLL_DAILY_POOL, remaining: 0, collected: config.ROLL_DAILY_POOL, percentRemaining: 0, exhausted: true,
+    });
+    await expect(svc.getAllUserCooldowns('u1')).resolves.toMatchObject({ mining: { remaining: 0, exhausted: true } });
+
+    // Falha de Redis na pool não derruba o agregado: cai para pool cheia.
+    svc.getRollPoolRemaining = vi.fn().mockRejectedValue(new Error('redis down'));
+    await expect(svc.getAllUserCooldowns('u1')).resolves.toMatchObject({
+      roll: { availableRolls: 3 }, mining: { remaining: config.ROLL_DAILY_POOL, exhausted: false },
+    });
+  });
+
   it('getRollRewardPreview: streak 15 → 5,0x, base média e wishlist', async () => {
     const cycleStartOf = (date: Date) => {
       const today = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 7, 0, 0, 0));

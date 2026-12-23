@@ -369,6 +369,16 @@ body.dark-mode .chat-mention-none { color: #c4b5fd; }
   background: var(--bg-card-subtle, var(--bg-retro-accent));
   flex-wrap: wrap;
 }
+.labels-share-toggle.is-on {
+  background: #22c55e;
+  color: #fff;
+  border-color: rgba(0, 0, 0, 0.55);
+}
+.labels-share-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 4px 2px 0;
+}
 .labels-swatch {
   width: 18px;
   height: 18px;

@@ -14,6 +14,7 @@ export interface LabelDto {
   id: string;
   name: string;
   color: string;
+  canViewPrivateHarem: boolean;
   createdAt: Date;
 }
 
@@ -58,13 +59,13 @@ export class UserLabelService {
       setAttrs({ 'waifu.labels.count': labels.length, 'waifu.labels.assignments': assignments.length }, span);
       setOutcome('ok', undefined, span);
       return {
-        labels: labels.map((l) => ({ id: l.id, name: l.name, color: l.color, createdAt: l.createdAt })),
+        labels: labels.map((l) => ({ id: l.id, name: l.name, color: l.color, canViewPrivateHarem: Boolean(l.canViewPrivateHarem), createdAt: l.createdAt })),
         assignments: assignments.map((a) => ({
           labelId: a.labelId,
           targetPublicId: a.target.publicId,
           targetName: a.target.name,
           targetHaremCount: a.target._count.harem,
-          label: { id: a.label.id, name: a.label.name, color: a.label.color, createdAt: a.label.createdAt },
+          label: { id: a.label.id, name: a.label.name, color: a.label.color, canViewPrivateHarem: Boolean(a.label.canViewPrivateHarem), createdAt: a.label.createdAt },
         })),
       };
     });
@@ -89,11 +90,11 @@ export class UserLabelService {
 
       const label = await this.prisma.userLabel.create({ data: { userId: ownerId, name, color } });
       setOutcome('ok', undefined, span);
-      return { id: label.id, name: label.name, color: label.color, createdAt: label.createdAt };
+      return { id: label.id, name: label.name, color: label.color, canViewPrivateHarem: Boolean(label.canViewPrivateHarem), createdAt: label.createdAt };
     });
   }
 
-  async update(ownerId: string, labelId: string, rawName?: string, rawColor?: string): Promise<LabelDto> {
+  async update(ownerId: string, labelId: string, rawName?: string, rawColor?: string, canViewPrivateHarem?: boolean): Promise<LabelDto> {
     return withBusinessSpan('labels update', { 'waifu.user.id': userIdAttr(ownerId) }, async (span) => {
       const label = await this.prisma.userLabel.findFirst({ where: { id: labelId, userId: ownerId } });
       if (!label) {
@@ -101,9 +102,10 @@ export class UserLabelService {
         throw new DomainError('LABEL_NOT_FOUND', 'Etiqueta não encontrada.', 404);
       }
 
-      const data: { name?: string; color?: string } = {};
+      const data: { name?: string; color?: string; canViewPrivateHarem?: boolean } = {};
       if (rawName !== undefined) data.name = this.normalizeName(rawName);
       if (rawColor !== undefined) data.color = this.normalizeColor(rawColor);
+      if (canViewPrivateHarem !== undefined) data.canViewPrivateHarem = Boolean(canViewPrivateHarem);
 
       if (data.name && data.name !== label.name) {
         const duplicate = await this.prisma.userLabel.findFirst({
@@ -117,7 +119,7 @@ export class UserLabelService {
 
       const updated = await this.prisma.userLabel.update({ where: { id: label.id }, data });
       setOutcome('ok', undefined, span);
-      return { id: updated.id, name: updated.name, color: updated.color, createdAt: updated.createdAt };
+      return { id: updated.id, name: updated.name, color: updated.color, canViewPrivateHarem: Boolean(updated.canViewPrivateHarem), createdAt: updated.createdAt };
     });
   }
 
@@ -171,9 +173,26 @@ export class UserLabelService {
         targetPublicId: target.publicId,
         targetName: target.name,
         targetHaremCount: target._count.harem,
-        label: { id: label.id, name: label.name, color: label.color, createdAt: label.createdAt },
+        label: { id: label.id, name: label.name, color: label.color, canViewPrivateHarem: Boolean(label.canViewPrivateHarem), createdAt: label.createdAt },
       };
     });
+  }
+
+  /**
+   * True se o dono aplicou a `viewerId` uma etiqueta com o acesso
+   * compartilhado ligado (olho on). É o único caminho além do dono para
+   * ver harém geral e coleções privadas.
+   */
+  async hasSharedHaremAccess(ownerId: string, viewerId: string): Promise<boolean> {
+    if (!ownerId || !viewerId || ownerId === viewerId) return false;
+    const count = await this.prisma.userLabelAssignment.count({
+      where: {
+        ownerUserId: ownerId,
+        targetUserId: viewerId,
+        label: { canViewPrivateHarem: true },
+      },
+    });
+    return count > 0;
   }
 
   async unassign(ownerId: string, targetPublicId: string): Promise<void> {
