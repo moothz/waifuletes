@@ -1,0 +1,219 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const publicDir = path.resolve(process.cwd(), 'public');
+
+function createMockElement(tagName = 'div', id = '') {
+  const classes = new Set<string>();
+  const listeners: Record<string, Array<(e: any) => void>> = {};
+  const attrs: Record<string, string> = {};
+  const el: any = {
+    tagName: tagName.toUpperCase(),
+    id,
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    disabled: false,
+    href: '#',
+    title: '',
+    dataset: {},
+    style: { setProperty: () => {} },
+    children: [],
+    __listeners: listeners,
+    classList: {
+      add: (...c: string[]) => c.forEach((x) => classes.add(x)),
+      remove: (...c: string[]) => c.forEach((x) => classes.delete(x)),
+      toggle: (c: string, force?: boolean) => {
+        if (force === undefined) { classes.has(c) ? classes.delete(c) : classes.add(c); }
+        else if (force) classes.add(c); else classes.delete(c);
+      },
+      contains: (c: string) => classes.has(c),
+    },
+    appendChild: (child: any) => { el.children.push(child); return child; },
+    replaceChildren: () => {},
+    addEventListener: (ev: string, fn: (e: any) => void) => {
+      (listeners[ev] ||= []).push(fn);
+    },
+    fire: (ev: string, e: any = {}) => {
+      (listeners[ev] || []).forEach((fn) => fn(e));
+    },
+    setAttribute: (k: string, v: string) => { attrs[k] = v; },
+    getAttribute: (k: string) => attrs[k] ?? null,
+    removeAttribute: (k: string) => { delete attrs[k]; },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    focus: () => {},
+    click: () => {},
+  };
+  return el;
+}
+
+function loadWaifinder(initialStore: Record<string, string> = {}, coarse = false) {
+  const elements = new Map<string, any>();
+  const getEl = (id: string) => {
+    if (!elements.has(id)) elements.set(id, createMockElement('div', id));
+    return elements.get(id);
+  };
+  const store = new Map<string, string>(Object.entries(initialStore));
+  const context: any = {
+    console,
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    URLSearchParams,
+    fetch: async () => ({ ok: true, json: async () => ({ success: true, data: {} }) }),
+    matchMedia: (q: string) => ({ matches: q.includes('coarse') ? coarse : false }),
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+    },
+    Api: {
+      escapeHtml: (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    },
+    document: {
+      body: createMockElement('body'),
+      getElementById: getEl,
+      createElement: (tag: string) => createMockElement(tag),
+      createTextNode: (t: string) => ({ textContent: t }),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    },
+  };
+  context.window = context;
+  context.location = { search: '?token=tok-teste', href: '' };
+  context.addEventListener = () => {};
+  context.innerWidth = 400;
+  vm.createContext(context);
+  const src = fs.readFileSync(path.join(publicDir, 'js/waifinder.js'), 'utf8');
+  vm.runInContext(`${src}\n;globalThis.__Waifinder = Waifinder;`, context);
+  const W: any = context.__Waifinder;
+  W.mode = 'ROLLING';
+  W.token = 'tok-teste';
+  W.userData = { publicId: 'pub-123' };
+  W.isRolling = false;
+  W.isMarrying = false;
+  W.isHistoryOpen = false;
+  W.isItemsOpen = false;
+  W.activeRoll = null;
+  W.showToast = () => {};
+  return { W, getEl, store };
+}
+
+describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('preset inválido volta para 1x e preset salvo é restaurado', () => {
+    expect(loadWaifinder({ waifinder_roll_preset: '7' }).W.loadRollPreset()).toBe(1);
+    expect(loadWaifinder({ waifinder_roll_preset: 'x9' }).W.loadRollPreset()).toBe(1);
+    expect(loadWaifinder({ waifinder_roll_preset: '9' }).W.loadRollPreset()).toBe(9);
+    expect(loadWaifinder().W.loadRollPreset()).toBe(1);
+  });
+
+  it('selectRollPreset aceita só 1/3/6/9 e persiste a escolha', () => {
+    const { W, store } = loadWaifinder();
+    expect(W.selectRollPreset(3)).toBe(true);
+    expect(W.rollPreset).toBe(3);
+    expect(store.get('waifinder_roll_preset')).toBe('3');
+    expect(W.selectRollPreset(4)).toBe(false);
+    expect(W.selectRollPreset('x6')).toBe(false);
+    expect(W.rollPreset).toBe(3);
+  });
+
+  it('botão em Rollando mostra dado + badge Nx na parte inferior', () => {
+    const { W, getEl } = loadWaifinder();
+    W.rollPreset = 6;
+    W.updateModeUI();
+    const btn = getEl('btn-action-pass');
+    expect(btn.innerHTML).toContain('fa-dice');
+    expect(btn.innerHTML).toContain('class="roll-preset-badge"');
+    expect(btn.innerHTML).toContain('6x');
+    expect(getEl('roll-button-wrap').classList.contains('is-roll-dice')).toBe(true);
+  });
+
+  it('getEffectiveRollCount limita o preset ao saldo conhecido', () => {
+    const { W } = loadWaifinder();
+    W.rollPreset = 9;
+    expect(W.getEffectiveRollCount()).toBe(9);
+    W.rollsInfo = { availableRolls: 2 };
+    expect(W.getEffectiveRollCount()).toBe(2);
+    W.rollsInfo = { availableRolls: 0 };
+    expect(W.getEffectiveRollCount()).toBe(0);
+  });
+
+  it('performRollBatch faz N rolls sequenciais e para no primeiro erro', async () => {
+    const { W } = loadWaifinder();
+    W.rollPreset = 3;
+    W.rollsInfo = { availableRolls: 9 };
+    let calls = 0;
+    W.performRealRoll = async () => { calls++; W.rollsInfo.availableRolls--; return true; };
+    expect(await W.performRollBatch('left')).toBe(true);
+    expect(calls).toBe(3);
+
+    calls = 0;
+    W.performRealRoll = async () => { calls++; return calls < 2; };
+    expect(await W.performRollBatch('left')).toBe(true);
+    expect(calls).toBe(2); // 1 sucesso + 1 falha, sem tentar o 3º
+  });
+
+  it('performRollBatch respeita o saldo: x9 com 2 rolls faz só 2', async () => {
+    const { W } = loadWaifinder();
+    W.rollPreset = 9;
+    W.rollsInfo = { availableRolls: 2 };
+    let calls = 0;
+    W.performRealRoll = async () => { calls++; W.rollsInfo.availableRolls--; return true; };
+    await W.performRollBatch('left');
+    expect(calls).toBe(2);
+  });
+
+  it('mobile: duplo toque abre o menu sem rolar; toque simples rola após o atraso', () => {
+    vi.useFakeTimers();
+    const { W, getEl } = loadWaifinder({}, true);
+    let batches = 0;
+    W.performRollBatch = () => { batches++; return true; };
+    W.setupRollButton();
+    const btn = getEl('btn-action-pass');
+
+    btn.fire('click');
+    expect(batches).toBe(0);
+    expect(W._pendingRollTimer).not.toBeNull();
+    btn.fire('click'); // segundo toque dentro da janela
+    expect(W._rollMenuOpen).toBe(true);
+    expect(W._pendingRollTimer).toBeNull();
+    vi.advanceTimersByTime(1000);
+    expect(batches).toBe(0);
+
+    btn.fire('click');
+    vi.advanceTimersByTime(320);
+    expect(batches).toBe(1);
+  });
+
+  it('mobile: segurar por 1 segundo sobe o menu', () => {
+    vi.useFakeTimers();
+    const { W, getEl } = loadWaifinder({}, true);
+    W.setupRollButton();
+    const btn = getEl('btn-action-pass');
+    btn.fire('pointerdown');
+    vi.advanceTimersByTime(999);
+    expect(W._rollMenuOpen).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(W._rollMenuOpen).toBe(true);
+    btn.fire('click'); // clique do long-press não rola
+    expect(W._longPressFired).toBe(false);
+  });
+
+  it('HTML tem wrapper + menu x1/x3/x6/x9 e CSS sobe o menu (hover desktop)', () => {
+    const html = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
+    expect(html).toContain('id="roll-button-wrap"');
+    expect(html).toContain('id="roll-preset-menu"');
+    for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
+    expect(html).toContain('?v=20261222-roll-presets');
+    const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
+    expect(css).toContain('.roll-preset-menu');
+    expect(css).toContain('bottom: calc(100% + 10px)');
+    expect(css).toContain('@media (hover: hover) and (pointer: fine)');
+    expect(css).toContain('.roll-button-wrap.is-menu-open .roll-preset-menu');
+    expect(css).toContain('.roll-preset-badge');
+  });
+});

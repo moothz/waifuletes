@@ -9,6 +9,13 @@ const RARITY_MAP = {
   MYTHIC:    { label: '🔮 Mítico', plural: 'Míticos',  color: '#facc15', bg: 'linear-gradient(135deg, #581c87, #3b0764)', class: 'rarity-mythic' }
 };
 
+// Presets de roll do botão 🎲 (feedback #117): o clique faz N rolls sequenciais.
+const ROLL_PRESETS = [1, 3, 6, 9];
+const ROLL_PRESET_STORAGE_KEY = 'waifinder_roll_preset';
+const ROLL_PRESET_LONG_PRESS_MS = 1000;
+const ROLL_PRESET_DOUBLE_TAP_MS = 350;
+const ROLL_PRESET_TAP_DELAY_MS = 320;
+
 // Sintetizador Web Audio API Retrô
 const WaifinderAudio = {
   ctx: null,
@@ -200,6 +207,12 @@ const Waifinder = {
   currentX: 0,
   currentY: 0,
   genderFilter: 'ALL',
+  rollPreset: 1,
+  _rollMenuOpen: false,
+  _pendingRollTimer: null,
+  _lastRollTapAt: 0,
+  _longPressTimer: null,
+  _longPressFired: false,
   dailyAvailable: false,
   dailyClaimInfo: null,
   isAutoClaimingDaily: false,
@@ -208,6 +221,7 @@ const Waifinder = {
     WaifinderAudio.init();
     this.initSession();
     this.genderFilter = localStorage.getItem('waifinder_gender') || 'ALL';
+    this.rollPreset = this.loadRollPreset();
     this.updateGenderButton();
     this.updateModeUI();
     this.setupEventListeners();
@@ -300,14 +314,8 @@ const Waifinder = {
       });
     });
 
-    // Botões de Ação Inferiores
-    document.getElementById('btn-action-pass')?.addEventListener('click', () => {
-      if (this.mode === 'ROLLING') {
-        this.performRealRoll('left');
-      } else {
-        this.swipeCard('left');
-      }
-    });
+    // Botão de Ação Inferiores: Passar / Rolar (com presets x1/x3/x6/x9 em Rollando)
+    this.setupRollButton();
 
     document.getElementById('btn-action-like')?.addEventListener('click', () => {
       if (this.mode === 'ROLLING') {
@@ -343,7 +351,7 @@ const Waifinder = {
         // Modo Rollando: C = casar, R = roll, H/V = histórico de rolls livres (ignora A, D e W!)
         if (key === 'r') {
           e.preventDefault();
-          this.performRealRoll('left');
+          this.performRollBatch('left');
         } else if (key === 'c') {
           e.preventDefault();
           this.performMarry();
@@ -372,6 +380,148 @@ const Waifinder = {
         this.toggleGenderFilter();
       }
     });
+  },
+
+  loadRollPreset() {
+    const parsed = Number(localStorage.getItem(ROLL_PRESET_STORAGE_KEY));
+    return ROLL_PRESETS.includes(parsed) ? parsed : 1;
+  },
+
+  isCoarsePointer() {
+    return Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  },
+
+  getRollButtonWrap() {
+    return document.getElementById('roll-button-wrap');
+  },
+
+  updateRollPresetUI() {
+    const btn = document.getElementById('btn-action-pass');
+    const wrap = this.getRollButtonWrap();
+    if (btn && this.mode === 'ROLLING') {
+      const badge = btn.querySelector('.roll-preset-badge');
+      if (badge) badge.textContent = `${this.rollPreset}x`;
+      btn.setAttribute('aria-expanded', this._rollMenuOpen ? 'true' : 'false');
+      btn.title = `Fazer ${this.rollPreset} roll(s) (Atalho: R) — hover / toque duplo / segure para trocar`;
+    }
+    if (wrap) {
+      wrap.classList.toggle('is-roll-dice', this.mode === 'ROLLING');
+      wrap.classList.toggle('is-menu-open', this._rollMenuOpen && this.mode === 'ROLLING');
+    }
+    document.querySelectorAll('.roll-preset-option').forEach((opt) => {
+      const active = Number(opt.getAttribute('data-roll-preset')) === this.rollPreset;
+      opt.classList.toggle('is-active', active);
+      opt.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  },
+
+  openRollPresetMenu() {
+    if (this.mode !== 'ROLLING') return;
+    this._rollMenuOpen = true;
+    this.updateRollPresetUI();
+  },
+
+  closeRollPresetMenu() {
+    if (!this._rollMenuOpen) return;
+    this._rollMenuOpen = false;
+    this.updateRollPresetUI();
+  },
+
+  selectRollPreset(n) {
+    const preset = Number(n);
+    if (!ROLL_PRESETS.includes(preset)) return false;
+    this.rollPreset = preset;
+    try { localStorage.setItem(ROLL_PRESET_STORAGE_KEY, String(preset)); } catch (_) {}
+    WaifinderAudio.playPop();
+    this.closeRollPresetMenu();
+    this.updateRollPresetUI();
+    this.showToast(`🎲 Roll x${preset} selecionado!`, '🎲');
+    return true;
+  },
+
+  // Quantidade real do próximo batch: preset limitado ao saldo conhecido.
+  getEffectiveRollCount() {
+    const avail = this.rollsInfo ? Number(this.rollsInfo.availableRolls) : null;
+    if (avail !== null && Number.isFinite(avail)) return Math.max(0, Math.min(this.rollPreset, avail));
+    return this.rollPreset;
+  },
+
+  setupRollButton() {
+    const btn = document.getElementById('btn-action-pass');
+    if (!btn) return;
+    const clearLongPress = () => {
+      if (this._longPressTimer) { clearTimeout(this._longPressTimer); this._longPressTimer = null; }
+    };
+    const cancelPendingRoll = () => {
+      if (this._pendingRollTimer) { clearTimeout(this._pendingRollTimer); this._pendingRollTimer = null; }
+    };
+
+    btn.addEventListener('click', (e) => {
+      if (this._longPressFired) { this._longPressFired = false; return; }
+      if (this.mode !== 'ROLLING') { this.swipeCard('left'); return; }
+      if (this.isCoarsePointer()) {
+        // Toque simples rola (com atraso para distinguir do duplo toque);
+        // segundo toque dentro da janela abre o menu em vez de rolar.
+        const now = Date.now();
+        if (now - this._lastRollTapAt < ROLL_PRESET_DOUBLE_TAP_MS) {
+          cancelPendingRoll();
+          this._lastRollTapAt = 0;
+          this.openRollPresetMenu();
+          return;
+        }
+        this._lastRollTapAt = now;
+        cancelPendingRoll();
+        this._pendingRollTimer = setTimeout(() => {
+          this._pendingRollTimer = null;
+          this.performRollBatch('left');
+        }, ROLL_PRESET_TAP_DELAY_MS);
+        return;
+      }
+      this.performRollBatch('left');
+    });
+
+    // Segurar por 1 segundo (mobile) sobe o menu; soltar antes cancela.
+    btn.addEventListener('pointerdown', () => {
+      if (this.mode !== 'ROLLING' || !this.isCoarsePointer()) return;
+      clearLongPress();
+      this._longPressTimer = setTimeout(() => {
+        this._longPressTimer = null;
+        this._longPressFired = true;
+        cancelPendingRoll();
+        this.openRollPresetMenu();
+      }, ROLL_PRESET_LONG_PRESS_MS);
+    });
+    btn.addEventListener('pointerup', clearLongPress);
+    btn.addEventListener('pointerleave', clearLongPress);
+    btn.addEventListener('pointercancel', clearLongPress);
+
+    document.querySelectorAll('.roll-preset-option').forEach((opt) => {
+      opt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.selectRollPreset(opt.getAttribute('data-roll-preset'));
+      });
+    });
+    document.addEventListener('click', (e) => {
+      if (this._rollMenuOpen && !e.target.closest('#roll-button-wrap')) this.closeRollPresetMenu();
+    });
+  },
+
+  async performRollBatch(direction = 'left') {
+    if (this.mode !== 'ROLLING' || this.isRolling) return false;
+    if (this._rollMenuOpen) this.closeRollPresetMenu();
+    const target = this.getEffectiveRollCount();
+    if (target <= 0) {
+      // Sem saldo conhecido: deixa o roll único exibir o estado de sem rolls.
+      return this.performRealRoll(direction);
+    }
+    let done = 0;
+    for (let i = 0; i < target; i++) {
+      const ok = await this.performRealRoll(direction);
+      if (!ok || this.mode !== 'ROLLING') break;
+      done++;
+      if (this.rollsInfo && Number(this.rollsInfo.availableRolls) <= 0) break;
+    }
+    return done > 0;
   },
 
   toggleMode() {
@@ -1046,8 +1196,8 @@ const Waifinder = {
       }
       if (btnPass) {
         btnPass.classList.add('is-roll-dice');
-        btnPass.innerHTML = '<i class="fas fa-dice"></i>';
-        btnPass.title = 'Fazer Roll (Atalho: R)';
+        btnPass.innerHTML = `<i class="fas fa-dice"></i><span class="roll-preset-badge">${this.rollPreset}x</span>`;
+        this.updateRollPresetUI();
       }
       if (btnLike) {
         btnLike.classList.add('is-marry-ring');
@@ -1078,6 +1228,8 @@ const Waifinder = {
         btnPass.innerHTML = '<i class="fas fa-times"></i>';
         btnPass.title = 'Passar para a próxima (Atalho: ← ou A)';
         btnPass.disabled = false;
+        this._rollMenuOpen = false;
+        this.updateRollPresetUI();
       }
       if (btnLike) {
         btnLike.classList.remove('is-marry-ring');
@@ -1310,7 +1462,7 @@ const Waifinder = {
 
     document.getElementById('btn-start-first-roll')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.performRealRoll('left');
+      this.performRollBatch('left');
     });
 
     // Permite swipe direto na área vazia inicial para iniciar o roll
@@ -1422,7 +1574,7 @@ const Waifinder = {
           <button type="button" class="btn-retro btn-sm" onclick="Waifinder.enterLookingMode()">
             👁️ Voltar para Olhando
           </button>
-          <button type="button" class="btn-retro btn-sm btn-gold" onclick="Waifinder.performRealRoll('left')">
+          <button type="button" class="btn-retro btn-sm btn-gold" onclick="Waifinder.performRollBatch('left')">
             <i class="fas fa-redo"></i> Tentar Novamente
           </button>
         </div>
@@ -1431,11 +1583,11 @@ const Waifinder = {
   },
 
   async performRealRoll(direction = 'left') {
-    if (this.mode !== 'ROLLING' || this.isRolling) return;
-    if (this.isItemsOpen) { this.closeItemsPanel(); return; }
+    if (this.mode !== 'ROLLING' || this.isRolling) return false;
+    if (this.isItemsOpen) { this.closeItemsPanel(); return false; }
     if (!this.isAuthenticated()) {
       this.showAuthPrompt('Conecte sua conta para rolar personagens!');
-      return;
+      return false;
     }
 
     if (this.rollsInfo && this.rollsInfo.availableRolls <= 0) {
@@ -1444,7 +1596,7 @@ const Waifinder = {
       if (!this.activeRoll) {
         this.renderNoRollsState({});
       }
-      return;
+      return false;
     }
 
     this.isRolling = true;
@@ -1502,7 +1654,7 @@ const Waifinder = {
         this.userData = null;
         this.enterLookingMode();
         this.showAuthPrompt('Sua sessão expirou! Gere um novo link com !waifinder ou !mu-adm.');
-        return;
+        return false;
       }
 
       if (!res.ok || !data.success) {
@@ -1533,7 +1685,7 @@ const Waifinder = {
           }
           this.updateModeUI();
         }
-        return;
+        return false;
       }
 
       const rollData = data.data;
@@ -1581,6 +1733,7 @@ const Waifinder = {
       } else if (rollData.keyProgress) {
         this.showToast(`🔑 +1 Chave em ${rollData.character.name} (${rollData.keyProgress.currentKeys}/10)!`, '💎');
       }
+      return true;
     } catch (err) {
       WaifinderAudio.playError();
       this.showToast('Erro de comunicação ao realizar roll.', '❌');
@@ -1590,6 +1743,7 @@ const Waifinder = {
         this.renderRollingReadyState();
       }
       this.updateModeUI();
+      return false;
     } finally {
       this.isRolling = false;
     }

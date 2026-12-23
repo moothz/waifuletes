@@ -1190,6 +1190,81 @@ body.dark-mode .btn-pass-action.is-roll-dice {
   border-color: #818cf8;
 }
 
+/* Botão de roll com preset (x1/x3/x6/x9): dado + badge na parte inferior */
+.roll-button-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.roll-button-wrap .btn-pass-action.is-roll-dice {
+  flex-direction: column;
+  gap: 0;
+  padding-bottom: 5px;
+  line-height: 1;
+}
+.roll-preset-badge {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  margin-top: 3px;
+}
+.roll-preset-menu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  background: var(--bg-card);
+  border: var(--border-retro);
+  border-radius: var(--radius-retro);
+  box-shadow: var(--shadow-retro-sm);
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+  z-index: 30;
+}
+.roll-button-wrap.is-menu-open .roll-preset-menu {
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+/* Desktop: hover no wrapper (botão + menu) sobe o menu de baixo para cima */
+@media (hover: hover) and (pointer: fine) {
+  .roll-button-wrap.is-roll-dice:hover .roll-preset-menu {
+    opacity: 1;
+    pointer-events: auto;
+    visibility: visible;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+.roll-preset-option {
+  border: var(--border-retro);
+  border-radius: var(--radius-retro);
+  background: var(--bg-card-subtle);
+  color: var(--text-main);
+  font-weight: 900;
+  font-size: 13px;
+  padding: 7px 10px;
+  cursor: pointer;
+  box-shadow: 2px 2px 0px #000;
+}
+.roll-preset-option:hover {
+  background: #eef2ff;
+}
+.roll-preset-option.is-active {
+  background: #4338ca;
+  border-color: #312e81;
+  color: #ffffff;
+}
+body.dark-mode .roll-preset-option.is-active {
+  background: #6366f1;
+  border-color: #a5b4fc;
+}
+
 .btn-like-action.is-marry-ring {
   border-color: #db2777;
   background: #fce7f3;
