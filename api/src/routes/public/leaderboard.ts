@@ -138,33 +138,58 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
           ],
         };
 
-        if (cleanSearch) {
-          whereCondition.OR = [
-            { name: { contains: cleanSearch, mode: 'insensitive' } },
-            { haremName: { contains: cleanSearch, mode: 'insensitive' } },
-          ];
-        }
-
-        topRich = await fastify.prisma.user.findMany({
+        // Ordena a lista completa antes de filtrar/cortar: o `rank` precisa ser
+        // a posição global (por kakera), não a posição entre os correspondidos
+        // à busca — senão todo jogador buscado vira "1º".
+        const rankedCandidates = await fastify.prisma.user.findMany({
           where: whereCondition,
-          take: parsedLimit,
           orderBy: { kakera: 'desc' },
           select: {
             id: true,
-            publicId: true,
             name: true,
-            platform: true,
-            kakera: true,
             haremName: true,
-            haremPrivate: true,
-            _count: {
-              select: {
-                harem: true,
-                soulmates: true,
-              },
-            },
+            kakera: true,
           },
         });
+
+        const lowerSearch = cleanSearch.toLowerCase();
+        const ranked = rankedCandidates
+          .map((u, idx) => ({ ...u, rank: idx + 1 }))
+          .filter(
+            (u) =>
+              !lowerSearch ||
+              u.name.toLowerCase().includes(lowerSearch) ||
+              Boolean(u.haremName && u.haremName.toLowerCase().includes(lowerSearch)),
+          )
+          .slice(0, parsedLimit);
+
+        if (ranked.length === 0) {
+          topRich = [];
+        } else {
+          const detailed = await fastify.prisma.user.findMany({
+            where: { id: { in: ranked.map((u) => u.id) } },
+            select: {
+              id: true,
+              publicId: true,
+              name: true,
+              platform: true,
+              kakera: true,
+              haremName: true,
+              haremPrivate: true,
+              _count: {
+                select: {
+                  harem: true,
+                  soulmates: true,
+                },
+              },
+            },
+          });
+          const byId = new Map(detailed.map((u) => [u.id, u]));
+          topRich = ranked.flatMap((u) => {
+            const full = byId.get(u.id);
+            return full ? [{ ...full, rank: u.rank }] : [];
+          });
+        }
 
         await fastify.redis.set(cacheKey, JSON.stringify(topRich), 'EX', cleanSearch ? 15 : 30);
       }
@@ -175,6 +200,7 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
           return u;
         }
         return {
+          rank: u.rank,
           name: u.name,
           publicId: u.publicId,
           haremName: u.haremName,
@@ -231,8 +257,11 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (!topHarem || topHarem.length === 0) {
-        const searchFilter = cleanSearch
-          ? Prisma.sql`AND (LOWER(u.name) LIKE ${'%' + cleanSearch.toLowerCase() + '%'} OR LOWER(COALESCE(u.harem_name, '')) LIKE ${'%' + cleanSearch.toLowerCase() + '%'})`
+        // O filtro de busca e o LIMIT só entram DEPOIS do rank global: o
+        // ROW_NUMBER é calculado sobre todos os haréns ordenados, senão todo
+        // jogador buscado vira "1º".
+        const rankedSearchFilter = cleanSearch
+          ? Prisma.sql`WHERE LOWER(name) LIKE ${'%' + cleanSearch.toLowerCase() + '%'} OR LOWER(COALESCE("haremName", '')) LIKE ${'%' + cleanSearch.toLowerCase() + '%'}`
           : Prisma.empty;
 
         const maxKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
@@ -276,9 +305,9 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
             JOIN harem_entries h ON h."userId" = u.id
             JOIN characters c ON c.id = h."characterId"
             WHERE u.id != 'test_web_user_1' AND LOWER(u.name) NOT LIKE '%jogador web teste%'
-            ${searchFilter}
             GROUP BY u.id, u."publicId", u.name, u.platform, u.harem_name, u.harem_private
-          )
+          ),
+          scored AS (
           SELECT 
             id,
             "publicId",
@@ -322,7 +351,16 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
               FLOOR("keyPoints")::int
             )::int as "collectionPoints"
           FROM user_harem_stats
-          ORDER BY "collectionPoints" DESC, "totalMarriages" DESC
+          ),
+          ranked AS (
+            SELECT *,
+              ROW_NUMBER() OVER (ORDER BY "collectionPoints" DESC, "totalMarriages" DESC)::int as rank
+            FROM scored
+          )
+          SELECT *
+          FROM ranked
+          ${rankedSearchFilter}
+          ORDER BY rank
           LIMIT ${parsedLimit}
         `;
 

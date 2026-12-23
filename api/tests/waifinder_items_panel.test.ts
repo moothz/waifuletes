@@ -147,7 +147,7 @@ describe('Waifinder — painel de Itens (feedback #85)', () => {
     expect(html).toMatch(/<a id="waifinder-harem-link"[^>]*href="#"/);
     expect(html).toMatch(/<button id="btn-waifinder-itens"[^>]*>/);
     expect(html).not.toMatch(/<button id="btn-waifinder-itens"[^>]*href=/);
-    expect(html).toContain('?v=20261222-roll-presets');
+    expect(html).toContain('?v=20261223-roll-429-retry');
   });
 
   it('renderItemsPanel mostra Usar quando tem posse e Comprar quando não tem', async () => {

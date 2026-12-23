@@ -191,6 +191,9 @@ const envSchema = z.object({
   COTA_ROLL_MULT_RARE: z.string().default('4,10,22'),
   COTA_ROLL_MULT_EPIC: z.string().default('8,20,42'),
   COTA_ROLL_MULT_LEGENDARY: z.string().default('10,30,60'),
+  // Fator extra sobre o multiplicador de cota quando o personagem já está casado com o rolador
+  // (harém dele) — facilita farmar chaves para soulmate. 1 = sem buff; 2 = dobro.
+  COTA_ROLL_MARRIED_MULT: z.coerce.number().positive().default(2),
   COTA_HAREM_EXTRA_KEY_SURCHARGE_PERCENT: z.coerce.number().min(0).default(0.5),
   // Limite máximo de fotos por personagem mítico
   MYTHIC_MAX_PHOTOS: z.coerce.number().int().min(1).max(100).default(30),

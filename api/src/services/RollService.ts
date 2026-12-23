@@ -532,6 +532,7 @@ export class RollService {
               isStarWish: wishMap.get(char.id) ?? false,
               bonuses,
               investmentShares: shares,
+              isOwned: ownedInvestmentIds.has(char.id),
               weeklyLegendaryMultiplier: effectiveRarity === 'LEGENDARY' ? weeklyLegMultiplier : undefined,
               legendaryPityMultiplier: effectiveRarity === 'LEGENDARY' ? legendaryPityMultiplier : undefined,
               cotaPityBonus: shares > 0 ? cotaPityBonus : undefined,

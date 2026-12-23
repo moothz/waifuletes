@@ -216,6 +216,12 @@ const Waifinder = {
   dailyAvailable: false,
   dailyClaimInfo: null,
   isAutoClaimingDaily: false,
+  // O backend garante ~400ms de lock residual (mutex waifinder:roll:lock) no
+  // finally de cada roll; um roll seguinte imediato pode cair nesse lock e
+  // receber 429 ROLL_IN_PROGRESS (transitório, sem consumo). O backoff fica
+  // acima dos 400ms para o retry sair do lock, sem afrouxar o anti-spam.
+  ROLL_IN_PROGRESS_RETRY_DELAY_MS: 500,
+  ROLL_IN_PROGRESS_MAX_RETRIES: 2,
 
   async init() {
     WaifinderAudio.init();
@@ -1637,17 +1643,29 @@ const Waifinder = {
         .filter(Boolean)
         .slice(-15);
 
-      const res = await fetch(`/api/web/user/${encodeURIComponent(publicId)}/waifinder/roll`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: this.token,
-          gender: this.genderFilter,
-          ...(recentExcludeIds.length > 0 ? { excludeCharacterIds: recentExcludeIds } : {}),
-        }),
+      const rollBody = JSON.stringify({
+        token: this.token,
+        gender: this.genderFilter,
+        ...(recentExcludeIds.length > 0 ? { excludeCharacterIds: recentExcludeIds } : {}),
       });
 
-      const data = await res.json();
+      let res;
+      let data;
+      // Só o 429 ROLL_IN_PROGRESS é transitório (lock residual do roll anterior,
+      // sem consumo): espera o lock expirar e tenta de novo. Qualquer outro
+      // erro cai no tratamento normal abaixo e encerra o batch.
+      for (let attempt = 0; ; attempt++) {
+        res = await fetch(`/api/web/user/${encodeURIComponent(publicId)}/waifinder/roll`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: rollBody,
+        });
+        data = await res.json();
+        const isTransientLock =
+          res.status === 429 && data?.error?.code === 'ROLL_IN_PROGRESS';
+        if (!isTransientLock || attempt >= this.ROLL_IN_PROGRESS_MAX_RETRIES) break;
+        await new Promise((resolve) => setTimeout(resolve, this.ROLL_IN_PROGRESS_RETRY_DELAY_MS));
+      }
 
       if (res.status === 401) {
         this.token = '';
