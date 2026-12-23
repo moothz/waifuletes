@@ -174,6 +174,10 @@
       background: var(--bg-retro-accent);
       font-weight: 800;
     }
+    .shares-table tr.calc-row-current td {
+      background: var(--bg-retro-accent);
+      font-weight: 800;
+    }
     .checkbox-row {
       display: flex;
       align-items: center;
@@ -268,7 +272,7 @@
               <span id="shares-val" class="field-value">3 cotas (25x)</span>
             </div>
             <input id="shares" type="range" class="calc-range" min="0" max="3" value="3">
-            <div class="field-hint">0 = 1x | 1 cota = 4x | 2 cotas = 10x | 3 cotas = 25x peso no roll.</div>
+            <div id="shares-hint" class="field-hint">0 = 1x | 1 cota = 4x | 2 cotas = 10x | 3 cotas = 25x peso no roll.</div>
           </div>
 
           <div class="field-card">
@@ -363,7 +367,9 @@
           <div class="stat-box">
             <div>Chance em <strong>1 roll</strong></div>
             <div id="res-p1" class="stat-num">—</div>
+            <div id="res-onein" class="field-hint">—</div>
             <div id="res-avg-rolls" class="field-hint">—</div>
+            <div id="res-p50p90" class="field-hint">—</div>
           </div>
           <div class="stat-box">
             <div>Chance em <strong>1 dia</strong> / <strong>7 dias</strong></div>
@@ -383,15 +389,45 @@
         </div>
       </section>
 
-      <!-- 4. Equação Bonita -->
+      <!-- 4. Tabela raridade × cotas -->
       <section class="calc-section">
-        <h2 class="calc-title"><i class="fas fa-square-root-variable" style="color: #9333ea;"></i> 4. Equação Aplicada em Tempo Real</h2>
+        <h2 class="calc-title"><i class="fas fa-table" style="color: #e11d48;"></i> 4. Raridade × Cotas — quantos rolls para 1 personagem específico?</h2>
+        <p id="shares-table-assumptions" style="font-size: 0.9rem; color: var(--text-muted); margin-top: 0;">Calculando...</p>
+        <div style="overflow-x: auto;">
+          <table class="const-table shares-table">
+            <thead>
+              <tr>
+                <th>Raridade</th>
+                <th>Cotas</th>
+                <th>Peso</th>
+                <th>1 em</th>
+                <th>Média</th>
+                <th>p50</th>
+                <th>p90</th>
+                <th id="shares-table-window">P(≥1 na janela)</th>
+              </tr>
+            </thead>
+            <tbody id="shares-tbody">
+              <tr><td colspan="8">Calculando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0;">
+          Média/p50/p90 são quantis da distribuição geométrica (chance constante por roll, sem pity de semana
+          avançando no meio do caminho). P(≥1) usa a janela diária de rolls da recarga base.
+          Sem cotas, a linha usa o peso base com wishlist (se marcada); com cotas, entra o multiplicador de cota da raridade.
+        </p>
+      </section>
+
+      <!-- 5. Equação Bonita -->
+      <section class="calc-section">
+        <h2 class="calc-title"><i class="fas fa-square-root-variable" style="color: #9333ea;"></i> 5. Equação Aplicada em Tempo Real</h2>
         <div id="equation-box" class="equation-box">Carregando fórmula...</div>
       </section>
 
-      <!-- 5. Constantes do Servidor -->
+      <!-- 6. Constantes do Servidor -->
       <section class="calc-section">
-        <h2 class="calc-title"><i class="fas fa-database" style="color: #f59e0b;"></i> 5. Constantes Atuais do Servidor</h2>
+        <h2 class="calc-title"><i class="fas fa-database" style="color: #f59e0b;"></i> 6. Constantes Atuais do Servidor</h2>
         <p style="font-size: 0.9rem; color: var(--text-muted); margin-top: 0;">
           Valores carregados da API pública agora e o motivo de cada regra:
         </p>
@@ -418,6 +454,6 @@
   </div>
 
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
-  <script src="/js/calculadora-chances.js?v=20261211-soulmate-ranking"></script>
+  <script src="/js/calculadora-chances.js?v=20261223-tabela-cotas"></script>
 </body>
 </html>
