@@ -229,6 +229,7 @@ describe('📐 GET /internal/economy/params — parâmetros de balanceamento (Zi
       ...flat('roll.COTA_ROLL_MULT_RARE', cotaRollMultipliers.RARE),
       ...flat('roll.COTA_ROLL_MULT_EPIC', cotaRollMultipliers.EPIC),
       ...flat('roll.COTA_ROLL_MULT_LEGENDARY', cotaRollMultipliers.LEGENDARY),
+      'roll.COTA_ROLL_MARRIED_MULT': config.COTA_ROLL_MARRIED_MULT,
       ...flat('claim.RARITY_CLAIM_COOLDOWNS', cooldown.RARITY_CLAIM_COOLDOWNS),
       'claim.COOLDOWN_CLAIM_SECONDS': config.COOLDOWN_CLAIM_SECONDS,
       'claim.CLAIM_LOCK_SECONDS': config.CLAIM_LOCK_SECONDS,

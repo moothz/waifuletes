@@ -105,6 +105,7 @@ const GROUPS: Record<string, Record<string, Source>> = {
     COTA_ROLL_MULT_RARE: cotaRollMultipliers.RARE,
     COTA_ROLL_MULT_EPIC: cotaRollMultipliers.EPIC,
     COTA_ROLL_MULT_LEGENDARY: cotaRollMultipliers.LEGENDARY,
+    COTA_ROLL_MARRIED_MULT: config.COTA_ROLL_MARRIED_MULT,
   },
   claim: {
     RARITY_CLAIM_COOLDOWNS,
