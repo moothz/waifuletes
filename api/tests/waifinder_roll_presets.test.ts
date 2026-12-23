@@ -71,6 +71,10 @@ function loadWaifinder(initialStore: Record<string, string> = {}, coarse = false
     Api: {
       escapeHtml: (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     },
+    WaifinderAudio: {
+      playSwipe: () => {}, playPop: () => {}, playError: () => {},
+      playWishlist: () => {}, playMarry: () => {}, init: () => {},
+    },
     document: {
       body: createMockElement('body'),
       getElementById: getEl,
@@ -98,7 +102,7 @@ function loadWaifinder(initialStore: Record<string, string> = {}, coarse = false
   W.isItemsOpen = false;
   W.activeRoll = null;
   W.showToast = () => {};
-  return { W, getEl, store };
+  return { W, getEl, store, context };
 }
 
 describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
@@ -203,12 +207,90 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(W._longPressFired).toBe(false);
   });
 
+  // --- Retry de 429 ROLL_IN_PROGRESS (feedback #126/#128) ---
+
+  function stubRealRollSurface(W: any) {
+    W.ROLL_IN_PROGRESS_RETRY_DELAY_MS = 0;
+    W.rollsInfo = { availableRolls: 9 };
+    W.rollHistory = [];
+    W.updateRollsDisplay = () => {};
+    W.setClaimCooldown = () => {};
+    W.pruneExpiredRollHistory = () => {};
+    W.saveRollHistory = () => {};
+    W.renderRolledCard = () => {};
+    W.renderRollingReadyState = () => {};
+    W.updateModeUI = () => {};
+  }
+
+  function queueFetch(context: any, responses: Array<{ status: number; body: any }>) {
+    let calls = 0;
+    context.fetch = async () => {
+      const r = responses[Math.min(calls, responses.length - 1)];
+      calls++;
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.body };
+    };
+    return () => calls;
+  }
+
+  const successBody = { success: true, data: { character: { id: 'c1', name: 'Teste' }, claimLockSeconds: 300 } };
+  const lock429 = { status: 429, body: { success: false, error: { code: 'ROLL_IN_PROGRESS', message: 'Aguarde um instante antes de realizar outro roll.' } } };
+
+  it('performRealRoll faz retry no 429 ROLL_IN_PROGRESS e completa no sucesso seguinte', async () => {
+    const { W, context } = loadWaifinder();
+    stubRealRollSurface(W);
+    const calls = queueFetch(context, [lock429, { status: 200, body: successBody }]);
+    await expect(W.performRealRoll('left')).resolves.toBe(true);
+    expect(calls()).toBe(2);
+    expect(W.isRolling).toBe(false);
+  });
+
+  it('performRealRoll desiste após MAX_RETRIES tentativas de 429', async () => {
+    const { W, context } = loadWaifinder();
+    stubRealRollSurface(W);
+    const calls = queueFetch(context, [lock429]);
+    await expect(W.performRealRoll('left')).resolves.toBe(false);
+    expect(calls()).toBe(1 + W.ROLL_IN_PROGRESS_MAX_RETRIES);
+    expect(W.isRolling).toBe(false);
+  });
+
+  it('performRealRoll NÃO faz retry em erro não-transitório (400)', async () => {
+    const { W, context } = loadWaifinder();
+    stubRealRollSurface(W);
+    const calls = queueFetch(context, [
+      { status: 400, body: { success: false, error: { code: 'COOLDOWN_ACTIVE', message: 'acabou' } } },
+    ]);
+    await expect(W.performRealRoll('left')).resolves.toBe(false);
+    expect(calls()).toBe(1);
+  });
+
+  it('performRealRoll NÃO faz retry em 429 sem código ROLL_IN_PROGRESS', async () => {
+    const { W, context } = loadWaifinder();
+    stubRealRollSurface(W);
+    const calls = queueFetch(context, [
+      { status: 429, body: { success: false, error: { code: 'RATE_LIMITED', message: 'muitos' } } },
+    ]);
+    await expect(W.performRealRoll('left')).resolves.toBe(false);
+    expect(calls()).toBe(1);
+  });
+
+  it('batch x3 completa mesmo com 429 no 2º roll (regressão #126)', async () => {
+    const { W, context } = loadWaifinder();
+    stubRealRollSurface(W);
+    W.rollPreset = 3;
+    const calls = queueFetch(context, [
+      { status: 200, body: successBody }, lock429,
+      { status: 200, body: successBody }, { status: 200, body: successBody },
+    ]);
+    await expect(W.performRollBatch('left')).resolves.toBe(true);
+    expect(calls()).toBe(4); // 3 rolls + 1 retry do 429, sem abortar o lote
+  });
+
   it('HTML tem wrapper + menu x1/x3/x6/x9 e CSS sobe o menu (hover desktop)', () => {
     const html = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261222-roll-presets');
+    expect(html).toContain('?v=20261223-roll-429-retry');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
