@@ -43,19 +43,43 @@ describe('CD de Casamento por Raridade — card do Resumo (user.js)', () => {
     expect(html).not.toContain('/js/user.js?v=20261220-feedbacks-210"');
   });
 
-  it('todas livres: badge Livre, 5 linhas Disponíveis com duração total', () => {
+  it('todas livres: badge Livre, 5 linhas Disponíveis sem CD total', () => {
     const els = render(allInactive);
     expect(els['summary-claim-cooldown-badge'].textContent).toBe('Livre');
     expect(els['summary-claim-cooldown-badge'].style.background).toBe('#22c55e');
     const htmlOut = els['summary-claim-cooldown-list'].innerHTML;
     expect((htmlOut.match(/Disponível/g) || []).length).toBe(5);
-    expect(htmlOut).toContain('CD total: 30m');
-    expect(htmlOut).toContain('CD total: 1h 30m');
-    expect(htmlOut).toContain('CD total: 6h');
+    expect(htmlOut).not.toContain('CD total');
+    expect(htmlOut).not.toContain('libera às');
+    expect(htmlOut).not.toContain('flex-wrap: wrap');
+    expect(htmlOut).toContain('flex-shrink: 0');
     expect(htmlOut).not.toContain('data-claim-cd=');
   });
 
-  it('Épico em CD: countdown inicial, horário de liberação BRT e badge "1 em CD"', () => {
+  it('Incomum em CD: só tempo restante HH:MM, sem segundos, libera nem CD total, badge na mesma linha', () => {
+    const payload = JSON.parse(JSON.stringify(allInactive));
+    payload.byRarity.UNCOMMON = {
+      active: true,
+      remainingSeconds: 1870,
+      retryAfter: new Date(Date.now() + 1870 * 1000).toISOString(),
+      cooldownSeconds: 2700,
+    };
+    const els = render(payload);
+    expect(els['summary-claim-cooldown-badge'].textContent).toBe('1 em CD');
+    const htmlOut = els['summary-claim-cooldown-list'].innerHTML;
+    expect(htmlOut).toContain('data-claim-cd="UNCOMMON"');
+    expect(htmlOut).toContain('>00:31<');
+    expect(htmlOut).not.toContain('00:31:10');
+    expect(htmlOut).not.toContain('libera às');
+    expect(htmlOut).not.toContain('(BRT)');
+    expect(htmlOut).not.toContain('CD total');
+    expect(htmlOut).not.toContain('flex-wrap: wrap');
+    expect(htmlOut).toContain('flex-wrap: nowrap');
+    expect(htmlOut).toContain('flex-shrink: 0');
+    expect((htmlOut.match(/Disponível/g) || []).length).toBe(4);
+  });
+
+  it('Épico em CD: countdown inicial só HH:MM e badge "1 em CD"', () => {
     const payload = JSON.parse(JSON.stringify(allInactive));
     payload.byRarity.EPIC = {
       active: true,
@@ -68,9 +92,10 @@ describe('CD de Casamento por Raridade — card do Resumo (user.js)', () => {
     expect(els['summary-claim-cooldown-badge'].style.background).toBe('#f59e0b');
     const htmlOut = els['summary-claim-cooldown-list'].innerHTML;
     expect(htmlOut).toContain('data-claim-cd="EPIC"');
-    expect(htmlOut).toContain('>01:30:00<');
-    expect(htmlOut).toContain('libera às');
-    expect(htmlOut).toContain('(BRT)');
+    expect(htmlOut).toContain('>01:30<');
+    expect(htmlOut).not.toContain('01:30:00');
+    expect(htmlOut).not.toContain('libera às');
+    expect(htmlOut).not.toContain('CD total');
     expect((htmlOut.match(/Disponível/g) || []).length).toBe(4);
   });
 
@@ -86,7 +111,7 @@ describe('startSummaryCountdowns — decrementa o CD de casamento', () => {
   const startIdx = src.indexOf('function startSummaryCountdowns');
   const fnText = src.slice(startIdx, src.indexOf('// ========================================================', startIdx));
 
-  it('tick decrementa o restante e zera para Disponível', () => {
+  it('tick decrementa o restante (só HH:MM) e zera para Disponível', () => {
     const els: Record<string, any> = {};
     const getEl = (id: string) =>
       (els[id] ??= { textContent: '', innerHTML: '', style: {} as Record<string, string> });
@@ -110,9 +135,9 @@ describe('startSummaryCountdowns — decrementa o CD de casamento', () => {
       })});`,
       ctx
     );
-    expect(cdEl.textContent).toBe('00:00:02');
+    expect(cdEl.textContent).toBe('00:00');
     tick!();
-    expect(cdEl.textContent).toBe('00:00:01');
+    expect(cdEl.textContent).toBe('00:00');
     tick!();
     expect(cdEl.textContent).toBe('Disponível');
     expect(cdEl.style.background).toBe('#22c55e');
