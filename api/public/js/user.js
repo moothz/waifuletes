@@ -9315,7 +9315,8 @@ async function loadRankings(searchTerm = '') {
     } else {
       tbodyWaifus.innerHTML = topHarem
         .map((u, i) => {
-          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}º`;
+          const pos = Number(u.rank) || i + 1;
+          const medal = pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : `${pos}º`;
           const haremCustomName = u.haremName && String(u.haremName).trim();
           const displayName = haremCustomName ? haremCustomName : u.name;
           const titleAttr = haremCustomName
