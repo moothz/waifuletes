@@ -797,11 +797,20 @@ export class CooldownService {
   }
 
   async getAllUserCooldowns(userId: string, extraMaxRolls: number = 0) {
-    const [roll, claim, daily, dailyMarry] = await Promise.all([
+    const [roll, claim, daily, dailyMarry, mining] = await Promise.all([
       this.getRollCooldown(userId, extraMaxRolls),
       this.getAllClaimCooldowns(userId),
       this.getDailyCooldown(userId),
       this.getDailyMarryStatus(userId),
+      // Pool diária de mineração via roll: fail-soft — falha de Redis aqui
+      // não derruba o comando !mu-cd, que cai para pool cheia.
+      this.getRollPoolRemaining(userId).catch(() => ({
+        poolLimit: config.ROLL_DAILY_POOL,
+        remaining: config.ROLL_DAILY_POOL,
+        collected: 0,
+        percentRemaining: 100,
+        exhausted: false,
+      })),
     ]);
 
     return {
@@ -809,6 +818,7 @@ export class CooldownService {
       claim,
       daily,
       dailyMarry,
+      mining,
     };
   }
 
