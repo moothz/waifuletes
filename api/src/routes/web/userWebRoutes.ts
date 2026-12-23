@@ -15,6 +15,7 @@ import { NotificationService, MUTABLE_NOTIFICATION_TYPES } from '../../services/
 import { CatalogService } from '../../services/CatalogService.js';
 import { transcendRequiredPhrase, transcendConfirmationMatches } from '../../utils/transcendPhrase.js';
 import { CollectionService } from '../../services/CollectionService.js';
+import { UserLabelService } from '../../services/UserLabelService.js';
 import { UserService } from '../../services/UserService.js';
 import { CooldownService } from '../../services/CooldownService.js';
 import {
@@ -130,6 +131,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   const notificationService = new NotificationService(fastify.prisma);
   const catalogService = new CatalogService(fastify.prisma, fastify.redis);
   const collectionService = new CollectionService(fastify.prisma, characterService);
+  const labelService = new UserLabelService(fastify.prisma);
   const userService = new UserService(fastify.prisma, fastify.redis);
   const marryService = new MarryService(fastify.prisma, cooldownService, characterService);
   const rollService = fastify.rollService ?? new RollService(fastify.prisma, cooldownService, characterService);
@@ -240,6 +242,17 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
       const session = await webSessionService.validateUserSession(publicId, token);
       const isOwner = session.valid && session.userId === user.id;
+      // Etiqueta compartilhada (olho on): visualizador etiquetado vê harém e
+      // coleções privadas, mas continua na serialização pública (sem PII).
+      // `validateUserSession` exige o publicId do próprio token, então para
+      // não-donos o visualizador é resolvido só pelo token.
+      let hasSharedAccess = false;
+      if (!isOwner && token) {
+        const viewerSession = await webSessionService.validateTokenOnly(token);
+        if (viewerSession.valid && viewerSession.userId && viewerSession.userId !== user.id) {
+          hasSharedAccess = await labelService.hasSharedHaremAccess(user.id, viewerSession.userId);
+        }
+      }
       // `slim=1` (só dono): omitte os arrays de harém/wishlist da resposta e devolve só as
       // contagens. O painel web usa para o primeiro paint rápido e baixa os arrays pelos
       // endpoints dedicados (/harem e /wishlist), em background.
@@ -475,7 +488,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       // Se o usuário optou por privar seu harém, não exibe informações públicas
-      if (user.haremPrivate) {
+      // (exceto para quem tem uma etiqueta compartilhada ligada).
+      if (user.haremPrivate && !hasSharedAccess) {
         return reply.send({
           success: true,
           data: {
@@ -494,8 +508,9 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       // Visualização pública: filtra coleções privadas e waifus contidas nelas
-      const publicCollections = userCollections.filter((c) => !c.isPrivate);
-      const visibleEntries = haremResult.data.filter((item) => !item.collection?.isPrivate);
+      // (visualizador com etiqueta compartilhada vê tudo, na serialização pública).
+      const publicCollections = hasSharedAccess ? userCollections : userCollections.filter((c) => !c.isPrivate);
+      const visibleEntries = hasSharedAccess ? haremResult.data : haremResult.data.filter((item) => !item.collection?.isPrivate);
 
       // Visualização pública: proteção estrita de PII (omite claimedInGroup, notas privadas e IDs internos)
       // Só contagens agregadas de cobiça (sem quem cobiçou) para os filtros Cobiçados - Novos/Vistos
@@ -559,6 +574,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         data: {
           isAdmin: false,
           isPrivate: false,
+          hasSharedAccess,
           publicId: user.publicId,
           name: user.name,
           haremName: user.haremName || null,
