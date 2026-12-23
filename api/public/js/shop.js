@@ -757,8 +757,10 @@
     }
   }
 
-  document.getElementById('btn-bulk-borders-auto').onclick = () => openBulkBordersModal('auto');
-  document.getElementById('btn-bulk-borders-clear').onclick = () => openBulkBordersModal('clear');
+  const btnBulkBordersAuto = document.getElementById('btn-bulk-borders-auto');
+  if (btnBulkBordersAuto) btnBulkBordersAuto.onclick = () => openBulkBordersModal('auto');
+  const btnBulkBordersClear = document.getElementById('btn-bulk-borders-clear');
+  if (btnBulkBordersClear) btnBulkBordersClear.onclick = () => openBulkBordersModal('clear');
 
   async function equipBackgroundItem(itemId) {
     const token = getToken();

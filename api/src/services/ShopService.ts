@@ -1338,7 +1338,7 @@ export class ShopService {
                 characterId: { notIn: eligible.map((e) => e.characterId) },
               },
             });
-            if (equippedOutside + toAssign.length > inv.quantity) {
+            if (equippedOutside + eligible.length > inv.quantity) {
               throw new DomainError(
                 'BORDER_ALL_COPIES_EQUIPPED',
                 `Todas as suas ${inv.quantity} cópia(s) desta borda já estão equipadas ou em uso. Selecione menos personagens ou compre outra unidade.`,
@@ -1414,14 +1414,19 @@ export class ShopService {
             });
           }
           const entryIdByCharacter = new Map(entries.map((e) => [e.characterId, e.id]));
+          const entryIdsByBorder = new Map<string, string[]>();
           for (const assignment of enriched) {
             const entryId = entryIdByCharacter.get(assignment.characterId);
-            if (entryId) {
-              await db.haremEntry.update({
-                where: { id: entryId },
-                data: { equippedBorderId: assignment.itemId, borderOrnamentOff: false },
-              });
-            }
+            if (!entryId) continue;
+            const list = entryIdsByBorder.get(assignment.itemId);
+            if (list) list.push(entryId);
+            else entryIdsByBorder.set(assignment.itemId, [entryId]);
+          }
+          for (const [borderItemId, ids] of entryIdsByBorder) {
+            await db.haremEntry.updateMany({
+              where: { id: { in: ids } },
+              data: { equippedBorderId: borderItemId, borderOrnamentOff: false },
+            });
           }
           return { ...plan, assignments: enriched, cleared };
         };

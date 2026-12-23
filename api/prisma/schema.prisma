@@ -594,11 +594,12 @@ model ChatBlock {
 }
 
 model UserLabel {
-  id        String   @id @default(cuid())
-  userId    String   @map("user_id")
-  name      String   @db.VarChar(15)
-  color     String
-  createdAt DateTime @default(now()) @map("created_at")
+  id                  String   @id @default(cuid())
+  userId              String   @map("user_id")
+  name                String   @db.VarChar(15)
+  color               String
+  canViewPrivateHarem Boolean  @default(false) @map("can_view_private_harem")
+  createdAt           DateTime @default(now()) @map("created_at")
 
   user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   assignments UserLabelAssignment[]

@@ -211,4 +211,38 @@ describe('Etiquetas do site: criação, limite, aplicação e visibilidade', () 
     const res = await del(`${base(players.a)}/label-que-nao-existe${q(players.a)}`);
     expect(res.statusCode).toBe(404);
   });
+
+  it('olho da etiqueta (padrão off) compartilha o harém privado só com quem tem a etiqueta', async () => {
+    const created = await post(base(players.a), players.a, { name: 'Compartilha', color: '#123456' });
+    expect(created.statusCode).toBe(200);
+    expect(created.json().data.canViewPrivateHarem).toBe(false);
+    const label = created.json().data;
+
+    await server.prisma.user.update({ where: { id: players.a.id }, data: { haremPrivate: true } });
+    await post(`${base(players.a)}/assign`, players.a, { targetPublicId: players.b.publicId, labelId: label.id });
+
+    const profileAs = (viewer: Player) =>
+      get(`/api/web/user/${encodeURIComponent(players.a.publicId)}?token=${encodeURIComponent(viewer.token)}`);
+
+    // Etiqueta off: visualizador etiquetado e estranho veem o bloqueio
+    expect((await profileAs(players.b)).json().data.isPrivate).toBe(true);
+    expect((await profileAs(players.c)).json().data.isPrivate).toBe(true);
+
+    const on = await patch(`${base(players.a)}/${encodeURIComponent(label.id)}`, players.a, { canViewPrivateHarem: true });
+    expect(on.statusCode).toBe(200);
+    expect(on.json().data.canViewPrivateHarem).toBe(true);
+
+    const shared = (await profileAs(players.b)).json().data;
+    expect(shared.isPrivate).toBe(false);
+    expect(shared.hasSharedAccess).toBe(true);
+    expect(Array.isArray(shared.harem)).toBe(true);
+    // Estranho continua bloqueado com o olho ligado
+    expect((await profileAs(players.c)).json().data.isPrivate).toBe(true);
+
+    const off = await patch(`${base(players.a)}/${encodeURIComponent(label.id)}`, players.a, { canViewPrivateHarem: false });
+    expect(off.json().data.canViewPrivateHarem).toBe(false);
+    expect((await profileAs(players.b)).json().data.isPrivate).toBe(true);
+
+    await server.prisma.user.update({ where: { id: players.a.id }, data: { haremPrivate: false } });
+  });
 });

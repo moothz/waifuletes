@@ -161,12 +161,20 @@ describe('Bordas em massa (equip-borders-bulk)', () => {
   });
 
   it('assign respeita cópias: exceder devolve 409 e não grava', async () => {
-    // Coroa: 1 cópia, 0 usos. Equipa no lendário, depois tenta de novo no comum.
+    // Coroa: 1 cópia, 0 usos. Equipa no lendário, depois tenta de novo no comum (sozinho ou junto com quem já usa).
     const ok = await bulk({ token: userToken, mode: 'assign', itemId: CROWN, characterIds: [legendaryId] });
     expect(ok.statusCode).toBe(200);
     const err = await bulk({ token: userToken, mode: 'assign', itemId: CROWN, characterIds: [commonId] });
     expect(err.statusCode).toBe(409);
     expect(err.json().error.code).toBe('BORDER_ALL_COPIES_EQUIPPED');
+    const errWithExisting = await bulk({
+      token: userToken,
+      mode: 'assign',
+      itemId: CROWN,
+      characterIds: [legendaryId, commonId],
+    });
+    expect(errWithExisting.statusCode).toBe(409);
+    expect(errWithExisting.json().error.code).toBe('BORDER_ALL_COPIES_EQUIPPED');
     expect(await borderOf(commonId)).toBe(REGULAR);
     expect(await borderOf(legendaryId)).toBe(CROWN);
   });
