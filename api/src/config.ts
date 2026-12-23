@@ -69,6 +69,12 @@ const envSchema = z.object({
   ROLL_RANK_REF_CUTOFF: z.coerce.number().default(20000),
   ROLL_MARRIED_REFUND_CHANCE: z.coerce.number().min(0).max(1).default(0.75), // Chance de devolução do roll ao sortear casado de outro jogador
   ROLL_SOULMATE_BONUS_ROLLS: z.coerce.number().int().min(0).default(5), // Rolls grátis ganhos ao sortear próprio soulmate (sem gerar chave)
+  // Chamada de Outrora (pós-reset Season 0 → Season 1): vazio = desligado até fixar a data da virada.
+  // Pico default +1500% (16x de peso) por 20 dias, decaimento linear em 10 dias até 0%.
+  CHAMADA_OUTRORA_START_ISO: z.string().default(''),
+  CHAMADA_OUTRORA_PEAK_PERCENT: z.coerce.number().int().min(0).default(1500),
+  CHAMADA_OUTRORA_FULL_DAYS: z.coerce.number().int().min(0).default(20),
+  CHAMADA_OUTRORA_DECAY_DAYS: z.coerce.number().int().min(0).default(10),
 
   SOULMATE_KEYS_REQUIRED: z.coerce.number().default(10),
   // Fração do valor base da raridade que cada chave extra (2ª em diante) vale no ranking (0.75 = 75% do valor base)
