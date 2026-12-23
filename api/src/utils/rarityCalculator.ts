@@ -256,6 +256,8 @@ export interface WeightCalculationParams {
   isStarWish?: boolean;
   bonuses?: RollBonuses;
   investmentShares?: number;
+  /** Personagem já casado com o rolador (harém dele): aplica COTA_ROLL_MARRIED_MULT sobre a cota. */
+  isOwned?: boolean;
   weeklyLegendaryMultiplier?: number;
   legendaryPityMultiplier?: number;
   cotaPityBonus?: number;
@@ -397,8 +399,12 @@ export function calculateCharacterWeight(params: WeightCalculationParams): numbe
   }
 
   // Multiplicador de Cotas de Investimento por raridade (configurável via .env COTA_ROLL_MULT_*)
+  // Casado com o rolador: fator extra COTA_ROLL_MARRIED_MULT (default 2) — sem cotas, sem efeito.
   if (params.investmentShares && params.investmentShares > 0) {
     finalWeight *= getCotaRollMultiplier(params.baseRarity, params.investmentShares);
+    if (params.isOwned) {
+      finalWeight *= config.COTA_ROLL_MARRIED_MULT > 0 ? config.COTA_ROLL_MARRIED_MULT : 1;
+    }
   }
 
   // Pity semanal: soma o bônus de semanas sem lendário (se LEGENDARY) com o bônus de cota (qualquer raridade)
