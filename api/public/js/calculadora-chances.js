@@ -41,7 +41,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     zinthosDay: document.getElementById('zinthos-day'),
     zinthosDayVal: document.getElementById('zinthos-day-val'),
     resP1: document.getElementById('res-p1'),
+    resOneIn: document.getElementById('res-onein'),
     resAvgRolls: document.getElementById('res-avg-rolls'),
+    resP50p90: document.getElementById('res-p50p90'),
+    sharesHint: document.getElementById('shares-hint'),
+    sharesTbody: document.getElementById('shares-tbody'),
+    sharesAssumptions: document.getElementById('shares-table-assumptions'),
+    sharesTableWindow: document.getElementById('shares-table-window'),
     resPday: document.getElementById('res-pday'),
     resP30: document.getElementById('res-p30'),
     resCost: document.getElementById('res-cost'),
@@ -62,6 +68,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (pct >= 0.1) return `${pct.toFixed(3)}%`;
     return `${pct.toFixed(4)}%`;
   };
+
+  // Menor n com P(ao menos 1 sucesso em n rolls independentes) >= q.
+  const geometricQuantile = (p1, q) => (p1 > 0 ? Math.ceil(Math.log(1 - q) / Math.log(1 - p1)) : null);
+  const fmtOneIn = (p1) => (p1 > 0 ? `1 em ${fmtInt(1 / p1)} rolls` : 'bloqueado');
 
   async function loadConstants() {
     const res = await fetch('/public/calculator/constants');
@@ -141,17 +151,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     return { extraMaxRolls, rarityMultipliers, wishlistMultiplier };
   }
 
-  function recalculate() {
-    if (!state) return;
+  // Chance de 1 roll específico para (raridade, cotas), sob os controles atuais
+  // (rank, wishlist, doador, gênero, pity). Sem efeito colateral de DOM.
+  function computeChance(rar, shares) {
     const c = state.constants;
-    const m = state.macro;
-    const rar = els.rarity.value;
     const info = state.pool.byRarity[rar];
-    const totalInRarity = Math.max(1, info.total || 1000);
+    const totalInRarity = Math.max(1, info?.total || 1000);
     const pos = Math.max(1, Math.min(totalInRarity, Number(els.rankPos.value) || 1));
-    els.rankPosVal.textContent = `#${fmtInt(pos)} / ${fmtInt(totalInRarity)}`;
 
-    // Rank multiplier (divorce/cotas)
     const ratio = Math.max(0, 1.0 - (pos - 1) / totalInRarity);
     const rankMultiplier = pos === 1
       ? c.rankMultiplierMax
@@ -159,43 +166,27 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? 1.0
         : Math.max(1.0, 1.0 + (c.rankMultiplierMax - 1.0) * Math.pow(ratio, c.rankMultiplierExponent));
 
-    // Roll rank weight (1/7 para rank #1 até 1.0 para >= cutoff)
     const cutoff = c.rollRankRefCutoff || 20000;
     const maxDiff = c.rollRankMaxDifficulty || 7.0;
     const rawRollRank = pos >= cutoff ? maxDiff : pos <= 1 ? 1.0 : 1.0 + (maxDiff - 1.0) * ((pos - 1) / (cutoff - 1));
     const rollRankWeight = rawRollRank / maxDiff;
 
-    els.rankMultInfo.textContent = `Rank (cotas): ${rankMultiplier.toFixed(2)}x | Fator no roll: ${(rollRankWeight * 100).toFixed(1)}%`;
-
-    // Donor & wishlist
     const reais = Math.max(0, Number(els.donorReais.value) || 0);
     const donor = computeDonorBonuses(reais);
-    const regenSec = Math.round(c.rollRegenSeconds / (1 + (c.rollRegenAccelFactor / 1000) * donor.extraMaxRolls));
-    els.donorVal.textContent = `R$ ${fmtInt(reais)}`;
-    els.donorInfo.textContent = `+${donor.extraMaxRolls} rolls máx. (recarga ${regenSec}s) · Raro/Lend ${donor.rarityMultipliers.RARE}x · Épico ${donor.rarityMultipliers.EPIC}x · Wish ${donor.wishlistMultiplier}x`;
-
     const wishSize = Math.max(0, Math.min(1000, Number(els.wishSize.value) || 0));
-    els.wishSizeVal.textContent = fmtInt(wishSize);
-
-    const shares = Math.max(0, Math.min(3, Number(els.shares.value) || 0));
-    const shareCurve = (c.cotaRollMultipliers && c.cotaRollMultipliers[rar]) || [4, 10, 25];
-    const shareMult = shares === 0 ? 1 : (shareCurve[shares - 1] ?? 1);
-    els.sharesVal.textContent = `${shares} cota${shares === 1 ? '' : 's'} (${shareMult}x)`;
-
     const inWish = els.inWishlist.checked;
     const wMult = inWish ? donor.wishlistMultiplier : 1.0;
 
-    // Weekly legendary diminishing returns
+    const shareCurve = (c.cotaRollMultipliers && c.cotaRollMultipliers[rar]) || [4, 10, 25];
+    const shareMult = shares === 0 ? 1 : (shareCurve[shares - 1] ?? 1);
+
     const weeklyCount = Math.max(0, Math.min(c.weeklyLegendaryHardCap, Number(els.weeklyLeg.value) || 0));
-    els.weeklyLegVal.textContent = `${weeklyCount} / ${c.weeklyLegendaryHardCap}`;
-    els.weeklyLegWrap.style.display = rar === 'LEGENDARY' ? 'block' : 'none';
     const weeklyMult = weeklyCount >= c.weeklyLegendaryHardCap
       ? 0
       : weeklyCount <= 0
         ? 1.0
         : Math.pow((c.weeklyLegendaryHardCap - weeklyCount) / c.weeklyLegendaryHardCap, 1.5);
 
-    // Pity semanal de lendários solteiros e de cotas
     const legPityStep = c.legendaryPityStepPercent ?? 50;
     const legPityMaxW = c.legendaryPityMaxWeeks ?? 4;
     const legPityCapPct = c.legendaryPityCapPercent ?? 2.0;
@@ -203,27 +194,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const legPityMult = 1 + (legPityWeeks * legPityStep) / 100;
     const maxPityCapFrac = Math.max(c.legendaryChanceCap, Math.min(0.10, legPityCapPct / 100));
     const effectiveLegCap = legPityMult > 1 ? Math.min(maxPityCapFrac, c.legendaryChanceCap * legPityMult) : c.legendaryChanceCap;
-    if (els.legPityWrap) els.legPityWrap.style.display = rar === 'LEGENDARY' ? 'block' : 'none';
-    if (els.legPityVal) els.legPityVal.textContent = `${legPityWeeks} sem (+${legPityWeeks * legPityStep}%)`;
-    if (els.legPityInfo) {
-      els.legPityInfo.textContent = `Teto efetivo de lendário: ${(effectiveLegCap * 100).toFixed(2).replace('.', ',')}% (máx. ${legPityCapPct.toFixed(2).replace('.', ',')}%).`;
-    }
 
-    const goalMode = els.goalMode.value;
-    const isMarriedGoal = goalMode === 'evolve';
+    const isMarriedGoal = els.goalMode.value === 'evolve';
     const cotaPityMaxW = c.cotaPityMaxWeeks ?? 4;
     const cotaStepPct = isMarriedGoal ? (c.cotaPityStepMarriedPercent ?? 75) : (c.cotaPityStepFreePercent ?? 50);
     const cotaPityWeeks = shares > 0 ? Math.max(0, Math.min(cotaPityMaxW, Number(els.cotaPity?.value) || 0)) : 0;
     const cotaPityBonus = shares > 0 ? (cotaPityWeeks * shares * cotaStepPct) / 100 : 0;
-    if (els.cotaPityWrap) els.cotaPityWrap.style.display = shares > 0 ? 'block' : 'none';
-    if (els.cotaPityVal) els.cotaPityVal.textContent = `${cotaPityWeeks} sem (+${Math.round(cotaPityBonus * 100)}%)`;
-    if (els.cotaPityInfo) {
-      els.cotaPityInfo.textContent = isMarriedGoal
-        ? `Casado: +${cotaStepPct}%/cota/sem (+${shares * cotaStepPct}%/sem com ${shares} cota${shares === 1 ? '' : 's'}).`
-        : `Solteiro: +${cotaStepPct}%/cota/sem (+${shares * cotaStepPct}%/sem com ${shares} cota${shares === 1 ? '' : 's'}).`;
-    }
 
-    // Gender filter ratio
     const gFilter = els.genderFilter.value;
     const genderRatio = gFilter === 'FEMALE'
       ? state.pool.femaleEligibleRatio
@@ -231,13 +208,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? state.pool.maleEligibleRatio
         : 1.0;
 
-    // Pool weights
     let nonLegPool = 0;
     for (const r of ['COMMON', 'UNCOMMON', 'RARE', 'EPIC']) {
       const cnt = (state.pool.byRarity[r]?.total || 0) * genderRatio;
       nonLegPool += cnt * c.rarityBaseWeights[r] * donor.rarityMultipliers[r];
     }
-    // Pequena diluição proporcional dos itens na wishlist
     const wishDilution = 1 + (wishSize / Math.max(1, state.pool.totalActive)) * (donor.wishlistMultiplier - 1) * 0.5;
     nonLegPool *= wishDilution;
 
@@ -251,7 +226,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     const grandTotal = nonLegPool + effLegPool;
 
-    // Target character weight (desacoplamento unificado: Raridade + (Wishlist - 1) e soma de pity)
     const combMult = Math.max(1.0, donor.rarityMultipliers[rar] + Math.max(0, wMult - 1.0));
     const totalPityMult = 1 + (rar === 'LEGENDARY' ? Math.max(0, legPityMult - 1) : 0) + cotaPityBonus;
     let targetWeight = 0;
@@ -262,6 +236,102 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const p1 = grandTotal > 0 && targetWeight > 0 ? targetWeight / (grandTotal + targetWeight) : 0;
+    return {
+      p1, pos, totalInRarity, rankMultiplier, rollRankWeight, donor, reais, wishSize,
+      inWish, wMult, shareMult, shareCurve, weeklyCount, weeklyMult,
+      legPityWeeks, legPityStep, legPityMult, effectiveLegCap, legPityCapPct,
+      cotaPityWeeks, cotaPityMaxW, cotaStepPct, cotaPityBonus, isMarriedGoal,
+      genderRatio, gFilter, grandTotal, targetWeight, legScale, combMult, totalPityMult,
+    };
+  }
+
+  const RARITY_ORDER = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'];
+  const RARITY_LABELS = {
+    COMMON: '⚪ Comum', UNCOMMON: '🟢 Incomum', RARE: '🔵 Raro', EPIC: '🟣 Épico', LEGENDARY: '⭐ Lendário',
+  };
+
+  // Tabela raridade × 0–3 cotas sob as premissas atuais dos controles.
+  function renderSharesTable(dailyWindow) {
+    if (!els.sharesTbody) return;
+    const c = state.constants;
+    const selectedRarity = els.rarity.value;
+    const selectedShares = Math.max(0, Math.min(3, Number(els.shares.value) || 0));
+    if (els.sharesTableWindow) {
+      els.sharesTableWindow.textContent = `P(≥1 em ${fmtInt(dailyWindow)} rolls)`;
+    }
+    if (els.sharesAssumptions) {
+      els.sharesAssumptions.textContent =
+        `Premissas atuais: rank #${fmtInt(Number(els.rankPos.value) || 1)} (limitado ao pool de cada raridade) · ` +
+        `personagem ${els.inWishlist.checked ? 'na wishlist' : 'fora da wishlist'} · doador R$ ${fmtInt(Number(els.donorReais.value) || 0)} · ` +
+        `filtro ${els.genderFilter.value === 'ALL' ? 'sem filtro' : els.genderFilter.value === 'FEMALE' ? 'femininos' : 'masculinos'} · ` +
+        `pity de cota ${Number(els.cotaPity?.value) || 0} sem · pity lendário ${Number(els.legPity?.value) || 0} sem · ` +
+        `janela de ${fmtInt(dailyWindow)} rolls/dia (recarga ${c.rollRegenSeconds}s).`;
+    }
+    const rows = [];
+    for (const rar of RARITY_ORDER) {
+      for (let shares = 0; shares <= 3; shares++) {
+        const r = computeChance(rar, shares);
+        const current = rar === selectedRarity && shares === selectedShares ? ' class="calc-row-current"' : '';
+        const mean = r.p1 > 0 ? fmtInt(1 / r.p1) : '—';
+        const p50 = geometricQuantile(r.p1, 0.5);
+        const p90 = geometricQuantile(r.p1, 0.9);
+        const pWin = r.p1 > 0 ? fmtPct(1 - Math.pow(1 - r.p1, dailyWindow)) : '0%';
+        rows.push(
+          `<tr${current}><td>${RARITY_LABELS[rar]}</td><td>${shares === 0 ? '0 (sem cota)' : `${shares} cota${shares === 1 ? '' : 's'}`}</td>` +
+          `<td><code>${r.shareMult}x</code></td><td>${fmtOneIn(r.p1)}</td><td>${mean}</td>` +
+          `<td>${p50 ? fmtInt(p50) : '—'}</td><td>${p90 ? fmtInt(p90) : '—'}</td><td>${pWin}</td></tr>`
+        );
+      }
+    }
+    els.sharesTbody.innerHTML = rows.join('');
+  }
+
+  function recalculate() {
+    if (!state) return;
+    const c = state.constants;
+    const m = state.macro;
+    const rar = els.rarity.value;
+    const info = state.pool.byRarity[rar];
+    const shares = Math.max(0, Math.min(3, Number(els.shares.value) || 0));
+    const r = computeChance(rar, shares);
+    const {
+      p1, pos, totalInRarity, rankMultiplier, rollRankWeight, donor, reais, wishSize,
+      wMult, shareMult, shareCurve, weeklyCount, weeklyMult, legPityWeeks, legPityStep,
+      legPityMult, effectiveLegCap, legPityCapPct, cotaPityWeeks, cotaPityMaxW,
+      cotaStepPct, cotaPityBonus, isMarriedGoal, grandTotal, targetWeight, legScale, totalPityMult,
+    } = r;
+
+    els.rankPosVal.textContent = `#${fmtInt(pos)} / ${fmtInt(totalInRarity)}`;
+    els.rankMultInfo.textContent = `Rank (cotas): ${rankMultiplier.toFixed(2)}x | Fator no roll: ${(rollRankWeight * 100).toFixed(1)}%`;
+
+    const regenSec = Math.round(c.rollRegenSeconds / (1 + (c.rollRegenAccelFactor / 1000) * donor.extraMaxRolls));
+    els.donorVal.textContent = `R$ ${fmtInt(reais)}`;
+    els.donorInfo.textContent = `+${donor.extraMaxRolls} rolls máx. (recarga ${regenSec}s) · Raro/Lend ${donor.rarityMultipliers.RARE}x · Épico ${donor.rarityMultipliers.EPIC}x · Wish ${donor.wishlistMultiplier}x`;
+
+    els.wishSizeVal.textContent = fmtInt(wishSize);
+    els.sharesVal.textContent = `${shares} cota${shares === 1 ? '' : 's'} (${shareMult}x)`;
+    if (els.sharesHint) {
+      els.sharesHint.textContent =
+        `0 = 1x | 1 cota = ${shareCurve[0]}x | 2 cotas = ${shareCurve[1]}x | 3 cotas = ${shareCurve[2]}x peso no roll (${RARITY_LABELS[rar] ?? rar}).`;
+    }
+
+    els.weeklyLegVal.textContent = `${weeklyCount} / ${c.weeklyLegendaryHardCap}`;
+    els.weeklyLegWrap.style.display = rar === 'LEGENDARY' ? 'block' : 'none';
+
+    if (els.legPityWrap) els.legPityWrap.style.display = rar === 'LEGENDARY' ? 'block' : 'none';
+    if (els.legPityVal) els.legPityVal.textContent = `${legPityWeeks} sem (+${legPityWeeks * legPityStep}%)`;
+    if (els.legPityInfo) {
+      els.legPityInfo.textContent = `Teto efetivo de lendário: ${(effectiveLegCap * 100).toFixed(2).replace('.', ',')}% (máx. ${legPityCapPct.toFixed(2).replace('.', ',')}%).`;
+    }
+
+    if (els.cotaPityWrap) els.cotaPityWrap.style.display = shares > 0 ? 'block' : 'none';
+    if (els.cotaPityVal) els.cotaPityVal.textContent = `${cotaPityWeeks} sem (+${Math.round(cotaPityBonus * 100)}%)`;
+    if (els.cotaPityInfo) {
+      els.cotaPityInfo.textContent = isMarriedGoal
+        ? `Casado: +${cotaStepPct}%/cota/sem (+${shares * cotaStepPct}%/sem com ${shares} cota${shares === 1 ? '' : 's'}).`
+        : `Solteiro: +${cotaStepPct}%/cota/sem (+${shares * cotaStepPct}%/sem com ${shares} cota${shares === 1 ? '' : 's'}).`;
+    }
+
     const rollsDay = Math.max(1, Number(els.rollsDay.value) || 150);
     const zinthosDay = Math.max(1, Number(els.zinthosDay.value) || 500000);
     els.rollsDayVal.textContent = fmtInt(rollsDay);
@@ -272,11 +342,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     const p30 = 1 - Math.pow(1 - p1, rollsDay * 30);
 
     els.resP1.textContent = p1 > 0 ? fmtPct(p1) : '0% (Cap semanal)';
+    if (els.resOneIn) els.resOneIn.textContent = fmtOneIn(p1);
     els.resAvgRolls.textContent = p1 > 0 ? `Média: ~${fmtInt(1 / p1)} rolls (~${(1 / (p1 * rollsDay)).toFixed(1)} dias)` : 'Bloqueado até segunda-feira';
+    if (els.resP50p90) {
+      const p50 = geometricQuantile(p1, 0.5);
+      const p90 = geometricQuantile(p1, 0.9);
+      els.resP50p90.textContent = p50 ? `p50: ${fmtInt(p50)} rolls · p90: ${fmtInt(p90)} rolls` : 'p50/p90: bloqueado';
+    }
     els.resPday.textContent = `${fmtPct(pDay)} / ${fmtPct(p7)}`;
     els.resP30.textContent = `Em 30 dias: ${fmtPct(p30)}`;
 
-    // Cost via Cotas
+    const goalMode = els.goalMode.value;
     els.keysRow.style.display = goalMode === 'evolve' ? 'flex' : 'none';
 
     const soulmateBase = c.soulmateDivorceValues[rar];
@@ -307,7 +383,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     els.resCost.textContent = `${fmtInt(totalCost)} Z`;
     els.resDays.textContent = `${daysByZinthos.toFixed(1)} dias a ${fmtInt(zinthosDay)}/dia (${keysNeeded} chave${keysNeeded > 1 ? 's' : ''})`;
 
-    // Combined (Hybrid)
     if (goalMode === 'acquire') {
       const costWith3Cotas = Math.ceil(refDyn * 0.75);
       const days3Cotas = costWith3Cotas / zinthosDay;
@@ -321,12 +396,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       els.resHybridHint.textContent = `Expectativa de ${expectedKeysFromRoll.toFixed(2)} chave(s) grátis no roll durante o período.`;
     }
 
-    // Pretty Equation
     els.eqBox.innerHTML = [
       `<div><span class="eq-pink">Peso_Roll</span> = Base(<span class="eq-hl">${c.rarityBaseWeights[rar]}</span>) × [Raridade(<span class="eq-hl">${donor.rarityMultipliers[rar]}x</span>) + Wishlist(<span class="eq-hl">+${Math.max(0, wMult - 1).toFixed(1)}x</span>)] × Cotas(<span class="eq-hl">${shareMult}x</span>) × Pity(<span class="eq-hl">${totalPityMult.toFixed(2)}x</span>) × Rank(<span class="eq-hl">${rollRankWeight.toFixed(3)}</span>)${rar === 'LEGENDARY' ? ` × EscalaCap(<span class="eq-hl">${legScale.toFixed(3)}</span>)` : ''} = <span class="eq-ok">${targetWeight.toFixed(2)}</span></div>`,
       `<div><span class="eq-pink">Chance_1_Roll</span> = ${targetWeight.toFixed(2)} / ${fmtInt(grandTotal + targetWeight)} = <span class="eq-ok">${fmtPct(p1)}</span></div>`,
       `<div><span class="eq-pink">Ref_4_Cotas</span> = max(${fmtInt(info.dynamicPrice)}, (${fmtInt(soulmateBase)} + ${fmtInt(divBase + 10 * keyBonus)} × <span class="eq-hl">${rankMultiplier.toFixed(2)}</span>) × <span class="eq-hl">${m.inflationMultiplier}</span> × <span class="eq-hl">${info.scarcityMultiplier}</span>) = <span class="eq-ok">${fmtInt(refDyn)} Z</span></div>`,
     ].join('');
+
+    renderSharesTable(Math.floor(86400 / regenSec));
   }
 
   // Character Search
