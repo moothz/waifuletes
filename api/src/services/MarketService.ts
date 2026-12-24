@@ -722,6 +722,28 @@ export class MarketService {
       throw new DomainError('ALREADY_OFFERED', 'Você já possui uma oferta pendente neste anúncio.');
     }
 
+    // Defesa em profundidade (feedback #135): o mesmo personagem não pode ficar
+    // em ofertas PENDING de anúncios diferentes ao mesmo tempo — a UI já oculta
+    // esses waifus do seletor, mas a regra vale também para chamadas diretas.
+    const pendingWaifuIds = data.offeredItems?.waifuIds || [];
+    if (pendingWaifuIds.length > 0) {
+      const otherPendingOffers = await this.prisma.marketOffer.findMany({
+        where: { buyerId, status: OfferStatus.PENDING, listingId: { not: listingId } },
+        select: { offeredItems: true },
+      });
+      const alreadyOffered = new Set<string>();
+      for (const o of otherPendingOffers) {
+        const ids = (o.offeredItems as any)?.waifuIds;
+        if (Array.isArray(ids)) for (const id of ids) alreadyOffered.add(String(id));
+      }
+      if (pendingWaifuIds.some((id) => alreadyOffered.has(String(id)))) {
+        throw new DomainError(
+          'WAIFU_IN_PENDING_OFFER',
+          'Um ou mais personagens já estão em outra oferta pendente. Cancele a oferta anterior antes de ofertá-los novamente.'
+        );
+      }
+    }
+
     // Valida cota diária de trocas/casamento para o comprador receber o personagem anunciado.
     if (this.cooldownService) {
       const buyerCharRarity = (listing.character.baseRarity || 'COMMON') as Rarity;

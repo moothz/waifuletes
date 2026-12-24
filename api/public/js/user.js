@@ -7667,49 +7667,35 @@ function openOfferModalById(listingId) {
 }
 window.openOfferModalById = openOfferModalById;
 
-async function openOfferModal(listingId, characterName, imageUrl, interest) {
-  if ((!characterName || interest === undefined) && marketListingsMap.has(listingId)) {
-    const l = marketListingsMap.get(listingId);
-    const char = l.character || {};
-    characterName = characterName || char.name || 'Personagem';
-    imageUrl = imageUrl || getCharImg(char);
-    interest = interest !== undefined ? interest : (l.interest || 'Sem preferências');
-  }
+// Feedback #135: waifus já em ofertas PENDING — ocultos do seletor para não
+// ofertar o mesmo personagem em duas vendas ao mesmo tempo. Cache local
+// reconciliado com my-offers ao abrir o modal; atualizado no envio/cancelamento.
+let pendingOfferWaifuIds = new Set();
 
-  activeOfferListing = { id: listingId, name: characterName };
-  document.getElementById('offer-target-name').textContent = characterName;
-  document.getElementById('offer-target-interest').textContent = `Procura: ${interest}`;
-  // Borda do header do modal pela raridade do personagem anunciado (feedback #73):
-  // o atributo data-rarity ativa as regras de borda em retro-theme.css.
-  const targetBox = document.getElementById('offer-target-box');
-  if (targetBox) {
-    const listedChar = (marketListingsMap.get(listingId) || {}).character || {};
-    const listedRarity = String(listedChar.baseRarity || listedChar.rarity || '').toUpperCase();
-    targetBox.dataset.rarity = RARITY_CONFIG[listedRarity] ? listedRarity : '';
+function collectPendingOfferWaifuIds(offers) {
+  const ids = new Set();
+  if (!Array.isArray(offers)) return ids;
+  for (const o of offers) {
+    if (o?.status !== 'PENDING') continue;
+    const waifuIds = o?.offeredItems?.waifuIds;
+    if (Array.isArray(waifuIds)) {
+      for (const id of waifuIds) if (id) ids.add(String(id));
+    }
   }
-  document.getElementById('offer-target-img').src = getCharImg(imageUrl);
-  document.getElementById('offer-is-free-checkbox').checked = false;
-  toggleFreeOffer(false);
-  document.getElementById('offer-message-input').value = '';
+  return ids;
+}
 
-  const auth = getActiveAuthUser();
-  const token = auth.token || userSessionToken;
-  const pId = auth.publicId || userPublicId || 'token-session';
-  const buyerData = auth.isOwner ? userSessionData : (visitorSessionData || userSessionData);
+function rememberPendingOfferWaifuIds(ids) {
+  (ids || []).forEach((id) => { if (id) pendingOfferWaifuIds.add(String(id)); });
+}
 
-  const zInput = document.getElementById('offer-zinthos-input');
-  if (zInput) zInput.value = '0';
-  if (typeof updateOfferZinthosSpreadNote === 'function') {
-    updateOfferZinthosSpreadNote();
-  }
-  const balanceEl = document.getElementById('offer-user-zinthos-balance');
-  if (balanceEl) {
-    balanceEl.textContent = Number(buyerData?.kakera || 0).toLocaleString('pt-BR');
-  }
+function forgetPendingOfferWaifuIds(ids) {
+  (ids || []).forEach((id) => { if (id) pendingOfferWaifuIds.delete(String(id)); });
+}
 
-  // 1. Popula Waifus disponíveis do harém do comprador (exceto Míticos e Bloqueadas), ordenado por Raridade > Chaves
+function renderOfferWaifusList(buyerData) {
   const waifusList = document.getElementById('offer-waifus-list');
-  const harem = getEligibleUnlockedHaremEntries(buyerData?.harem || []);
+  const harem = getEligibleUnlockedHaremEntries(buyerData?.harem || [], pendingOfferWaifuIds);
 
   const offerSearchInput = document.getElementById('offer-waifus-search-input');
   if (offerSearchInput) offerSearchInput.value = '';
@@ -7755,6 +7741,51 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
     }).join('');
   }
   updateOfferModalKeysWarning();
+}
+async function openOfferModal(listingId, characterName, imageUrl, interest) {
+  if ((!characterName || interest === undefined) && marketListingsMap.has(listingId)) {
+    const l = marketListingsMap.get(listingId);
+    const char = l.character || {};
+    characterName = characterName || char.name || 'Personagem';
+    imageUrl = imageUrl || getCharImg(char);
+    interest = interest !== undefined ? interest : (l.interest || 'Sem preferências');
+  }
+
+  activeOfferListing = { id: listingId, name: characterName };
+  document.getElementById('offer-target-name').textContent = characterName;
+  document.getElementById('offer-target-interest').textContent = `Procura: ${interest}`;
+  // Borda do header do modal pela raridade do personagem anunciado (feedback #73):
+  // o atributo data-rarity ativa as regras de borda em retro-theme.css.
+  const targetBox = document.getElementById('offer-target-box');
+  if (targetBox) {
+    const listedChar = (marketListingsMap.get(listingId) || {}).character || {};
+    const listedRarity = String(listedChar.baseRarity || listedChar.rarity || '').toUpperCase();
+    targetBox.dataset.rarity = RARITY_CONFIG[listedRarity] ? listedRarity : '';
+  }
+  document.getElementById('offer-target-img').src = getCharImg(imageUrl);
+  document.getElementById('offer-is-free-checkbox').checked = false;
+  toggleFreeOffer(false);
+  document.getElementById('offer-message-input').value = '';
+
+  const auth = getActiveAuthUser();
+  const token = auth.token || userSessionToken;
+  const pId = auth.publicId || userPublicId || 'token-session';
+  const buyerData = auth.isOwner ? userSessionData : (visitorSessionData || userSessionData);
+
+  const zInput = document.getElementById('offer-zinthos-input');
+  if (zInput) zInput.value = '0';
+  if (typeof updateOfferZinthosSpreadNote === 'function') {
+    updateOfferZinthosSpreadNote();
+  }
+  const balanceEl = document.getElementById('offer-user-zinthos-balance');
+  if (balanceEl) {
+    balanceEl.textContent = Number(buyerData?.kakera || 0).toLocaleString('pt-BR');
+  }
+
+  // 1. Popula Waifus disponíveis do harém do comprador (exceto Míticos e Bloqueadas),
+  // ordenado por Raridade > Chaves; exclui os já em ofertas PENDING (cache local,
+  // reconciliado com my-offers logo após a abertura — ver renderOfferWaifusList).
+  renderOfferWaifusList(buyerData);
 
   // Prepara placeholders enquanto carrega o inventário ao vivo
   const runasInput = document.getElementById('offer-runas-input');
@@ -7777,6 +7808,20 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
   if (shopList) shopList.innerHTML = '<div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;"><i class="fas fa-spinner fa-spin"></i> Carregando itens estéticos ao vivo...</div>';
 
   openModal('modal-market-offer');
+
+  // Feedback #135: reconcilia com my-offers sem bloquear a abertura do modal;
+  // se o conjunto pendente mudou, re-renderiza só a lista de waifus.
+  if (token) {
+    Api.get(`/api/web/user/${encodeURIComponent(pId)}/market/my-offers?token=${encodeURIComponent(token)}`)
+      .then((offersRes) => {
+        if (offersRes?.success && Array.isArray(offersRes.data)) {
+          const fresh = collectPendingOfferWaifuIds(offersRes.data);
+          const changed = fresh.size !== pendingOfferWaifuIds.size || [...fresh].some((id) => !pendingOfferWaifuIds.has(id));
+          if (changed) { pendingOfferWaifuIds = fresh; renderOfferWaifusList(buyerData); }
+        }
+      })
+      .catch(() => {});
+  }
 
   resetLiveBuyerInventory();
 
@@ -8486,6 +8531,7 @@ async function submitMarketOffer() {
     });
 
     if (res.success) {
+      rememberPendingOfferWaifuIds(selectedWaifuIds);
       closeModal('modal-market-offer');
       Api.showToast('Sua oferta foi enviada ao vendedor!', '🚀');
       loadMySentOffers();
@@ -8528,6 +8574,8 @@ async function loadMySentOffers() {
     }
 
     mySentOffersState.items = res.data;
+    // Feedback #135: reconcilia o cache de waifus em ofertas PENDING.
+    pendingOfferWaifuIds = collectPendingOfferWaifuIds(res.data);
     // Sempre a última oferta enviada (mais recente) no topo
     mySentOffersState.items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
@@ -8674,6 +8722,10 @@ async function executeCancelSentOffer(offerId) {
       token,
     });
     if (res.success) {
+      // Feedback #135: libera os waifus desta oferta no seletor (a oferta
+      // cancelada não é mais PENDING; loadMySentOffers reconcilia o cache).
+      const cancelled = mySentOffersState.items.find((o) => String(o.id) === String(offerId));
+      forgetPendingOfferWaifuIds(cancelled?.offeredItems?.waifuIds);
       closeModal('modal-confirm-cancel-offer');
       Api.showToast('Proposta cancelada! Você já pode enviar uma nova oferta.', '✅');
       loadMySentOffers();
