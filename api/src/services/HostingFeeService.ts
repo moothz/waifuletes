@@ -126,20 +126,20 @@ const DONE_LOCK_TTL_SECONDS = 23 * 3600; // marca de "já executado hoje"
 const TX_TIMEOUT_MS = 30_000;
 
 /**
- * Calcula o multiplicador progressivo da taxa de inatividade com base no tempo offline além da carência.
- * A cada 24h extras após a carência (72h), adiciona dailySurchargePercent% (padrão 10%) ao multiplicador base de 1.0.
- * Possui teto configurável por maxMultiplier (padrão 5.0).
+ * Calcula o multiplicador EXPONENCIAL da taxa de inatividade com base no tempo offline além da carência.
+ * A cada 24h extras após a carência (72h), o multiplicador é multiplicado por (1 + dailySurchargePercent/100)
+ * — ex.: 25% ao dia => 1,25^diasExtras (padrão 25). Possui teto configurável por maxMultiplier (padrão 30.0).
  */
 export function calculateInactiveMultiplier(
   offlineMs: number,
   graceMs: number,
-  dailySurchargePercent: number = config.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT ?? 10,
-  maxMultiplier: number = config.HOSTING_INACTIVE_MAX_MULTIPLIER ?? 5
+  dailySurchargePercent: number = config.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT ?? 25,
+  maxMultiplier: number = config.HOSTING_INACTIVE_MAX_MULTIPLIER ?? 30
 ): number {
   if (offlineMs <= graceMs) return 1.0;
   const extraMs = offlineMs - graceMs;
   const extraDays = Math.floor(extraMs / (24 * 3600 * 1000));
-  const multiplier = 1.0 + (extraDays * dailySurchargePercent) / 100;
+  const multiplier = Math.pow(1 + Math.max(0, dailySurchargePercent) / 100, extraDays);
   return Math.min(maxMultiplier, multiplier);
 }
 
@@ -580,7 +580,7 @@ export class HostingFeeService {
       : `🏠 Taxa de Hospedagem: -${r.debited} Zinthos`;
     const statusMsg = r.isInactive
       ? (r.extraDays && r.extraDays > 0
-          ? `Você está inativo há mais de ${config.HOSTING_GRACE_HOURS}h (+${r.extraDays}d extras: taxa com acréscimo progressivo de +${r.extraDays * (config.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT ?? 10)}%).`
+          ? `Você está inativo há mais de ${config.HOSTING_GRACE_HOURS}h (+${r.extraDays}d extras: taxa multiplicada por ${Number(r.multiplier ?? 1).toFixed(2).replace('.', ',')}x — acréscimo exponencial de +${config.HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT ?? 25}% ao dia).`
           : `Você está inativo há mais de ${config.HOSTING_GRACE_HOURS}h.`)
       : `Hospedagem diária do seu harém (${r.waifusCount} waifus).`;
 

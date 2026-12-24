@@ -156,8 +156,9 @@ const envSchema = z.object({
   HOSTING_TAXAS_INATIVAS: z.string().default('20,120,400,700,2000'),
   HOSTING_TAXAS_ATIVAS: z.string().default('1,3,8,15,40'),
   HOSTING_GRACE_HOURS: z.coerce.number().default(72),
-  HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT: z.coerce.number().default(10),
-  HOSTING_INACTIVE_MAX_MULTIPLIER: z.coerce.number().default(5),
+  // Acréscimo diário COMPOSTO (exponencial) sobre a taxa de inatividade: multiplicador = (1 + pct/100) ** diasExtras (25 = base 1,25/dia).
+  HOSTING_INACTIVE_DAILY_SURCHARGE_PERCENT: z.coerce.number().min(0).default(25),
+  HOSTING_INACTIVE_MAX_MULTIPLIER: z.coerce.number().min(1).default(30),
   // Soulmate paga a taxa do Lendário x este fator, qualquer que seja a raridade
   HOSTING_SOULMATE_MULTIPLIER: z.coerce.number().min(0).default(1.3),
   // Taxa de Sobrelotação: haréns acima deste limite pagam percentual extra POR personagem excedente sobre o total da taxa
