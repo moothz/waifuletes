@@ -7817,7 +7817,12 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
         if (offersRes?.success && Array.isArray(offersRes.data)) {
           const fresh = collectPendingOfferWaifuIds(offersRes.data);
           const changed = fresh.size !== pendingOfferWaifuIds.size || [...fresh].some((id) => !pendingOfferWaifuIds.has(id));
-          if (changed) { pendingOfferWaifuIds = fresh; renderOfferWaifusList(buyerData); }
+          if (changed) {
+            pendingOfferWaifuIds = fresh;
+            if (activeOfferListing && activeOfferListing.id === listingId) {
+              renderOfferWaifusList(buyerData);
+            }
+          }
         }
       })
       .catch(() => {});
