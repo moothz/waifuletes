@@ -145,8 +145,8 @@ function setupAdminEvents() {
       } else if (targetId === 'tab-catalog') {
         loadAdminCatalog();
       } else if (targetId === 'tab-users') {
-        loadAdminUsers();
         if (currentUsersSubtab === 'moderation') loadListingModerations();
+        else loadAdminUsers();
       } else if (targetId === 'tab-harems') {
         loadAdminHarems();
         loadAdminHaremsSummary();

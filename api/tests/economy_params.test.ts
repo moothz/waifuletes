@@ -93,6 +93,8 @@ const IGNORED_CONFIG_KEYS: Record<string, string> = {
   HYPERION_LLM_FALLBACK_URL: 'URL de fallback do conselheiro de IA (infraestrutura)',
   HYPERION_LLM_FALLBACK_KEY: 'segredo do fallback do conselheiro de IA',
   HYPERION_LLM_FALLBACK_MODEL: 'modelo de fallback do conselheiro de IA, não muda a economia',
+  LISTING_MODERATION_ENABLED: 'habilita moderação assíncrona por LLM nos classificados (infraestrutura/moderação, não muda a economia)',
+  LISTING_MODERATION_TIMEOUT_MS: 'timeout HTTP da moderação assíncrona dos classificados (infraestrutura)',
   OMDB_API_KEY: 'segredo da API do IMDb/OMDb',
   TWITCH_CLIENT_ID: 'segredo da API do Twitch/IGDB',
   TWITCH_CLIENT_SECRET: 'segredo da API do Twitch/IGDB',

@@ -171,6 +171,9 @@ describe('ListingModerationService', () => {
 describe('heuristicProfanity', () => {
   it.each([
     ['troco por 10k, porra', true],
+    ['(porra) aceito ofertas', true],
+    ['"caralho" de bom', true],
+    ['merda\naceito zinthos', true],
     ['caralho de bom, aceito ofertas', true],
     ['merda de anúncio', true],
     ['10k de zinthos', false],

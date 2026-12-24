@@ -1,6 +1,6 @@
 import { PrismaClient, ListingStatus, ListingModerationCategory } from '@prisma/client';
 import { config } from '../config.js';
-import { withBusinessSpan, setAttrs, setOutcome, recordError, userIdAttr } from '../telemetry.js';
+import { withBusinessSpan, setAttrs, setOutcome, userIdAttr } from '../telemetry.js';
 import { rejectPendingOffersForListings } from './MarketService.js';
 import type { TelegramNotificationService } from './TelegramNotificationService.js';
 
@@ -103,12 +103,17 @@ const PROFANITY_TERMS = [
   'bostinha', 'pinto', 'xereca', 'rola', 'viado', 'corno', 'otário', 'babaca',
 ];
 
+const NORMALIZED_PROFANITY_TERMS = PROFANITY_TERMS.map((term) =>
+  term.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+);
+
 export function heuristicProfanity(text: string): boolean {
-  const t = ` ${String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')} `;
-  return PROFANITY_TERMS.some((term) => {
-    const normalized = term.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return t.includes(` ${normalized} `) || t.includes(` ${normalized},`) || t.includes(` ${normalized}.`) || t.includes(` ${normalized}!`) || t.includes(` ${normalized}?`);
-  });
+  const t = ` ${String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')} `;
+  return NORMALIZED_PROFANITY_TERMS.some((term) => t.includes(` ${term} `));
 }
 
 /**
