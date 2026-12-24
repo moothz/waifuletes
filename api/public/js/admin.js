@@ -2127,14 +2127,14 @@ async function loadListingModerations() {
   const btnPrev = document.getElementById('admin-moderations-btn-prev');
   const btnNext = document.getElementById('admin-moderations-btn-next');
   if (!tbody) return;
-  tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px;"><i class="fas fa-spinner fa-spin"></i> Carregando moderações...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px;"><i class="fas fa-spinner fa-spin"></i> Carregando moderações...</td></tr>';
   try {
     const params = new URLSearchParams({ page: moderationsState.page, limit: moderationsState.limit });
     const res = await Api.get(`/api/admin/listings/moderations?${params.toString()}`, {
       Authorization: `Bearer ${adminToken}`,
     });
     if (!res.success) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: red;">${escapeHtml(res.error?.message || 'Erro ao carregar moderações.')}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 24px; color: red;">${escapeHtml(res.error?.message || 'Erro ao carregar moderações.')}</td></tr>`;
       return;
     }
     const { moderations, pagination } = res.data;
@@ -2145,7 +2145,7 @@ async function loadListingModerations() {
     if (btnPrev) btnPrev.disabled = moderationsState.page <= 1;
     if (btnNext) btnNext.disabled = moderationsState.page >= moderationsState.totalPages;
     if (moderations.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px;">Nenhuma moderação registrada ainda.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px;">Nenhuma moderação registrada ainda.</td></tr>';
       return;
     }
     tbody.innerHTML = '';
@@ -2153,6 +2153,9 @@ async function loadListingModerations() {
       const tr = document.createElement('tr');
       const date = new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
       tr.innerHTML = `
+        <td style="text-align: center; white-space: nowrap;">${m.allowedAt
+          ? '<span class="badge-rarity" style="position: static; border-color: #059669; color: #059669; display: inline-block;">✓ Permitido</span>'
+          : `<button class="btn-retro btn-sm" data-allow-moderation="${escapeHtml(m.id)}" title="Restaurar anúncio e permitir textos iguais/similares"><i class="fas fa-check"></i> Permitir</button>`}</td>
         <td style="white-space: nowrap;">${escapeHtml(date)}</td>
         <td style="font-weight: 800;">${escapeHtml(m.user?.name || m.userId)}<br><small>${escapeHtml(m.source || 'AI')}</small></td>
         <td>${escapeHtml(m.character?.name || m.characterId)}<br><small>${escapeHtml(m.character?.series || '')}</small></td>
@@ -2162,9 +2165,40 @@ async function loadListingModerations() {
         <td style="text-align: center;">${m.confidence != null ? `${Math.round(Number(m.confidence) * 100)}%` : '—'}</td>`;
       tbody.appendChild(tr);
     });
+    tbody.querySelectorAll('[data-allow-moderation]').forEach((btn) => {
+      btn.addEventListener('click', () => allowListingModeration(btn.dataset.allowModeration));
+    });
   } catch (err) {
     console.error('Erro ao listar moderações:', err);
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px; color: red;">Erro de comunicação ao carregar moderações.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 24px; color: red;">Erro de comunicação ao carregar moderações.</td></tr>';
+  }
+}
+
+async function allowListingModeration(id) {
+  const confirmed = await Api.showConfirm({
+    icon: '✅',
+    title: 'Permitir anúncio',
+    message: 'Restaurar este anúncio e permitir textos iguais/similares no futuro? Anúncios com esse texto deixarão de ser removidos pela moderação automática.',
+    confirmText: 'Permitir',
+    confirmClass: 'btn-emerald',
+  });
+  if (!confirmed) return;
+  try {
+    const res = await Api.post(`/api/admin/listings/moderations/${encodeURIComponent(id)}/allow`, {}, {
+      Authorization: `Bearer ${adminToken}`,
+    });
+    if (!res.success) {
+      Api.showToast(res.error?.message || 'Erro ao permitir o anúncio.', '❌');
+      return;
+    }
+    Api.showToast(
+      res.data?.restored ? 'Anúncio restaurado e texto permitido.' : 'Texto permitido (anúncio já não estava cancelado).',
+      '✅',
+    );
+    loadListingModerations();
+  } catch (err) {
+    console.error('Erro ao permitir moderação:', err);
+    Api.showToast('Erro de comunicação ao permitir o anúncio.', '❌');
   }
 }
 

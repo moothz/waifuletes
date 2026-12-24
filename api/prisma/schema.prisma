@@ -398,8 +398,10 @@ model ListingModeration {
   confidence  Float?
   model       String?
   // "AI" hoje; "REPORT" quando houver denúncias manuais de usuários (futuro).
-  source      String                    @default("AI")
-  createdAt   DateTime                  @default(now())
+  source     String                    @default("AI")
+  createdAt  DateTime                  @default(now())
+  // Preenchido quando um admin permite o texto (botão "Permitir" no painel).
+  allowedAt  DateTime?
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
@@ -408,6 +410,21 @@ model ListingModeration {
   @@index([userId, createdAt])
   @@index([listingId])
   @@map("listing_moderations")
+}
+
+// Textos permitidos manualmente por admin: anúncios futuros com texto igual
+// (normalizado) ou muito similar não são removidos pela moderação automática.
+model ListingModerationException {
+  id                String   @id @default(cuid())
+  moderationId      String?
+  listingId         String
+  userId            String
+  interest          String
+  normalizedInterest String  @unique
+  createdAt         DateTime @default(now())
+
+  @@index([normalizedInterest])
+  @@map("listing_moderation_exceptions")
 }
 
 model MarketListing {

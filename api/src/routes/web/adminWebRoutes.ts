@@ -18,6 +18,7 @@ import { DomainError } from '../../errors/DomainError.js';
 import { simulateInactiveLoss, haremValueWithDiscount, DEFAULT_MAX_SIMULATION_DAYS } from '../../services/InactiveProjectionService.js';
 import { withBusinessSpan, setAttrs } from '../../telemetry.js';
 import { computeHostingCosts, withSoulmateHostingRate } from '../../services/HostingFeeService.js';
+import { normalizeModerationText } from '../../services/ListingModerationService.js';
 import { Prisma, Rarity, Gender, SuggestionStatus, SuggestionType, ShopItemCategory, ShopAuditAction } from '@prisma/client';
 
 export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
@@ -890,6 +891,58 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           moderations: items,
           pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
         },
+      };
+    },
+  });
+
+  /**
+   * Permite uma moderação: restaura o anúncio (se ainda cancelado) e grava
+   * uma exceção para o texto, para que textos iguais/similares não sejam
+   * removidos pela moderação automática no futuro.
+   */
+  fastify.post('/api/admin/listings/moderations/:id/allow', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Restaura o anúncio moderado e cria exceção para o texto',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const moderation = await fastify.prisma.listingModeration.findUnique({ where: { id } });
+      if (!moderation) {
+        return reply.status(404).send({ success: false, error: { message: 'Moderação não encontrada.' } });
+      }
+      const normalized = normalizeModerationText(moderation.interest);
+      const [restored, exception, updated] = await fastify.prisma.$transaction([
+        fastify.prisma.marketListing.updateMany({
+          where: { id: moderation.listingId, status: 'CANCELLED' },
+          data: { status: 'ACTIVE' },
+        }),
+        fastify.prisma.listingModerationException.upsert({
+          where: { normalizedInterest: normalized },
+          update: {},
+          create: {
+            moderationId: moderation.id,
+            listingId: moderation.listingId,
+            userId: moderation.userId,
+            interest: moderation.interest,
+            normalizedInterest: normalized,
+          },
+        }),
+        fastify.prisma.listingModeration.update({
+          where: { id },
+          data: { allowedAt: moderation.allowedAt ?? new Date() },
+        }),
+      ]);
+      return {
+        success: true,
+        data: { restored: restored.count === 1, exceptionId: exception.id, moderation: updated },
       };
     },
   });

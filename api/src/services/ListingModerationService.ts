@@ -116,6 +116,34 @@ export function heuristicProfanity(text: string): boolean {
   return NORMALIZED_PROFANITY_TERMS.some((term) => t.includes(` ${term} `));
 }
 
+/** Normalização usada nas exceções de moderação (acentos/caixa/pontuação). */
+export function normalizeModerationText(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Texto é igual (normalizado) ou muito similar a uma exceção permitida por
+ * admin? Similaridade = Jaccard dos tokens de palavra >= 0.8.
+ */
+export function isSimilarModerationText(candidate: string, exceptionNormalized: string): boolean {
+  const c = normalizeModerationText(candidate);
+  const e = normalizeModerationText(exceptionNormalized);
+  if (!c || !e) return false;
+  if (c === e) return true;
+  const ct = new Set(c.split(' '));
+  const et = new Set(e.split(' '));
+  let inter = 0;
+  for (const tok of ct) if (et.has(tok)) inter++;
+  const union = ct.size + et.size - inter;
+  return union > 0 && inter / union >= 0.8;
+}
+
 /**
  * Moderação em background do texto livre dos classificados.
  *
@@ -141,6 +169,12 @@ export class ListingModerationService {
     if (!this.isEnabled()) return { action: 'skipped' };
     const text = (target.interest || '').trim();
     if (!text) return { action: 'skipped' };
+
+    // Exceção criada por admin ("Permitir"): texto igual/similar passa sem
+    // heurística nem LLM — a decisão humana prevalece sobre a automática.
+    if (await this.isExempt(text)) {
+      return { action: 'kept', reason: 'Texto permitido por admin (exceção de moderação).', model: 'exception' };
+    }
 
     return withBusinessSpan(
       'market listing.moderate',
@@ -211,6 +245,17 @@ export class ListingModerationService {
         };
       }
     );
+  }
+
+  private async isExempt(text: string): Promise<boolean> {
+    try {
+      const rows = await this.prisma.listingModerationException?.findMany({ select: { normalizedInterest: true } });
+      if (!rows?.length) return false;
+      return rows.some((r) => isSimilarModerationText(text, r.normalizedInterest));
+    } catch {
+      // Fail-open: falha ao ler exceções nunca derruba a moderação normal.
+      return false;
+    }
   }
 
   private isEnabled(): boolean {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ListingModerationService, heuristicSpoiler, heuristicProfanity } from '../src/services/ListingModerationService.js';
+import { ListingModerationService, heuristicSpoiler, heuristicProfanity, normalizeModerationText, isSimilarModerationText } from '../src/services/ListingModerationService.js';
 import { ListingStatus } from '@prisma/client';
 
 function llmResponse(verdict: object) {
@@ -13,7 +13,7 @@ function llmResponse(verdict: object) {
   };
 }
 
-function buildService(opts: { fetchImpl?: any; enabledOverride?: boolean; cancelledCount?: number } = {}) {
+function buildService(opts: { fetchImpl?: any; enabledOverride?: boolean; cancelledCount?: number; exceptions?: string[] } = {}) {
   const prisma: any = {
     marketListing: {
       updateMany: vi.fn().mockResolvedValue({ count: opts.cancelledCount ?? 1 }),
@@ -23,6 +23,9 @@ function buildService(opts: { fetchImpl?: any; enabledOverride?: boolean; cancel
     },
     listingModeration: {
       create: vi.fn().mockResolvedValue({ id: 'mod_1' }),
+    },
+    listingModerationException: {
+      findMany: vi.fn().mockResolvedValue((opts.exceptions ?? []).map((normalizedInterest) => ({ normalizedInterest }))),
     },
   };
   const telegram: any = { notifyListingModeration: vi.fn().mockResolvedValue(undefined) };
@@ -239,6 +242,33 @@ describe('allowlist: só negociação passa', () => {
       expect(result.action).toBe('kept');
     }
     expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('exceções de moderação (Permitir no admin)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('normaliza acentos, caixa e pontuação', () => {
+    expect(normalizeModerationText('  Aceito Ofertas!!  ')).toBe('aceito ofertas');
+    expect(normalizeModerationText('Zinthos mínimo 15k')).toBe('zinthos minimo 15k');
+  });
+
+  it('igual normalizado ou Jaccard >= 0.8 é similar; texto diferente não', () => {
+    expect(isSimilarModerationText('caro!', 'caro')).toBe(true);
+    expect(isSimilarModerationText('aceito ofertas de zinthos', 'aceito ofertas de zinthos acima')).toBe(true);
+    expect(isSimilarModerationText('aceito ofertas', 'zinthos minimo 15k')).toBe(false);
+    expect(isSimilarModerationText('', 'caro')).toBe(false);
+  });
+
+  it('exceção igual/similar mantém sem heurística nem LLM', async () => {
+    const fetchImpl = vi.fn();
+    const { service, prisma } = buildService({ fetchImpl, exceptions: ['troco por 10k porra'] });
+    const result = await service.moderateListing({ ...TARGET, interest: 'Troco por 10k, porra!' });
+    expect(result.action).toBe('kept');
+    expect(result.model).toBe('exception');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+    expect(prisma.listingModeration.create).not.toHaveBeenCalled();
   });
 });
 
