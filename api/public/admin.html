@@ -201,6 +201,12 @@
 
       <!-- Aba 3: Gestão de Usuários -->
       <div class="tab-content hidden" id="tab-users">
+        <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+          <button class="btn-retro btn-sm" id="users-subtab-list" type="button">👥 Usuários</button>
+          <button class="btn-retro btn-sm" id="users-subtab-moderation" type="button">🚫 Moderação de classificados</button>
+        </div>
+
+        <div id="users-pane-list">
         <div class="search-panel" style="margin-bottom: 20px;">
           <div class="search-input-group" style="margin-bottom: 0;">
             <i class="fas fa-search"></i>
@@ -235,6 +241,37 @@
             <button class="btn-retro btn-sm" id="admin-users-btn-prev" disabled><i class="fas fa-angle-left"></i> Anterior</button>
             <span class="page-indicator" id="admin-users-page-indicator">1 / 1</span>
             <button class="btn-retro btn-sm" id="admin-users-btn-next" disabled>Próxima <i class="fas fa-angle-right"></i></button>
+          </div>
+        </div>
+        </div>
+
+        <div id="users-pane-moderation" class="hidden">
+          <p style="font-size: 13px; margin-bottom: 12px;">Anúncios dos classificados removidos pela moderação automática (LLM) — o anúncio publica e, se o texto for inadequado, é cancelado em background. Denúncias manuais de usuários entram aqui no futuro.</p>
+          <div style="overflow-x: auto;">
+            <table class="retro-table" id="admin-moderations-table">
+              <thead>
+                <tr style="background: #fef08a;">
+                  <th>Data</th>
+                  <th>Usuário</th>
+                  <th>Personagem</th>
+                  <th>Texto original</th>
+                  <th>Categoria</th>
+                  <th>Motivo</th>
+                  <th style="text-align: center;">Confiança</th>
+                </tr>
+              </thead>
+              <tbody id="admin-moderations-tbody">
+                <tr><td colspan="7" style="text-align: center; padding: 24px;">Carregando moderações...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pagination-bar">
+            <div class="page-info"><span id="admin-moderations-total-count">0 moderações</span></div>
+            <div class="page-controls">
+              <button class="btn-retro btn-sm" id="admin-moderations-btn-prev" disabled><i class="fas fa-angle-left"></i> Anterior</button>
+              <span class="page-indicator" id="admin-moderations-page-indicator">1 / 1</span>
+              <button class="btn-retro btn-sm" id="admin-moderations-btn-next" disabled>Próxima <i class="fas fa-angle-right"></i></button>
+            </div>
           </div>
         </div>
       </div>
@@ -989,7 +1026,7 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
-  <script src="/js/admin.js?v=20261223-rank-mudae-sugestao"></script>
+  <script src="/js/admin.js?v=20261224-moderacao-classificados"></script>
   <script src="/js/admin-shop.js?v=20261215-doacao"></script>
 </body>
 </html>

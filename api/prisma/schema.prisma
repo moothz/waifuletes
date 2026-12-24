@@ -69,6 +69,7 @@ model User {
   kakeraHistory KakeraTransaction[]
   suggestions   CharacterSuggestion[]
   marketListings MarketListing[]
+  listingModerations ListingModeration[]
   buyerOffers    MarketOffer[]         @relation("BuyerOffers")
   sellerOffers   MarketOffer[]         @relation("SellerOffers")
   covetsGiven    CharacterCovet[]      @relation("UserCovets")
@@ -170,6 +171,7 @@ model Character {
   disabledGroups GroupDisabledSeries[]
   suggestions    CharacterSuggestion[]
   marketListings MarketListing[]
+  listingModerations ListingModeration[]
   covets         CharacterCovet[]
   marketNotifications MarketListingNotification[]
   investments    CharacterInvestment[]
@@ -372,6 +374,40 @@ enum OfferStatus {
   ACCEPTED
   REJECTED
   CANCELLED
+}
+
+enum ListingModerationCategory {
+  PROFANITY
+  SPOILER
+  SEXUAL
+  HATE
+  HARASSMENT
+  SPAM
+  OTHER
+}
+
+model ListingModeration {
+  id          String                    @id @default(cuid())
+  listingId   String
+  userId      String
+  characterId String
+  // Snapshot do texto avaliado: o anúncio é cancelado, mas a evidência fica.
+  interest    String
+  category    ListingModerationCategory
+  reason      String
+  confidence  Float?
+  model       String?
+  // "AI" hoje; "REPORT" quando houver denúncias manuais de usuários (futuro).
+  source      String                    @default("AI")
+  createdAt   DateTime                  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId, createdAt])
+  @@index([listingId])
+  @@map("listing_moderations")
 }
 
 model MarketListing {
