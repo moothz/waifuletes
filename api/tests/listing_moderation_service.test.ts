@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ListingModerationService } from '../src/services/ListingModerationService.js';
+import { ListingModerationService, heuristicSpoiler } from '../src/services/ListingModerationService.js';
 import { ListingStatus } from '@prisma/client';
 
 function llmResponse(verdict: object) {
@@ -40,7 +40,8 @@ const TARGET = {
   id: 'listing_1',
   userId: 'user_1',
   characterId: 'thor',
-  interest: 'O thor morre',
+  // Sem gatilho da heurística (morr*/volta em/retorna): vai para a LLM.
+  interest: 'no final do filme a personagem principal é assassinada',
   userName: 'Jogador',
   userPublicId: 'pub_1',
   characterName: 'Thor',
@@ -81,14 +82,14 @@ describe('ListingModerationService', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           listingId: 'listing_1',
-          interest: 'O thor morre',
+          interest: 'no final do filme a personagem principal é assassinada',
           category: 'SPOILER',
           source: 'AI',
           model: 'gemma4-test',
         }),
       })
     );
-    expect(telegram.notifyListingModeration).toHaveBeenCalledWith(expect.objectContaining({ category: 'SPOILER', interest: 'O thor morre' }));
+    expect(telegram.notifyListingModeration).toHaveBeenCalledWith(expect.objectContaining({ category: 'SPOILER', interest: 'no final do filme a personagem principal é assassinada' }));
     expect(notifyUser).toHaveBeenCalled();
   });
 
@@ -150,5 +151,37 @@ describe('ListingModerationService', () => {
     expect(result.action).toBe('kept');
     expect(prisma.listingModeration.create).not.toHaveBeenCalled();
     expect(telegram.notifyListingModeration).not.toHaveBeenCalled();
+  });
+
+  it('heurística de spoiler remove sem chamar a LLM (exemplos reais do banco)', async () => {
+    const fetchImpl = vi.fn();
+    const { service, prisma } = buildService({ fetchImpl });
+
+    for (const interest of ['O thor morre', 'Thor morrwu', 'O tony volta em doomsday']) {
+      const result = await service.moderateListing({ ...TARGET, interest });
+      expect(result.action).toBe('removed');
+      expect(result.category).toBe('SPOILER');
+      expect(result.model).toBe('heuristic');
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(prisma.listingModeration.create).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('heuristicSpoiler', () => {
+  it.each([
+    ['O thor morre', true],
+    ['Thor morrwu', true],
+    ['O tony volta em doomsday', true],
+    ['ele retorna na próxima temporada', true],
+    ['Antony', false],
+    ['procuro Thor, só de Marvel', false],
+    ['qualquer oferta de zinthos acima de 10k', false],
+    ['É o homem de ferro, Sherlock e muitos outros em um só pô, lendária nele NO MINIMO.', false],
+    ['troco personagem morto-vivo por zinthos', false],
+    ['o Thor morre?', false],
+    ['qual é o desfecho do Thor no filme de 2026, alguém sabe?', false],
+  ])('"%s" -> %s', (text, expected) => {
+    expect(heuristicSpoiler(text)).toBe(expected);
   });
 });

@@ -54,23 +54,39 @@ const CATEGORIES: ListingModerationCategory[] = [
 const MIN_CONFIDENCE_TO_REMOVE = 0.7;
 
 const SYSTEM_PROMPT = `Você é o moderador de conteúdo do Waifuletes, um jogo de coleção de personagens.
-Avalie o texto livre ("o que o vendedor busca") de um anúncio dos classificados.
+Avalie o texto livre ("o que o vendedor busca") de um anúncio dos classificados. O texto pode não ser uma oferta de troca — avalie o CONTEÚDO dele de qualquer forma.
 
-ADEQUADO: ofertas de troca normais (personagens, zinthos, itens, "qualquer oferta", "só lendárias", "troco por peixes", etc.), mesmo com emojis, gírias leves, erros de português ou referências a obras.
+ADEQUADO: pedidos de troca normais (personagens, zinthos, itens, "qualquer oferta", "só lendárias"), nomes de personagens, elogios, brincadeiras leves, erros de português.
 
-INADEQUADO — marque apenas se o texto for, de fato:
+INADEQUADO — marque se o texto for, de fato:
+- SPOILER: afirma um desfecho, morte, retorno, casamento, traição, plot twist ou evento central de filme/série/anime/game, mesmo dito como fato, boato ou frase curta. Exemplos que DEVEM ser SPOILER: "O Thor morre", "Thor morre", "O Tony volta em Doomsday", "no final ela morre", "o herói morre no último episódio", "ele volta na próxima temporada". Menção neutra sem desfecho ("procuro Thor", "só de Marvel", "quero o Tony") NÃO é spoiler.
 - PROFANITY: palavrão, xingamento ou linguagem vulgar/ofensiva (não confundir com gíria comum de troca);
-- SPOILER: revela desfecho, morte, plot twist, final ou evento central de filme/série/anime/game ainda relevante (ex.: "O Thor morre", "no final a X morre", "o personagem principal morre no último episódio"). Menção neutra a um personagem/obra ("procuro Thor", "só de Marvel") NÃO é spoiler;
 - SEXUAL: conteúdo sexual explícito ou sexualização;
 - HATE: discurso de ódio, preconceito ou desumanização de grupo;
 - HARASSMENT: ameaça, assédio ou ataque a pessoa/jogador específico;
 - SPAM: spam, propaganda externa, link suspeito ou texto sem relação com troca;
 - OTHER: qualquer outra inadequação grave para uma comunidade familiar.
 
-Responda APENAS com um JSON válido, sem markdown:
+Responda com EXATAMENTE um objeto JSON válido, sem markdown e sem repetir chaves:
 {"adequate": true|false, "category": "PROFANITY"|"SPOILER"|"SEXUAL"|"HATE"|"HARASSMENT"|"SPAM"|"OTHER"|null, "reason": "motivo curto em português, sem repetir o texto", "confidence": 0.0 a 1.0}
 
-Se adequate for true, category deve ser null. Use confidence alta apenas quando o problema for claro. Na dúvida, marque adequate=true.`;
+Se adequate for true, category deve ser null. Se o texto afirmar um desfecho de obra, marque adequate=false e category="SPOILER" com confidence alta. Só marque adequate=true quando não houver nenhum dos problemas acima.`;
+
+/**
+ * Rede de segurança determinística para spoilers óbvios em frases curtas.
+ * Os LLMs disponíveis leem "O thor morre" como pedido de troca (verificado
+ * contra primário e fallback em dez/2026), então afirmações curtas de
+ * morte/retorno sem intenção de troca são SPOILER sem depender do modelo.
+ * Textos longos ou com pedido de troca ("procuro o Thor que morre...") vão
+ * para a LLM. Palavras de troca protegem falsos positivos ("morto" em
+ * "personagem morto-vivo, troco por...").
+ */
+export function heuristicSpoiler(text: string): boolean {
+  const t = (text || '').trim();
+  if (!t || t.length > 60 || t.includes('?')) return false;
+  if (/\b(zinthos|troco|troca|oferta|aceito|procuro|quero|tenho|vendo|compro|lendári|épic|raro)\b/i.test(t)) return false;
+  return /\bmorr\w*|\bmorto\b|\bmorta\b|\bmorte\b|\bvolta em\b|\bretorna\b/i.test(t);
+}
 
 /**
  * Moderação em background do texto livre dos classificados.
@@ -102,6 +118,25 @@ export class ListingModerationService {
       'market listing.moderate',
       { 'waifu.user.id': userIdAttr(target.userId) },
       async () => {
+        const heuristic = heuristicSpoiler(text);
+        if (heuristic) {
+          setAttrs({ 'waifu.moderation.category': 'SPOILER' });
+          const removed = await this.removeListing(target, {
+            category: 'SPOILER',
+            reason: 'Afirma desfecho/morte/retorno de personagem (detecção automática).',
+            confidence: 0.9,
+            model: 'heuristic',
+          });
+          setOutcome(removed ? 'ok' : 'rejected', removed ? undefined : 'already_gone');
+          return {
+            action: removed ? 'removed' : 'kept',
+            category: 'SPOILER',
+            reason: 'Afirma desfecho/morte/retorno de personagem (detecção automática).',
+            confidence: 0.9,
+            model: 'heuristic',
+          };
+        }
+
         const verdict = await this.classify(text);
         if (!verdict) {
           setOutcome('rejected', 'llm_unavailable');
