@@ -316,7 +316,7 @@
         </div>
 
         <p style="margin-top: 10px; font-size: 0.95rem; color: var(--text-muted);">
-          * <strong>Progressão de inatividade:</strong> a cada 24 horas adicionais de inatividade após as <span class="js-hosting-grace">72</span>h iniciais de tolerância, a taxa de inatividade recebe um acréscimo de <span id="hosting-surcharge-pct">+10%</span> da taxa base (ex.: <span id="hosting-surcharge-example">4º dia offline = taxa base, 5º dia = +10%, 6º dia = +20%</span>, até o teto de <span id="hosting-max-mult">5x</span>), acelerando a liquidação de contas inativas. Soulmates pagam a taxa do Lendário <span id="hosting-soulmate-pct">+30%</span>, qualquer que seja a raridade.
+          * <strong>Progressão de inatividade:</strong> a cada 24 horas adicionais de inatividade após as <span class="js-hosting-grace">72</span>h iniciais de tolerância, a taxa de inatividade é multiplicada por <span id="hosting-surcharge-pct">+25%</span> (ex.: <span id="hosting-surcharge-example">4º dia offline = taxa base, 5º dia = +25%, 6º dia = +56,25% (composto)</span>, até o teto de <span id="hosting-max-mult">30x</span>), acelerando a liquidação de contas inativas. Soulmates pagam a taxa do Lendário <span id="hosting-soulmate-pct">+30%</span>, qualquer que seja a raridade.
         </p>
 
         <p style="margin-top: 10px; font-size: 0.95rem; color: var(--text-muted);">
@@ -651,12 +651,14 @@
                 <td>+${fmt(extra(h.inactiveRates[k]))} Zinthos/dia</td>
               </tr>`).join('');
           document.querySelectorAll('.js-hosting-grace').forEach((el) => { el.textContent = String(h.graceHours); });
-          const pct = h.inactiveDailySurchargePercent;
           const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-          // Igual a calculateInactiveMultiplier: o acréscimo conta por dia completo depois da tolerância
+          // Igual a calculateInactiveMultiplier: o acréscimo COMPOSTA por dia completo depois da tolerância (base^(dias extras))
           const firstDay = Math.floor(h.graceHours / 24) + 1;
-          set('hosting-surcharge-pct', `+${pct}%`);
-          set('hosting-surcharge-example', `${firstDay}º dia offline = taxa base, ${firstDay + 1}º dia = +${pct}%, ${firstDay + 2}º dia = +${pct * 2}%`);
+          const base = 1 + (h.inactiveDailySurchargePercent || 0) / 100;
+          const pctOf = (extra) => Math.round((Math.pow(base, extra) - 1) * 10000) / 100;
+          const pctStr = (n) => String(n).replace('.', ',');
+          set('hosting-surcharge-pct', `+${pctStr(h.inactiveDailySurchargePercent)}%`);
+          set('hosting-surcharge-example', `${firstDay}º dia offline = taxa base, ${firstDay + 1}º dia = +${pctStr(pctOf(1))}%, ${firstDay + 2}º dia = +${pctStr(pctOf(2))}% (composto)`);
           set('hosting-max-mult', `${h.inactiveMaxMultiplier}x`);
           set('hosting-soulmate-pct', `+${Math.round((h.soulmateMultiplier - 1) * 100)}%`);
           // Taxa de Sobrelotação: limite e % por personagem excedente (valores do .env)
