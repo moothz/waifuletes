@@ -847,6 +847,54 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Sub-aba "Moderação" da aba Usuários: anúncios dos classificados removidos
+   * pela moderação automática por LLM (e, no futuro, por denúncias manuais).
+   */
+  fastify.get('/api/admin/listings/moderations', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Lista anúncios removidos pela moderação (automática por LLM ou denúncias)',
+      tags: ['Admin (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          page: { type: 'integer', minimum: 1, default: 1 },
+          limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+          source: { type: 'string', enum: ['AI', 'REPORT'] },
+        },
+      },
+    },
+    handler: async (request) => {
+      const query = request.query as { page?: number; limit?: number; source?: string };
+      const page = Math.max(1, query.page ? Number(query.page) : 1);
+      const limit = Math.min(100, Math.max(1, query.limit ? Number(query.limit) : 20));
+      const where: any = {};
+      if (query.source) where.source = query.source;
+      const [total, items] = await Promise.all([
+        fastify.prisma.listingModeration.count({ where }),
+        fastify.prisma.listingModeration.findMany({
+          where,
+          orderBy: { createdAt: 'desc' },
+          skip: (page - 1) * limit,
+          take: limit,
+          include: {
+            user: { select: { id: true, publicId: true, name: true } },
+            character: { select: { id: true, name: true, series: true, baseRarity: true } },
+          },
+        }),
+      ]);
+      return {
+        success: true,
+        data: {
+          moderations: items,
+          pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
+        },
+      };
+    },
+  });
+
+  /**
    * Desbloqueia um usuário do chat (o bloqueio vem da moderação de denúncias)
    */
   fastify.post('/api/admin/chat/users/:userKey/unblock', {

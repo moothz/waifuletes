@@ -46,6 +46,14 @@ const usersState = {
   totalPages: 1
 };
 
+let currentUsersSubtab = 'list';
+const moderationsState = {
+  page: 1,
+  limit: 20,
+  total: 0,
+  totalPages: 1
+};
+
 const haremsState = {
   search: '',
   minHarem: '',
@@ -137,7 +145,8 @@ function setupAdminEvents() {
       } else if (targetId === 'tab-catalog') {
         loadAdminCatalog();
       } else if (targetId === 'tab-users') {
-        loadAdminUsers();
+        if (currentUsersSubtab === 'moderation') loadListingModerations();
+        else loadAdminUsers();
       } else if (targetId === 'tab-harems') {
         loadAdminHarems();
         loadAdminHaremsSummary();
@@ -362,6 +371,32 @@ function setupAdminEvents() {
       }
     });
   }
+
+  // Sub-abas de Usuários: lista x moderação de classificados
+  const subtabList = document.getElementById('users-subtab-list');
+  const subtabModeration = document.getElementById('users-subtab-moderation');
+  const paneList = document.getElementById('users-pane-list');
+  const paneModeration = document.getElementById('users-pane-moderation');
+  const showUsersSubtab = (name) => {
+    currentUsersSubtab = name;
+    if (paneList) paneList.classList.toggle('hidden', name !== 'list');
+    if (paneModeration) paneModeration.classList.toggle('hidden', name !== 'moderation');
+    if (subtabList) subtabList.classList.toggle('active', name === 'list');
+    if (subtabModeration) subtabModeration.classList.toggle('active', name === 'moderation');
+    if (name === 'moderation') loadListingModerations();
+    else loadAdminUsers();
+  };
+  if (subtabList) subtabList.addEventListener('click', () => showUsersSubtab('list'));
+  if (subtabModeration) subtabModeration.addEventListener('click', () => showUsersSubtab('moderation'));
+
+  const modBtnPrev = document.getElementById('admin-moderations-btn-prev');
+  if (modBtnPrev) modBtnPrev.addEventListener('click', () => {
+    if (moderationsState.page > 1) { moderationsState.page--; loadListingModerations(); }
+  });
+  const modBtnNext = document.getElementById('admin-moderations-btn-next');
+  if (modBtnNext) modBtnNext.addEventListener('click', () => {
+    if (moderationsState.page < moderationsState.totalPages) { moderationsState.page++; loadListingModerations(); }
+  });
 
   // Busca e filtros da aba Harems
   let haremsSearchTimer = null;
@@ -2082,6 +2117,54 @@ async function loadAdminUsers() {
   } catch (err) {
     console.error('Erro ao listar usuários:', err);
     tbody.innerHTML = '<tr><td colspan="6" style="text-align: center; padding: 24px; color: red;">Erro de comunicação ao carregar lista de usuários.</td></tr>';
+  }
+}
+
+async function loadListingModerations() {
+  const tbody = document.getElementById('admin-moderations-tbody');
+  const totalCountEl = document.getElementById('admin-moderations-total-count');
+  const pageIndicatorEl = document.getElementById('admin-moderations-page-indicator');
+  const btnPrev = document.getElementById('admin-moderations-btn-prev');
+  const btnNext = document.getElementById('admin-moderations-btn-next');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px;"><i class="fas fa-spinner fa-spin"></i> Carregando moderações...</td></tr>';
+  try {
+    const params = new URLSearchParams({ page: moderationsState.page, limit: moderationsState.limit });
+    const res = await Api.get(`/api/admin/listings/moderations?${params.toString()}`, {
+      Authorization: `Bearer ${adminToken}`,
+    });
+    if (!res.success) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 24px; color: red;">${escapeHtml(res.error?.message || 'Erro ao carregar moderações.')}</td></tr>`;
+      return;
+    }
+    const { moderations, pagination } = res.data;
+    moderationsState.total = pagination.total;
+    moderationsState.totalPages = pagination.totalPages;
+    if (totalCountEl) totalCountEl.textContent = `${moderationsState.total.toLocaleString('pt-BR')} moderações`;
+    if (pageIndicatorEl) pageIndicatorEl.textContent = `${moderationsState.page} / ${moderationsState.totalPages}`;
+    if (btnPrev) btnPrev.disabled = moderationsState.page <= 1;
+    if (btnNext) btnNext.disabled = moderationsState.page >= moderationsState.totalPages;
+    if (moderations.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px;">Nenhuma moderação registrada ainda.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = '';
+    moderations.forEach((m) => {
+      const tr = document.createElement('tr');
+      const date = new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+      tr.innerHTML = `
+        <td style="white-space: nowrap;">${escapeHtml(date)}</td>
+        <td style="font-weight: 800;">${escapeHtml(m.user?.name || m.userId)}<br><small>${escapeHtml(m.source || 'AI')}</small></td>
+        <td>${escapeHtml(m.character?.name || m.characterId)}<br><small>${escapeHtml(m.character?.series || '')}</small></td>
+        <td style="max-width: 260px; word-break: break-word;">${escapeHtml(m.interest)}</td>
+        <td><span class="badge-rarity" style="position: static; border-color: #dc2626; color: #dc2626; display: inline-block;">${escapeHtml(m.category)}</span></td>
+        <td style="max-width: 220px; word-break: break-word;">${escapeHtml(m.reason || '')}${m.model ? `<br><small>${escapeHtml(m.model)}</small>` : ''}</td>
+        <td style="text-align: center;">${m.confidence != null ? `${Math.round(Number(m.confidence) * 100)}%` : '—'}</td>`;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    console.error('Erro ao listar moderações:', err);
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 24px; color: red;">Erro de comunicação ao carregar moderações.</td></tr>';
   }
 }
 

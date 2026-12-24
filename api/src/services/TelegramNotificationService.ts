@@ -492,6 +492,47 @@ export class TelegramNotificationService {
   }
 
   /**
+   * Notifica a moderação automática (LLM) que removeu um anúncio dos classificados.
+   */
+  async notifyListingModeration(data: {
+    listingId: string;
+    userId: string;
+    userName?: string | null;
+    userPublicId?: string | null;
+    characterId: string;
+    characterName?: string | null;
+    interest: string;
+    category: string;
+    reason: string;
+    confidence?: number;
+    model?: string | null;
+  }): Promise<void> {
+    if (!this.isConfigured) return;
+    if (process.env.VITEST || process.env.NODE_ENV === 'test') return;
+
+    try {
+      const trimmed = data.interest.length > 400 ? `${data.interest.slice(0, 400)}…` : data.interest;
+      let text = '🚫 <b>Anúncio removido pela moderação automática (LLM)</b>\n';
+      text += `👤 <b>Autor:</b> ${this.escapeHtml(data.userName || 'Anônimo')}\n`;
+      text += `📦 <b>Personagem:</b> ${this.escapeHtml(data.characterName || data.characterId)}\n`;
+      text += `📝 <b>Texto:</b> <i>${this.escapeHtml(trimmed)}</i>\n`;
+      text += `🏷️ <b>Categoria:</b> ${this.escapeHtml(data.category)}\n`;
+      if (data.confidence != null) text += `🎯 <b>Confiança:</b> ${Math.round(data.confidence * 100)}%\n`;
+      text += `💡 <b>Motivo:</b> <i>${this.escapeHtml(data.reason)}</i>\n`;
+      if (data.model) text += `🤖 <b>Modelo:</b> <code>${this.escapeHtml(data.model)}</code>\n`;
+      text += `📅 <b>Data:</b> ${this.formatBrazilDateTime()}`;
+      if (data.userPublicId) {
+        const userUrl = `${config.PUBLIC_BASE_URL}/user/${encodeURIComponent(data.userPublicId)}`;
+        text += `\n🔗 <b>Ver jogador:</b> <a href="${userUrl}">${userUrl}</a>`;
+      }
+      text += `\n🌐 <b>Painel:</b> <a href="${config.PUBLIC_BASE_URL}/admin">${config.PUBLIC_BASE_URL}/admin</a> (Usuários → Moderação)`;
+      await this.sendMessage(text);
+    } catch (err: any) {
+      console.error('Falha ao notificar remoção de anúncio no Telegram:', err?.message || err);
+    }
+  }
+
+  /**
    * Constrói o teclado inline para denúncia de múltiplos rolls (1, 2, 3...)
    */
   buildMultiRollKeyboard(reportId: string, slots: Array<{ slot: number; removed?: boolean }>): any {

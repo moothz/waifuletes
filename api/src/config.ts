@@ -117,6 +117,17 @@ const envSchema = z.object({
   HYPERION_LLM_TIMEOUT_MS: z.coerce.number().int().min(5000).max(180000).default(60000),
   HYPERION_LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(4096),
 
+  // Moderação assíncrona do texto livre (interest) dos classificados: o anúncio
+  // publica na hora e a LLM avalia em background; se inadequado, remove e avisa.
+  // Desligar (false) mantém o comportamento atual (publica sem checagem).
+  LISTING_MODERATION_ENABLED: z.preprocess(
+    (val) => (val === undefined || val === '' ? undefined : val),
+    z
+      .union([z.boolean(), z.string()])
+      .transform((val) => val === true || val === 'true' || val === '1')
+  ).default(true),
+  LISTING_MODERATION_TIMEOUT_MS: z.coerce.number().int().min(5000).max(60000).default(30000),
+
   OMDB_API_KEY: z.string().default(process.env.OMDB_API_KEY || ''),
   TWITCH_CLIENT_ID: z.string().default(process.env.TWITCH_CLIENT_ID || ''),
   TWITCH_CLIENT_SECRET: z.string().default(process.env.TWITCH_CLIENT_SECRET || ''),

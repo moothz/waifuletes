@@ -1,0 +1,261 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ListingModerationService, heuristicSpoiler, heuristicProfanity } from '../src/services/ListingModerationService.js';
+import { ListingStatus } from '@prisma/client';
+
+function llmResponse(verdict: object) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({
+      model: 'gemma4-test',
+      choices: [{ message: { content: JSON.stringify(verdict) } }],
+    }),
+  };
+}
+
+function buildService(opts: { fetchImpl?: any; enabledOverride?: boolean; cancelledCount?: number } = {}) {
+  const prisma: any = {
+    marketListing: {
+      updateMany: vi.fn().mockResolvedValue({ count: opts.cancelledCount ?? 1 }),
+    },
+    marketOffer: {
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    listingModeration: {
+      create: vi.fn().mockResolvedValue({ id: 'mod_1' }),
+    },
+  };
+  const telegram: any = { notifyListingModeration: vi.fn().mockResolvedValue(undefined) };
+  const notifyUser = vi.fn().mockResolvedValue(undefined);
+  const service = new ListingModerationService(prisma, {
+    fetchImpl: opts.fetchImpl ?? vi.fn(),
+    telegramService: telegram,
+    notifyUser,
+    enabledOverride: opts.enabledOverride,
+  });
+  return { service, prisma, telegram, notifyUser };
+}
+
+const TARGET = {
+  id: 'listing_1',
+  userId: 'user_1',
+  characterId: 'thor',
+  // Sem gatilho da heurística (morr*/volta em/retorna): vai para a LLM.
+  interest: 'no final do filme a personagem principal é assassinada',
+  userName: 'Jogador',
+  userPublicId: 'pub_1',
+  characterName: 'Thor',
+};
+
+describe('ListingModerationService', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('mantém anúncio adequado sem tocar no banco', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(llmResponse({ adequate: true, category: null, reason: '', confidence: 0.95 }));
+    const { service, prisma, telegram } = buildService({ fetchImpl });
+
+    const result = await service.moderateListing({ ...TARGET, interest: 'qualquer oferta de zinthos' });
+
+    expect(result.action).toBe('kept');
+    expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+    expect(prisma.listingModeration.create).not.toHaveBeenCalled();
+    expect(telegram.notifyListingModeration).not.toHaveBeenCalled();
+  });
+
+  it('remove spoiler com confiança alta: cancela, rejeita ofertas, registra e notifica', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      llmResponse({ adequate: false, category: 'SPOILER', reason: 'Revela a morte do personagem', confidence: 0.92 })
+    );
+    const { service, prisma, telegram, notifyUser } = buildService({ fetchImpl });
+
+    const result = await service.moderateListing(TARGET);
+
+    expect(result.action).toBe('removed');
+    expect(prisma.marketListing.updateMany).toHaveBeenCalledWith({
+      where: { id: 'listing_1', status: ListingStatus.ACTIVE },
+      data: { status: ListingStatus.CANCELLED },
+    });
+    expect(prisma.marketOffer.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ listingId: { in: ['listing_1'] }, status: 'PENDING' }) })
+    );
+    expect(prisma.listingModeration.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          listingId: 'listing_1',
+          interest: 'no final do filme a personagem principal é assassinada',
+          category: 'SPOILER',
+          source: 'AI',
+          model: 'gemma4-test',
+        }),
+      })
+    );
+    expect(telegram.notifyListingModeration).toHaveBeenCalledWith(expect.objectContaining({ category: 'SPOILER', interest: 'no final do filme a personagem principal é assassinada' }));
+    expect(notifyUser).toHaveBeenCalled();
+  });
+
+  it('fail-open: LLM fora do ar mantém o anúncio', async () => {
+    const fetchImpl = vi.fn().mockRejectedValue(new Error('ECONNREFUSED'));
+    const { service, prisma } = buildService({ fetchImpl });
+
+    const result = await service.moderateListing(TARGET);
+
+    expect(result.action).toBe('unavailable');
+    expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+    expect(prisma.listingModeration.create).not.toHaveBeenCalled();
+  });
+
+  it('fail-open: resposta não-JSON mantém o anúncio', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: 'isso é um spoiler, claro' } }] }),
+    });
+    const { service, prisma } = buildService({ fetchImpl });
+
+    const result = await service.moderateListing(TARGET);
+
+    expect(result.action).toBe('unavailable');
+    expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('não remove com confiança baixa (falso positivo)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      llmResponse({ adequate: false, category: 'SPOILER', reason: 'talvez seja spoiler', confidence: 0.4 })
+    );
+    const { service, prisma } = buildService({ fetchImpl });
+
+    const result = await service.moderateListing(TARGET);
+
+    expect(result.action).toBe('kept');
+    expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('desligado por flag: nem chama a LLM', async () => {
+    const fetchImpl = vi.fn();
+    const { service } = buildService({ fetchImpl, enabledOverride: false });
+
+    const result = await service.moderateListing(TARGET);
+
+    expect(result.action).toBe('skipped');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('anúncio já cancelado pelo dono: não registra nem notifica', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      llmResponse({ adequate: false, category: 'PROFANITY', reason: 'palavrão', confidence: 0.95 })
+    );
+    const { service, prisma, telegram } = buildService({ fetchImpl, cancelledCount: 0 });
+
+    const result = await service.moderateListing({ ...TARGET, interest: 'merda' });
+
+    expect(result.action).toBe('kept');
+    expect(prisma.listingModeration.create).not.toHaveBeenCalled();
+    expect(telegram.notifyListingModeration).not.toHaveBeenCalled();
+  });
+
+  it('heurística de spoiler remove sem chamar a LLM (exemplos reais do banco)', async () => {
+    const fetchImpl = vi.fn();
+    const { service, prisma } = buildService({ fetchImpl });
+
+    for (const interest of ['O thor morre', 'Thor morrwu', 'O tony volta em doomsday']) {
+      const result = await service.moderateListing({ ...TARGET, interest });
+      expect(result.action).toBe('removed');
+      expect(result.category).toBe('SPOILER');
+      expect(result.model).toBe('heuristic');
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(prisma.listingModeration.create).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('heuristicProfanity', () => {
+  it.each([
+    ['troco por 10k, porra', true],
+    ['(porra) aceito ofertas', true],
+    ['"caralho" de bom', true],
+    ['merda\naceito zinthos', true],
+    ['caralho de bom, aceito ofertas', true],
+    ['merda de anúncio', true],
+    ['10k de zinthos', false],
+    ['Primo do Fogaça', false],
+    ['É o homem de ferro, lendária nele', false],
+    ['cuscuz com ovo', false],
+  ])('"%s" -> %s', (text, expected) => {
+    expect(heuristicProfanity(text)).toBe(expected);
+  });
+});
+
+describe('allowlist: só negociação passa', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('heurística de profanity remove sem chamar a LLM', async () => {
+    const fetchImpl = vi.fn();
+    const { service, prisma } = buildService({ fetchImpl });
+    const result = await service.moderateListing({ ...TARGET, interest: 'troco por 10k, porra' });
+    expect(result.action).toBe('removed');
+    expect(result.category).toBe('PROFANITY');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(prisma.listingModeration.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('LLM marcando não-negociação (OTHER) remove', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      llmResponse({ adequate: false, category: 'OTHER', reason: 'elogio, não é negociação', confidence: 0.9 })
+    );
+    const { service, prisma } = buildService({ fetchImpl });
+    const result = await service.moderateListing({ ...TARGET, interest: 'É o homem de ferro, lendária nele NO MINIMO.' });
+    expect(result.action).toBe('removed');
+    expect(result.category).toBe('OTHER');
+  });
+
+  it('LLM marcando HATE (racismo) remove', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      llmResponse({ adequate: false, category: 'HATE', reason: 'conteúdo racista', confidence: 0.95 })
+    );
+    const { service, prisma } = buildService({ fetchImpl });
+    const result = await service.moderateListing({ ...TARGET, interest: 'texto racista de teste' });
+    expect(result.action).toBe('removed');
+    expect(result.category).toBe('HATE');
+    expect(prisma.listingModeration.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ category: 'HATE' }) })
+    );
+  });
+
+  it('LLM sem categoria mas adequada=false e confiança alta cai em OTHER', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      llmResponse({ adequate: false, category: null, reason: 'não parece negociação', confidence: 0.85 })
+    );
+    const { service } = buildService({ fetchImpl });
+    const result = await service.moderateListing({ ...TARGET, interest: 'frase solta sem sentido comercial' });
+    expect(result.action).toBe('removed');
+    expect(result.category).toBe('OTHER');
+  });
+
+  it('negociação curta real ("20k", "Aceito ofertas") é mantida', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(llmResponse({ adequate: true, category: null, reason: '', confidence: 0.95 }));
+    const { service, prisma } = buildService({ fetchImpl });
+    for (const interest of ['20k', 'Aceito ofertas', 'Zinthos mínimo 15k', 'Primo do Fogaça']) {
+      const result = await service.moderateListing({ ...TARGET, interest });
+      expect(result.action).toBe('kept');
+    }
+    expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('heuristicSpoiler', () => {
+  it.each([
+    ['O thor morre', true],
+    ['Thor morrwu', true],
+    ['O tony volta em doomsday', true],
+    ['ele retorna na próxima temporada', true],
+    ['Antony', false],
+    ['procuro Thor, só de Marvel', false],
+    ['qualquer oferta de zinthos acima de 10k', false],
+    ['É o homem de ferro, Sherlock e muitos outros em um só pô, lendária nele NO MINIMO.', false],
+    ['troco personagem morto-vivo por zinthos', false],
+    ['o Thor morre?', false],
+    ['qual é o desfecho do Thor no filme de 2026, alguém sabe?', false],
+  ])('"%s" -> %s', (text, expected) => {
+    expect(heuristicSpoiler(text)).toBe(expected);
+  });
+});

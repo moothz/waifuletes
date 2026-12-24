@@ -4,6 +4,8 @@ import { DomainError } from '../errors/DomainError.js';
 import { CharacterService, stripMudaeRankTags } from './CharacterService.js';
 import { CooldownService } from './CooldownService.js';
 import { NotificationService } from './NotificationService.js';
+import { ListingModerationService } from './ListingModerationService.js';
+import { TelegramNotificationService } from './TelegramNotificationService.js';
 import { withBusinessSpan, userIdAttr, addEvent, setAttrs, setOutcome, recordError, activeSpan, reasonFromCode } from '../telemetry.js';
 import { isDonationOnlyConfig } from '../utils/shopCatalogSeed.js';
 
@@ -73,13 +75,26 @@ export async function rejectPendingOffersForListings(
 
 export class MarketService {
   private notificationService: NotificationService;
+  private listingModerationService: ListingModerationService | null;
 
   constructor(
     private prisma: PrismaClient,
     private characterService?: CharacterService,
-    private cooldownService?: CooldownService
+    private cooldownService?: CooldownService,
+    listingModerationService?: ListingModerationService | null
   ) {
     this.notificationService = new NotificationService(this.prisma);
+    // null explícito = sem moderação (testes); ausente = cria sob demanda,
+    // sem Redis (o Telegram só usa Redis para cache de messageIds).
+    if (listingModerationService !== undefined) {
+      this.listingModerationService = listingModerationService;
+    } else {
+      this.listingModerationService = new ListingModerationService(this.prisma, {
+        telegramService: new TelegramNotificationService(),
+        notifyUser: (userId, title, body) =>
+          this.notificationService.notifyMarketEvent(userId, 'SYSTEM', title, body, {}),
+      });
+    }
   }
 
   private async cancelListingsAndRejectPendingOffers(
@@ -212,6 +227,18 @@ export class MarketService {
     } catch {
       // Ignora erro para não falhar a criação do anúncio
     }
+
+    // Moderação em background: o anúncio já foi publicado; a LLM avalia o
+    // texto livre e, se inadequado, cancela e notifica (sem bloquear a resposta).
+    this.listingModerationService?.scheduleModeration({
+      id: listing.id,
+      userId,
+      characterId,
+      interest: listing.interest,
+      userName: listing.user?.name,
+      userPublicId: listing.user?.publicId,
+      characterName: listing.character?.name,
+    });
 
     return {
       ...listing,
