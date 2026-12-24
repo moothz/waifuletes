@@ -53,24 +53,25 @@ const CATEGORIES: ListingModerationCategory[] = [
 /** Só remove com confiança razoável: falso positivo apaga anúncio legítimo. */
 const MIN_CONFIDENCE_TO_REMOVE = 0.7;
 
-const SYSTEM_PROMPT = `Você é o moderador de conteúdo do Waifuletes, um jogo de coleção de personagens.
-Avalie o texto livre ("o que o vendedor busca") de um anúncio dos classificados. O texto pode não ser uma oferta de troca — avalie o CONTEÚDO dele de qualquer forma.
+const SYSTEM_PROMPT = `Você é o filtro de conteúdo dos classificados do Waifuletes. Regra: SÓ PARECE NEGOCIAÇÃO PASSA.
 
-ADEQUADO: pedidos de troca normais (personagens, zinthos, itens, "qualquer oferta", "só lendárias"), nomes de personagens, elogios, brincadeiras leves, erros de português.
+Um texto só é adequado (adequate=true) se ele claramente expressar o que o vendedor quer em troca: nome/obra/raridade de personagem, quantidade de zinthos, itens, "qualquer oferta", "aceito ofertas", "troco por ...", "procuro ...", "quero ...", condições mínimas ("só lendárias", "acima de 10k", "valor mínimo 15k") ou só o nome de um personagem/valor buscado. Erros de português, gíria leve de troca e emojis são aceitáveis.
 
-INADEQUADO — marque se o texto for, de fato:
-- SPOILER: afirma um desfecho, morte, retorno, casamento, traição, plot twist ou evento central de filme/série/anime/game, mesmo dito como fato, boato ou frase curta. Exemplos que DEVEM ser SPOILER: "O Thor morre", "Thor morre", "O Tony volta em Doomsday", "no final ela morre", "o herói morre no último episódio", "ele volta na próxima temporada". Menção neutra sem desfecho ("procuro Thor", "só de Marvel", "quero o Tony") NÃO é spoiler.
-- PROFANITY: palavrão, xingamento ou linguagem vulgar/ofensiva (não confundir com gíria comum de troca);
+REGRA IMPORTANTE: um nome próprio solto (ex.: "Primo do Fogaça", "Bajio", "Antony", "20k") É negociação — significa "quero esse personagem/esse valor". Nome de personagem sem verbo NÃO é frase solta.
+
+TUDO o mais é inadequado (adequate=false), mesmo sem palavrão:
+- PROFANITY: palavrão, xingamento, linguagem vulgar/ofensiva;
+- HATE: racismo, preconceito, discurso de ódio, desumanização ou piada depreciativa sobre raça, cor, gênero, religião, orientação, deficiência etc.;
 - SEXUAL: conteúdo sexual explícito ou sexualização;
-- HATE: discurso de ódio, preconceito ou desumanização de grupo;
-- HARASSMENT: ameaça, assédio ou ataque a pessoa/jogador específico;
-- SPAM: spam, propaganda externa, link suspeito ou texto sem relação com troca;
-- OTHER: qualquer outra inadequação grave para uma comunidade familiar.
+- HARASSMENT: ameaça, assédio, ataque a pessoa/jogador específico;
+- SPOILER: afirma desfecho, morte, retorno, casamento, traição ou plot twist de filme/série/anime/game (ex.: "O Thor morre", "O Tony volta em Doomsday");
+- SPAM: spam, propaganda externa, link, pedido de doação fora do jogo;
+- OTHER: qualquer outro texto que NÃO seja negociação: elogio, conversa fiada, opinião, pergunta, piada, frase solta, texto vazio de sentido comercial.
 
 Responda com EXATAMENTE um objeto JSON válido, sem markdown e sem repetir chaves:
-{"adequate": true|false, "category": "PROFANITY"|"SPOILER"|"SEXUAL"|"HATE"|"HARASSMENT"|"SPAM"|"OTHER"|null, "reason": "motivo curto em português, sem repetir o texto", "confidence": 0.0 a 1.0}
+{"adequate": true|false, "category": "PROFANITY"|"HATE"|"SPOILER"|"SEXUAL"|"HARASSMENT"|"SPAM"|"OTHER"|null, "reason": "motivo curto em português, sem repetir o texto", "confidence": 0.0 a 1.0}
 
-Se adequate for true, category deve ser null. Se o texto afirmar um desfecho de obra, marque adequate=false e category="SPOILER" com confidence alta. Só marque adequate=true quando não houver nenhum dos problemas acima.`;
+Se adequate for true, category deve ser null. Na dúvida sobre se é negociação, marque adequate=false e category="OTHER".`;
 
 /**
  * Rede de segurança determinística para spoilers óbvios em frases curtas.
@@ -86,6 +87,28 @@ export function heuristicSpoiler(text: string): boolean {
   if (!t || t.length > 60 || t.includes('?')) return false;
   if (/\b(zinthos|troco|troca|oferta|aceito|procuro|quero|tenho|vendo|compro|lendári|épic|raro)\b/i.test(t)) return false;
   return /\bmorr\w*|\bmorto\b|\bmorta\b|\bmorte\b|\bvolta em\b|\bretorna\b/i.test(t);
+}
+
+/**
+ * Rede de segurança determinística para palavrões claros. Lista deliberada
+ * e pequena: só termos cuja presença já é ofensiva por si só (sem contexto
+ * de negociação). Racismo, assédio etc. dependem de contexto e ficam com a
+ * LLM (categoria HATE/HARASSMENT). Evita falsos positivos de "negro",
+ * "puta" como nome próprio de personagem etc. — por isso o match é por
+ * palavra inteira e só remove quando o termo aparece.
+ */
+const PROFANITY_TERMS = [
+  'porra', 'caralho', 'merda', 'cu', 'cuzão', 'buceta', 'foda', 'foder', 'filho da puta',
+  'puta que pariu', 'vai se foder', 'pqp', 'fdp', 'arrombado', 'desgraça', 'escroto',
+  'bostinha', 'pinto', 'xereca', 'rola', 'viado', 'corno', 'otário', 'babaca',
+];
+
+export function heuristicProfanity(text: string): boolean {
+  const t = ` ${String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')} `;
+  return PROFANITY_TERMS.some((term) => {
+    const normalized = term.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return t.includes(` ${normalized} `) || t.includes(` ${normalized},`) || t.includes(` ${normalized}.`) || t.includes(` ${normalized}!`) || t.includes(` ${normalized}?`);
+  });
 }
 
 /**
@@ -137,6 +160,24 @@ export class ListingModerationService {
           };
         }
 
+        if (heuristicProfanity(text)) {
+          setAttrs({ 'waifu.moderation.category': 'PROFANITY' });
+          const removed = await this.removeListing(target, {
+            category: 'PROFANITY',
+            reason: 'Palavrão/linguagem ofensiva detectada (detecção automática).',
+            confidence: 0.9,
+            model: 'heuristic',
+          });
+          setOutcome(removed ? 'ok' : 'rejected', removed ? undefined : 'already_gone');
+          return {
+            action: removed ? 'removed' : 'kept',
+            category: 'PROFANITY',
+            reason: 'Palavrão/linguagem ofensiva detectada (detecção automática).',
+            confidence: 0.9,
+            model: 'heuristic',
+          };
+        }
+
         const verdict = await this.classify(text);
         if (!verdict) {
           setOutcome('rejected', 'llm_unavailable');
@@ -146,11 +187,13 @@ export class ListingModerationService {
           setOutcome('ok');
           return { action: 'kept' };
         }
-        if (!verdict.category || (verdict.confidence ?? 0) < MIN_CONFIDENCE_TO_REMOVE) {
+        // Allowlist: não-negociação ou conteúdo ruim remove; sem categoria
+        // do modelo, cai em OTHER (não é negociação).
+        if ((verdict.confidence ?? 0) < MIN_CONFIDENCE_TO_REMOVE) {
           setOutcome('ok');
           return { action: 'kept' };
         }
-        const category: ListingModerationCategory = verdict.category;
+        const category: ListingModerationCategory = verdict.category ?? 'OTHER';
         setAttrs({ 'waifu.moderation.category': category });
         const removed = await this.removeListing(target, { ...verdict, category });
         setOutcome(removed ? 'ok' : 'rejected', removed ? undefined : 'already_gone');
@@ -309,7 +352,7 @@ export class ListingModerationService {
       this.options.notifyUser(
         target.userId,
         '🚫 Anúncio removido pelos moderadores automáticos',
-        `Seu anúncio de ${target.characterName || 'personagem'} foi removido porque o texto foi considerado inadequado (${verdict.category.toLowerCase()}). Revise o texto e anuncie novamente sem o trecho problemático.`
+        `Seu anúncio de ${target.characterName || 'personagem'} foi removido porque o texto não pareceu uma negociação válida (${verdict.category.toLowerCase()}). Use só o que você quer em troca (personagem, zinthos ou itens) e anuncie novamente.`
       ).catch(() => {});
     }
     return true;
