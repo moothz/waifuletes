@@ -116,6 +116,10 @@ const envSchema = z.object({
   HYPERION_LLM_FALLBACK_MODEL: z.string().default(process.env.HYPERION_LLM_FALLBACK_MODEL || 'gemma4'),
   HYPERION_LLM_TIMEOUT_MS: z.coerce.number().int().min(5000).max(180000).default(60000),
   HYPERION_LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(4096),
+  // Janela de cancelamento: avaliação automática de sugestões só roda após este
+  // delay do envio (default 10 min), para o usuário poder cancelar antes da
+  // IA auto-aprovar. 0 = imediato (comportamento antigo).
+  SUGGESTION_AI_EVALUATION_DELAY_MS: z.coerce.number().int().min(0).default(600_000),
 
   // Moderação assíncrona do texto livre (interest) dos classificados: o anúncio
   // publica na hora e a LLM avalia em background; se inadequado, mascara só a
