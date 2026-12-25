@@ -2079,6 +2079,9 @@ async function loadAdminUsers() {
             <button class="btn-retro btn-sm" style="background: #8b5cf6; color: #fff; font-weight: 800; border-color: #7c3aed;" data-action="mythic-slots" title="Conceder slots de personagens míticos para este usuário (Atual: ${Number(u.mythicSlots || 0)} slots)">
               🔮 +Myt
             </button>
+            <button class="btn-retro btn-sm" style="background: #f59e0b; color: #fff; font-weight: 800; border-color: #d97706;" data-action="grant-item" title="Conceder um item da loja (consumível, borda ou background) para este usuário">
+              🎁 +Item
+            </button>
             <button class="btn-retro btn-sm" style="background: #0284c7; color: #fff; font-weight: 800; border-color: #0369a1;" data-action="audit" title="Auditoria de atividades (casamentos, anúncios, ofertas e vendas)">
               <i class="fas fa-clipboard-list"></i> Auditoria
             </button>
@@ -2102,6 +2105,7 @@ async function loadAdminUsers() {
         'reset-rolls': () => adminResetRolls(u.id, u.name),
         'reset-claim-cooldowns': () => adminResetClaimCooldowns(u.id, u.name),
         'mythic-slots': () => openAdminMythicSlotsModal(u.id, u.name, Number(u.mythicSlots || 0)),
+        'grant-item': () => openGrantItemModal(u.id, u.name),
         'audit': () => openUserAuditModal(u.id, u.name),
         'unblock-suggestions': () => unblockUserSuggestions(u.id),
         'block-suggestions': () => openBlockSuggestionsModal(u.id, u.name),
@@ -2606,6 +2610,165 @@ async function confirmAdminMythicSlots(event) {
     loadAdminUsers();
   } catch (err) {
     Api.showToast('Erro de comunicação ao conceder slots.', '❌');
+  } finally {
+    Api.hideLoading();
+  }
+}
+
+// ========================================================
+// CONCESSÃO DE ITENS (botão +Item na aba Usuários)
+// ========================================================
+const GRANT_ITEM_CATEGORIES = [
+  { key: 'CONSUMABLE', label: '🧪 Consumíveis' },
+  { key: 'BORDER', label: '✨ Bordas' },
+  { key: 'BACKGROUND', label: '🖼️ Backgrounds' },
+];
+
+const grantItemState = { userId: null, items: [], activeCategory: 'CONSUMABLE', selectedItemId: null };
+
+async function openGrantItemModal(userId, userName) {
+  grantItemState.userId = userId;
+  grantItemState.items = [];
+  grantItemState.activeCategory = 'CONSUMABLE';
+  grantItemState.selectedItemId = null;
+  const nameEl = document.getElementById('grant-item-user-name');
+  const listEl = document.getElementById('grant-item-list');
+  const searchEl = document.getElementById('grant-item-search');
+  const qtyEl = document.getElementById('grant-item-qty');
+  const expEl = document.getElementById('grant-item-expires');
+  if (nameEl) nameEl.textContent = userName;
+  if (searchEl) searchEl.value = '';
+  if (qtyEl) qtyEl.value = '1';
+  if (expEl) expEl.value = '';
+  if (listEl) listEl.innerHTML = '<div style="padding: 16px; text-align: center; color: #64748b;"><i class="fas fa-spinner fa-spin"></i> Carregando itens...</div>';
+  renderGrantItemTabs();
+  openModal('modal-admin-grant-item');
+  try {
+    const res = await Api.get(`/api/admin/shop/items?userId=${encodeURIComponent(userId)}`, {
+      Authorization: `Bearer ${adminToken}`,
+    });
+    if (!res.success) {
+      if (listEl) listEl.innerHTML = `<div style="padding: 16px; text-align: center; color: red;">${escapeHtml(res.error?.message || 'Erro ao carregar itens.')}</div>`;
+      return;
+    }
+    grantItemState.items = res.data.items || [];
+    renderGrantItemTabs();
+    renderGrantItemList();
+  } catch (err) {
+    console.error('Erro ao carregar itens para concessão:', err);
+    if (listEl) listEl.innerHTML = '<div style="padding: 16px; text-align: center; color: red;">Erro de comunicação ao carregar itens.</div>';
+  }
+}
+
+function renderGrantItemTabs() {
+  const tabsEl = document.getElementById('grant-item-tabs');
+  if (!tabsEl) return;
+  tabsEl.innerHTML = '';
+  GRANT_ITEM_CATEGORIES.forEach((cat) => {
+    const count = grantItemState.items.filter((i) => i.category === cat.key).length;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-retro btn-sm' + (grantItemState.activeCategory === cat.key ? ' btn-gold' : '');
+    btn.textContent = `${cat.label} (${count})`;
+    btn.addEventListener('click', () => {
+      grantItemState.activeCategory = cat.key;
+      renderGrantItemTabs();
+      renderGrantItemList();
+    });
+    tabsEl.appendChild(btn);
+  });
+}
+
+function renderGrantItemList() {
+  const listEl = document.getElementById('grant-item-list');
+  if (!listEl) return;
+  const search = (document.getElementById('grant-item-search')?.value || '').trim().toLowerCase();
+  const filtered = grantItemState.items.filter((item) => {
+    if (item.category !== grantItemState.activeCategory) return false;
+    if (search && !`${item.name} ${item.id}`.toLowerCase().includes(search)) return false;
+    return true;
+  });
+  if (filtered.length === 0) {
+    listEl.innerHTML = '<div style="padding: 16px; text-align: center; color: #64748b;">Nenhum item neste tipo.</div>';
+    return;
+  }
+  listEl.innerHTML = '';
+  filtered.forEach((item) => {
+    const cfg = item.config || {};
+    const meta = [];
+    if (Number.isInteger(cfg.expiresInDays) && cfg.expiresInDays > 0) meta.push(`expira em ${cfg.expiresInDays}d`);
+    if (item.maxOwned) meta.push(`máx. ${item.maxOwned}`);
+    if (!item.isActive) meta.push('inativo');
+    if (cfg.hidden) meta.push('oculto');
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.dataset.itemId = item.id;
+    row.style.cssText = `display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; border: 2px solid ${grantItemState.selectedItemId === item.id ? '#f59e0b' : '#e2e8f0'}; border-radius: 6px; background: ${grantItemState.selectedItemId === item.id ? '#fffbeb' : '#fff'}; cursor: pointer; margin-bottom: 6px;`;
+    row.innerHTML = `
+      ${item.imageUrl
+        ? `<img src="${escapeHtml(item.imageUrl)}" alt="" style="width: 40px; height: 40px; object-fit: contain; flex-shrink: 0;">`
+        : `<div style="width: 40px; height: 40px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 20px;">🎁</div>`}
+      <div style="flex: 1; min-width: 0;">
+        <div style="font-weight: 800; font-size: 13px;">${escapeHtml(item.name)}</div>
+        <div style="font-size: 11px; color: #64748b;">${escapeHtml(item.id)}${meta.length ? ' · ' + escapeHtml(meta.join(' · ')) : ''}</div>
+      </div>
+      <span style="font-size: 11px; font-weight: 700; color: #475569; flex-shrink: 0;">possui: ${Number(item.ownedQuantity || 0)}</span>
+    `;
+    row.addEventListener('click', () => selectGrantItem(item));
+    listEl.appendChild(row);
+  });
+}
+
+function selectGrantItem(item) {
+  grantItemState.selectedItemId = item.id;
+  const expEl = document.getElementById('grant-item-expires');
+  if (expEl) {
+    const defaultDays = item.config && Number.isInteger(item.config.expiresInDays) && item.config.expiresInDays > 0
+      ? item.config.expiresInDays
+      : '';
+    expEl.value = defaultDays;
+  }
+  renderGrantItemList();
+}
+
+async function confirmGrantItem() {
+  const userId = grantItemState.userId;
+  const itemId = grantItemState.selectedItemId;
+  const amount = parseInt(document.getElementById('grant-item-qty')?.value, 10);
+  const expiresRaw = document.getElementById('grant-item-expires')?.value;
+  if (!userId || !itemId) {
+    Api.showToast('Selecione um item para conceder.', '❌');
+    return;
+  }
+  if (isNaN(amount) || amount < 1 || amount > 100) {
+    Api.showToast('Informe uma quantidade válida de 1 a 100.', '❌');
+    return;
+  }
+  // Vazio = sem expiração (0); o campo já vem pré-preenchido com o padrão do item.
+  const expiresInDays = expiresRaw === '' || expiresRaw === null ? 0 : parseInt(expiresRaw, 10);
+  if (isNaN(expiresInDays) || expiresInDays < 0 || expiresInDays > 3650) {
+    Api.showToast('Expiração deve ser um número de 0 a 3650 dias (0 = sem expiração).', '❌');
+    return;
+  }
+  Api.showLoading('Concedendo item...', 'Registrando a concessão no inventário do usuário...');
+  try {
+    const res = await Api.post(`/api/admin/users/${encodeURIComponent(userId)}/shop/grant`, {
+      itemId,
+      amount,
+      expiresInDays,
+    }, {
+      Authorization: `Bearer ${adminToken}`,
+    });
+    if (!res.success) {
+      Api.showToast(res.error?.message || 'Falha ao conceder item.', '❌');
+      return;
+    }
+    const itemName = grantItemState.items.find((i) => i.id === itemId)?.name || itemId;
+    const granted = res.data?.granted ?? amount;
+    Api.showToast(`${granted}x ${itemName} concedido(s)${granted !== amount ? ` (limite atingiu: ${amount - granted} não concedido(s))` : ''}!`, '🎁');
+    closeModal('modal-admin-grant-item');
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao conceder item.', '❌');
   } finally {
     Api.hideLoading();
   }
