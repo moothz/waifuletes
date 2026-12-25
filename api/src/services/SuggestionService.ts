@@ -51,6 +51,7 @@ export class SuggestionService {
   private notificationService: NotificationService;
   private rarityAdvisorService: RarityAdvisorService;
   private divorceService: DivorceService;
+  private pendingAiEvaluationTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private prisma: PrismaClient,
@@ -1978,6 +1979,7 @@ export class SuggestionService {
    * Deleta uma sugestão e remove sua mensagem do Telegram
    */
   async deleteSuggestion(suggestionId: string) {
+    this.clearPendingAiEvaluation(suggestionId);
     await this.deleteTelegramNotification(suggestionId).catch(() => {});
     return this.prisma.characterSuggestion.delete({
       where: { id: suggestionId },
@@ -2021,6 +2023,7 @@ export class SuggestionService {
           );
         }
 
+        this.clearPendingAiEvaluation(suggestionId);
         await this.deleteTelegramNotification(suggestionId).catch(() => {});
 
         return {
@@ -2418,14 +2421,34 @@ export class SuggestionService {
 
   /**
    * Dispara em background a consulta do parecer da IA e tenta auto-aprovação se houver consenso.
+   * A avaliação só roda após `SUGGESTION_AI_EVALUATION_DELAY_MS` (10 min por
+   * padrão) do envio, para o usuário poder cancelar a sugestão antes da
+   * auto-aprovação. Delay 0 = imediato. Timer em processo: restart da API
+   * perde timers armados (a sugestão fica pendente, sem perda de dado).
    */
   triggerBackgroundAiEvaluation(suggestionId: string): void {
-    setImmediate(async () => {
+    const delay = Number(config.SUGGESTION_AI_EVALUATION_DELAY_MS);
+    this.scheduleAiEvaluation(suggestionId, Number.isFinite(delay) && delay > 0 ? delay : 0);
+  }
+
+  private clearPendingAiEvaluation(suggestionId: string): void {
+    const timer = this.pendingAiEvaluationTimers.get(suggestionId);
+    if (timer) {
+      clearTimeout(timer);
+      this.pendingAiEvaluationTimers.delete(suggestionId);
+    }
+  }
+
+  private scheduleAiEvaluation(suggestionId: string, delayMs: number): void {
+    this.clearPendingAiEvaluation(suggestionId);
+
+    const run = async (): Promise<void> => {
+      this.pendingAiEvaluationTimers.delete(suggestionId);
       try {
         if (typeof this.prisma?.characterSuggestion?.findUnique !== 'function') return;
         const suggestion = await this.prisma.characterSuggestion.findUnique({
           where: { id: suggestionId },
-          select: { id: true, type: true, suggestedRarity: true, status: true },
+          select: { id: true, type: true, suggestedRarity: true, status: true, createdAt: true },
         });
         if (!suggestion || suggestion.status !== 'PENDING') return;
 
@@ -2434,11 +2457,31 @@ export class SuggestionService {
           return;
         }
 
+        // Nunca avaliar antes do delay medido desde o envio: se o timer
+        // disparou cedo (ex.: config alterada entre armar e disparar),
+        // rearme apenas o restante.
+        if (suggestion.createdAt) {
+          const ageMs = Date.now() - new Date(suggestion.createdAt).getTime();
+          if (Number.isFinite(ageMs) && ageMs < delayMs) {
+            this.scheduleAiEvaluation(suggestionId, delayMs - ageMs);
+            return;
+          }
+        }
+
         await this.getOrEvaluateAiAdvisor(suggestionId, false);
       } catch (err: any) {
         console.warn(`[SuggestionService] Erro no parecer de IA em background para ${suggestionId}:`, err?.message || err);
       }
-    });
+    };
+
+    if (delayMs <= 0) {
+      setImmediate(() => void run());
+      return;
+    }
+
+    const timer = setTimeout(() => void run(), delayMs);
+    timer.unref?.();
+    this.pendingAiEvaluationTimers.set(suggestionId, timer);
   }
 
   /**
