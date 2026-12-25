@@ -5303,7 +5303,7 @@ async function loadUserSuggestions() {
   try {
     const res = await Api.get(`/api/web/user/${userPublicId}/suggestions?token=${encodeURIComponent(userSessionToken)}`);
     if (!res.success) {
-      tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--accent-red); padding: 20px;">Falha ao carregar sugestões.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--accent-red); padding: 20px;">Falha ao carregar sugestões.</td></tr>`;
       return;
     }
 
@@ -5333,7 +5333,7 @@ async function loadUserSuggestions() {
     }
 
     if (suggestions.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 24px; color: var(--text-muted);">Você ainda não enviou nenhuma sugestão. Que tal sugerir um personagem novo?</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 24px; color: var(--text-muted);">Você ainda não enviou nenhuma sugestão. Que tal sugerir um personagem novo?</td></tr>`;
       return;
     }
 
@@ -5409,12 +5409,41 @@ async function loadUserSuggestions() {
           <td>${detail}</td>
           <td>${statusBadge}</td>
           <td style="font-size: 12px;">${reason}${notes}</td>
+          <td style="white-space: nowrap;">${s.status === 'PENDING' ? `<button type="button" class="btn-retro btn-sm btn-danger" data-suggestion-cancel="${escapeHtml(s.id)}" title="Cancelar esta sugestão">🗑️ Cancelar</button>` : ''}</td>
         </tr>
       `;
     }).join('');
 
+    tbody.querySelectorAll('[data-suggestion-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => cancelUserSuggestion(btn.getAttribute('data-suggestion-cancel')));
+    });
+
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; color: var(--accent-red); padding: 20px;">Erro ao carregar sugestões.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; color: var(--accent-red); padding: 20px;">Erro ao carregar sugestões.</td></tr>`;
+  }
+}
+
+async function cancelUserSuggestion(suggestionId) {
+  if (!suggestionId || !userSessionToken) return;
+  const confirmed = await Api.showConfirm({
+    title: 'Cancelar sugestão',
+    message: 'Deseja cancelar esta sugestão? Ela será removida da fila de moderação e não poderá ser recuperada.',
+    confirmText: 'Cancelar sugestão',
+    confirmClass: 'btn-danger',
+  });
+  if (!confirmed) return;
+
+  try {
+    const res = await Api.delete(`/api/web/user/${encodeURIComponent(userPublicId)}/suggestions/${encodeURIComponent(suggestionId)}?token=${encodeURIComponent(userSessionToken)}`);
+    if (res.success) {
+      Api.showToast(res.data?.message || 'Sugestão cancelada com sucesso!', '✅');
+      loadUserSuggestions();
+    } else {
+      Api.showToast(res.error?.message || 'Falha ao cancelar sugestão.', '❌');
+    }
+  } catch (err) {
+    console.error('Erro ao cancelar sugestão:', err);
+    Api.showToast('Erro de comunicação ao cancelar sugestão.', '❌');
   }
 }
 

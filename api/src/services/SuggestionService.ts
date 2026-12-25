@@ -1985,6 +1985,44 @@ export class SuggestionService {
   }
 
   /**
+   * Cancela (remove) uma sugestão pendente enviada pelo próprio usuário,
+   * apagando também a mensagem da sugestão no Telegram.
+   */
+  async cancelUserSuggestion(userId: string, suggestionId: string) {
+    return withBusinessSpan(
+      'suggestion cancel',
+      { 'waifu.user.id': userIdAttr(userId) },
+      async () => {
+        const suggestion = await this.prisma.characterSuggestion.findFirst({
+          where: { id: suggestionId, userId },
+        });
+
+        if (!suggestion) {
+          throw new DomainError('SUGGESTION_NOT_FOUND', 'Sugestão não encontrada.', 404);
+        }
+
+        if (suggestion.status !== 'PENDING') {
+          throw new DomainError(
+            'SUGGESTION_ALREADY_REVIEWED',
+            `Esta sugestão já foi avaliada anteriormente (${suggestion.status}) e não pode ser cancelada.`,
+            400
+          );
+        }
+
+        await this.deleteTelegramNotification(suggestionId).catch(() => {});
+        await this.prisma.characterSuggestion.delete({
+          where: { id: suggestionId },
+        });
+
+        return {
+          success: true,
+          data: { message: 'Sugestão cancelada com sucesso.' },
+        };
+      }
+    );
+  }
+
+  /**
    * Apaga a notificação enviada ao Telegram de uma denúncia de múltiplos rolls
    */
   async deleteMultiReportTelegramNotification(reportId: string): Promise<boolean> {
