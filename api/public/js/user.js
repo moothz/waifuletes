@@ -9392,7 +9392,7 @@ async function loadRankings(searchTerm = '') {
       resWeekly?.data?.topEarned || [],
       'totalEarned',
       '#9333ea',
-      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nos últimos 7 dias.',
+      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nesta semana.',
     );
 
     // 2. Ranking por Waifus (Harém)
