@@ -381,6 +381,28 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(W.rollHistoryIndex).toBe(2);
   });
 
+  it('casar um personagem repetido remove todas as ocorrências dele do histórico casável', async () => {
+    const { W, context } = loadWaifinder();
+    stubRollSurfaceRealHistory(W);
+    W.showMarrySuccessModal = () => {};
+    W.userData = { name: 'Jogador' };
+    queueFetch(context, [
+      { status: 200, body: rollBody('c-free-1') },
+      { status: 200, body: rollBody('c-free-2') },
+      { status: 200, body: rollBody('c-free-1') },
+      { status: 200, body: { success: true, data: { character: { id: 'c-free-1', name: 'Personagem c-free-1' } } } },
+    ]);
+    await W.performRealRoll('left');
+    await W.performRealRoll('left');
+    await W.performRealRoll('left');
+    expect(W.getMarriableHistory().filter((e: any) => e.character.id === 'c-free-1')).toHaveLength(2);
+
+    W.mode = 'ROLLING';
+    await W.performMarry();
+
+    expect(W.getMarriableHistory().map((e: any) => e.character.id)).toEqual(['c-free-2']);
+  });
+
   it('pruneExpiredRollHistory mantém mais de 30 entradas ainda dentro da janela', () => {
     const { W } = loadWaifinder();
     const now = Date.now();

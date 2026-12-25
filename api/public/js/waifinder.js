@@ -1840,13 +1840,27 @@ const Waifinder = {
       if (!res.ok || !data.success) {
         WaifinderAudio.playError();
         const err = data.error || {};
+        const targetCharId = String(this.activeRoll.character?.id ?? '');
         if (err.code === 'CHARACTER_ALREADY_CLAIMED') {
+          const claimedOwner = err.owner || { name: 'Outro jogador' };
+          for (const entry of this.rollHistory) {
+            if (String(entry?.character?.id ?? '') === targetCharId) {
+              entry.available = false;
+              entry.owner = claimedOwner;
+            }
+          }
           this.activeRoll.available = false;
-          this.activeRoll.owner = err.owner || { name: 'Outro jogador' };
+          this.activeRoll.owner = claimedOwner;
           this.saveRollHistory();
           this.renderRolledCard(this.activeRoll);
         } else if (err.code === 'LOCK_EXPIRED') {
-          this.activeRoll._expiresAtMs = Date.now();
+          const expiredAt = Date.now();
+          for (const entry of this.rollHistory) {
+            if (String(entry?.character?.id ?? '') === targetCharId) {
+              entry._expiresAtMs = expiredAt;
+            }
+          }
+          this.activeRoll._expiresAtMs = expiredAt;
           this.saveRollHistory();
           this.renderRolledCard(this.activeRoll);
         } else if (err.code === 'CLAIM_COOLDOWN_ACTIVE') {
@@ -1860,11 +1874,23 @@ const Waifinder = {
 
       WaifinderAudio.playMarry();
 
+      const marriedCharId = String(this.activeRoll.character?.id ?? '');
+      const ownerObj = { name: this.userData?.name || 'Você' };
+      const nextClaimCount = (Number(this.activeRoll.character.claimCount) || 0) + 1;
+      for (const entry of this.rollHistory) {
+        if (String(entry?.character?.id ?? '') === marriedCharId) {
+          entry.available = false;
+          entry.isOwner = true;
+          entry.marriedJustNow = true;
+          entry.owner = ownerObj;
+          if (entry.character) entry.character.claimCount = nextClaimCount;
+        }
+      }
       this.activeRoll.available = false;
       this.activeRoll.isOwner = true;
       this.activeRoll.marriedJustNow = true;
-      this.activeRoll.owner = { name: this.userData?.name || 'Você' };
-      this.activeRoll.character.claimCount = (Number(this.activeRoll.character.claimCount) || 0) + 1;
+      this.activeRoll.owner = ownerObj;
+      this.activeRoll.character.claimCount = nextClaimCount;
       this.saveRollHistory();
       if (data.data?.rarityCooldown) {
         this.setClaimCooldown(data.data.rarityCooldown.rarity, data.data.rarityCooldown.cooldownSeconds);
