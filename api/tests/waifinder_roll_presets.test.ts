@@ -285,12 +285,120 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(calls()).toBe(4); // 3 rolls + 1 retry do 429, sem abortar o lote
   });
 
+  // --- Preservação do histórico em lotes x9 (feedback #146) ---
+  // O servidor mantém um lock Redis por personagem; o sumiço era do registro
+  // do cliente. Estes testes NÃO stubam pruneExpiredRollHistory/saveRollHistory:
+  // a preservação precisa valer no caminho real de performRealRoll.
+
+  function rollBody(id: string, opts: Record<string, any> = {}) {
+    return {
+      success: true,
+      data: {
+        character: {
+          id,
+          name: `Personagem ${id}`,
+          series: 'Série',
+          baseRarity: opts.baseRarity || 'COMMON',
+          rarity: opts.baseRarity || 'COMMON',
+          isMythic: Boolean(opts.isMythic),
+          gender: 'FEMALE',
+          imageUrl: '',
+          imageUrls: [],
+        },
+        isMythic: Boolean(opts.isMythic),
+        instantMarriage: Boolean(opts.instantMarriage),
+        available: opts.available !== undefined ? opts.available : true,
+        owner: opts.owner || null,
+        claimLockSeconds: 300,
+        claimCooldowns: {},
+        rolls: { availableRolls: 99, maxRolls: 9 },
+      },
+    };
+  }
+
+  function stubRollSurfaceRealHistory(W: any) {
+    W.rollsInfo = { availableRolls: 99 };
+    W.rollHistory = [];
+    W.updateRollsDisplay = () => {};
+    W.setClaimCooldown = () => {};
+    W.renderRolledCard = () => {};
+    W.renderRollingReadyState = () => {};
+    W.updateModeUI = () => {};
+  }
+
+  it('lote x9 preserva todas as ocorrências livres (livres/casado/repetido/mítico/instantâneo)', async () => {
+    const { W, context, store } = loadWaifinder();
+    stubRollSurfaceRealHistory(W);
+    W.rollPreset = 9;
+    const seq = [
+      { status: 200, body: rollBody('c-free-1') },
+      { status: 200, body: rollBody('c-claimed', { available: false, owner: { name: 'Outro jogador' } }) },
+      { status: 200, body: rollBody('c-free-2', { baseRarity: 'RARE' }) },
+      { status: 200, body: rollBody('c-free-1') }, // repetido no lote
+      { status: 200, body: rollBody('c-free-3', { baseRarity: 'EPIC' }) },
+      { status: 200, body: rollBody('c-mythic', { isMythic: true, baseRarity: 'MYTHIC' }) },
+      { status: 200, body: rollBody('c-instant', { instantMarriage: true, available: false }) },
+      { status: 200, body: rollBody('c-free-4', { baseRarity: 'LEGENDARY' }) },
+      { status: 200, body: rollBody('c-free-5') },
+    ];
+    queueFetch(context, seq);
+
+    expect(await W.performRollBatch('left')).toBe(true);
+
+    // Nenhuma ocorrência válida foi deduplicada/apagada
+    expect(W.rollHistory.map((e: any) => e.character.id)).toEqual([
+      'c-free-1', 'c-claimed', 'c-free-2', 'c-free-1', 'c-free-3',
+      'c-mythic', 'c-instant', 'c-free-4', 'c-free-5',
+    ]);
+    // Histórico casável: só os livres (6, incluindo as duas ocorrências de c-free-1)
+    const marriable = W.getMarriableHistory();
+    expect(marriable.map((e: any) => e.character.id).sort()).toEqual([
+      'c-free-1', 'c-free-1', 'c-free-2', 'c-free-3', 'c-free-4', 'c-free-5',
+    ]);
+    // Cooldown de raridade NÃO esconde janela válida no registro casável
+    W.claimCooldownEndsAt = { COMMON: Date.now() + 60_000, RARE: Date.now() + 60_000, EPIC: Date.now() + 60_000, LEGENDARY: Date.now() + 60_000 };
+    expect(W.getMarriableHistory()).toHaveLength(6);
+    // Persistido no localStorage com todas as ocorrências
+    const persisted = JSON.parse(store.get(W.getRollHistoryStorageKey())!);
+    expect(persisted).toHaveLength(9);
+    expect(persisted.filter((e: any) => e.character.id === 'c-free-1')).toHaveLength(2);
+  });
+
+  it('openHistoryEntry abre a ocorrência válida mais recente de um personagem repetido', async () => {
+    const { W, context } = loadWaifinder();
+    stubRollSurfaceRealHistory(W);
+    queueFetch(context, [
+      { status: 200, body: rollBody('c-free-1') },
+      { status: 200, body: rollBody('c-free-2') },
+      { status: 200, body: rollBody('c-free-1') },
+    ]);
+    await W.performRealRoll('left');
+    await W.performRealRoll('left');
+    await W.performRealRoll('left');
+
+    W.openHistoryEntry('c-free-1');
+    expect(W.activeRoll).toBe(W.rollHistory[2]);
+    expect(W.rollHistoryIndex).toBe(2);
+  });
+
+  it('pruneExpiredRollHistory mantém mais de 30 entradas ainda dentro da janela', () => {
+    const { W } = loadWaifinder();
+    const now = Date.now();
+    W.rollHistory = Array.from({ length: 35 }, (_, i) => ({
+      character: { id: `c-${i}` },
+      _expiresAtMs: now + 300_000,
+    }));
+    W.activeRoll = null;
+    W.pruneExpiredRollHistory();
+    expect(W.rollHistory).toHaveLength(35);
+  });
+
   it('HTML tem wrapper + menu x1/x3/x6/x9 e CSS sobe o menu (hover desktop)', () => {
     const html = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261223-roll-429-retry');
+    expect(html).toContain('?v=20261225-roll-history-146');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
