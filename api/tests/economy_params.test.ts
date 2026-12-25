@@ -125,6 +125,7 @@ const IGNORED_CONFIG_KEYS: Record<string, string> = {
   SOULMATE_RANKING_BONUS_RATE: 'bônus de ranking do Soulmate sobre o personagem inteiro (não mexe em Zinthos)',
   COVET_IGNORED_RETRY_DAYS: 'janela de re-cobiça após cobiçada ignorada (não mexe em Zinthos)',
   LIKE_USER_CHARACTER_LIFETIME_LIMIT: 'teto vitalício de likes por conta em um personagem (não mexe em Zinthos)',
+  SUGGESTION_AI_EVALUATION_DELAY_MS: 'janela de espera antes da avaliação automática de sugestões pela IA (não mexe em Zinthos)',
 };
 
 /** Achata como a rota: objetos viram NOME.CHAVE, arrays NOME.0, null vira "none". */
