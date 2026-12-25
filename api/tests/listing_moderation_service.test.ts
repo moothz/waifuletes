@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ListingModerationService, heuristicSpoiler, heuristicProfanity, normalizeModerationText, isSimilarModerationText } from '../src/services/ListingModerationService.js';
+import { ListingModerationService, MASKED_INTEREST, SYSTEM_PROMPT, heuristicSpoiler, heuristicProfanity, normalizeModerationText, isSimilarModerationText } from '../src/services/ListingModerationService.js';
 import { ListingStatus } from '@prisma/client';
 
 function llmResponse(verdict: object) {
@@ -13,10 +13,10 @@ function llmResponse(verdict: object) {
   };
 }
 
-function buildService(opts: { fetchImpl?: any; enabledOverride?: boolean; cancelledCount?: number; exceptions?: string[] } = {}) {
+function buildService(opts: { fetchImpl?: any; enabledOverride?: boolean; maskedCount?: number; exceptions?: string[] } = {}) {
   const prisma: any = {
     marketListing: {
-      updateMany: vi.fn().mockResolvedValue({ count: opts.cancelledCount ?? 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: opts.maskedCount ?? 1 }),
     },
     marketOffer: {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -65,7 +65,7 @@ describe('ListingModerationService', () => {
     expect(telegram.notifyListingModeration).not.toHaveBeenCalled();
   });
 
-  it('remove spoiler com confiança alta: cancela, rejeita ofertas, registra e notifica', async () => {
+  it('mascara a descrição de spoiler com confiança alta: mantém anúncio ativo, não rejeita ofertas, registra e notifica', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       llmResponse({ adequate: false, category: 'SPOILER', reason: 'Revela a morte do personagem', confidence: 0.92 })
     );
@@ -73,14 +73,13 @@ describe('ListingModerationService', () => {
 
     const result = await service.moderateListing(TARGET);
 
-    expect(result.action).toBe('removed');
+    expect(result.action).toBe('masked');
     expect(prisma.marketListing.updateMany).toHaveBeenCalledWith({
-      where: { id: 'listing_1', status: ListingStatus.ACTIVE },
-      data: { status: ListingStatus.CANCELLED },
+      where: { id: 'listing_1', status: ListingStatus.ACTIVE, interest: 'no final do filme a personagem principal é assassinada' },
+      data: { interest: MASKED_INTEREST },
     });
-    expect(prisma.marketOffer.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ listingId: { in: ['listing_1'] }, status: 'PENDING' }) })
-    );
+    expect(MASKED_INTEREST).toBe('[Ajuste sua descrição!]');
+    expect(prisma.marketOffer.updateMany).not.toHaveBeenCalled();
     expect(prisma.listingModeration.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -143,11 +142,11 @@ describe('ListingModerationService', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('anúncio já cancelado pelo dono: não registra nem notifica', async () => {
+  it('anúncio já não-ativo ou texto já alterado: não mascara nem registra nem notifica', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       llmResponse({ adequate: false, category: 'PROFANITY', reason: 'palavrão', confidence: 0.95 })
     );
-    const { service, prisma, telegram } = buildService({ fetchImpl, cancelledCount: 0 });
+    const { service, prisma, telegram } = buildService({ fetchImpl, maskedCount: 0 });
 
     const result = await service.moderateListing({ ...TARGET, interest: 'merda' });
 
@@ -156,13 +155,13 @@ describe('ListingModerationService', () => {
     expect(telegram.notifyListingModeration).not.toHaveBeenCalled();
   });
 
-  it('heurística de spoiler remove sem chamar a LLM (exemplos reais do banco)', async () => {
+  it('heurística de spoiler mascara sem chamar a LLM (exemplos reais do banco)', async () => {
     const fetchImpl = vi.fn();
     const { service, prisma } = buildService({ fetchImpl });
 
     for (const interest of ['O thor morre', 'Thor morrwu', 'O tony volta em doomsday']) {
       const result = await service.moderateListing({ ...TARGET, interest });
-      expect(result.action).toBe('removed');
+      expect(result.action).toBe('masked');
       expect(result.category).toBe('SPOILER');
       expect(result.model).toBe('heuristic');
     }
@@ -188,49 +187,69 @@ describe('heuristicProfanity', () => {
   });
 });
 
+describe('prompt: nome de pessoa e doação passam', () => {
+  it('aceita nome próprio solto de pessoa e anúncios de doação/grátis', () => {
+    expect(SYSTEM_PROMPT).toContain('João');
+    expect(SYSTEM_PROMPT).toContain('Renato');
+    expect(SYSTEM_PROMPT).toContain('Doação');
+    expect(SYSTEM_PROMPT).toContain('NÃO precisa ser totalmente comercial');
+    expect(SYSTEM_PROMPT).toContain('Nomes próprios soltos e doação/grátis NÃO caem aqui');
+  });
+
+  it('nome de pessoa / doação classificados como adequados pela LLM são mantidos', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(llmResponse({ adequate: true, category: null, reason: '', confidence: 0.95 }));
+    const { service, prisma } = buildService({ fetchImpl });
+    for (const interest of ['João', 'Renato', 'Doação', 'doando para o João']) {
+      const result = await service.moderateListing({ ...TARGET, interest });
+      expect(result.action).toBe('kept');
+    }
+    expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('allowlist: só negociação passa', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('heurística de profanity remove sem chamar a LLM', async () => {
+  it('heurística de profanity mascara sem chamar a LLM', async () => {
     const fetchImpl = vi.fn();
     const { service, prisma } = buildService({ fetchImpl });
     const result = await service.moderateListing({ ...TARGET, interest: 'troco por 10k, porra' });
-    expect(result.action).toBe('removed');
+    expect(result.action).toBe('masked');
     expect(result.category).toBe('PROFANITY');
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(prisma.listingModeration.create).toHaveBeenCalledTimes(1);
   });
 
-  it('LLM marcando não-negociação (OTHER) remove', async () => {
+  it('LLM marcando não-negociação (OTHER) mascara', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       llmResponse({ adequate: false, category: 'OTHER', reason: 'elogio, não é negociação', confidence: 0.9 })
     );
     const { service, prisma } = buildService({ fetchImpl });
     const result = await service.moderateListing({ ...TARGET, interest: 'É o homem de ferro, lendária nele NO MINIMO.' });
-    expect(result.action).toBe('removed');
+    expect(result.action).toBe('masked');
     expect(result.category).toBe('OTHER');
   });
 
-  it('LLM marcando HATE (racismo) remove', async () => {
+  it('LLM marcando HATE (racismo) mascara', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       llmResponse({ adequate: false, category: 'HATE', reason: 'conteúdo racista', confidence: 0.95 })
     );
     const { service, prisma } = buildService({ fetchImpl });
     const result = await service.moderateListing({ ...TARGET, interest: 'texto racista de teste' });
-    expect(result.action).toBe('removed');
+    expect(result.action).toBe('masked');
     expect(result.category).toBe('HATE');
     expect(prisma.listingModeration.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ category: 'HATE' }) })
     );
   });
 
-  it('LLM sem categoria mas adequada=false e confiança alta cai em OTHER', async () => {
+  it('LLM sem categoria mas adequada=false e confiança alta cai em OTHER e mascara', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
       llmResponse({ adequate: false, category: null, reason: 'não parece negociação', confidence: 0.85 })
     );
     const { service } = buildService({ fetchImpl });
     const result = await service.moderateListing({ ...TARGET, interest: 'frase solta sem sentido comercial' });
-    expect(result.action).toBe('removed');
+    expect(result.action).toBe('masked');
     expect(result.category).toBe('OTHER');
   });
 

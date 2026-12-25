@@ -18,7 +18,7 @@ import { DomainError } from '../../errors/DomainError.js';
 import { simulateInactiveLoss, haremValueWithDiscount, DEFAULT_MAX_SIMULATION_DAYS } from '../../services/InactiveProjectionService.js';
 import { withBusinessSpan, setAttrs, userIdAttr } from '../../telemetry.js';
 import { computeHostingCosts, withSoulmateHostingRate } from '../../services/HostingFeeService.js';
-import { normalizeModerationText } from '../../services/ListingModerationService.js';
+import { MASKED_INTEREST, normalizeModerationText } from '../../services/ListingModerationService.js';
 import { Prisma, Rarity, Gender, SuggestionStatus, SuggestionType, ShopItemCategory, ShopAuditAction } from '@prisma/client';
 
 export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
@@ -896,14 +896,15 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
-   * Permite uma moderação: restaura o anúncio (se ainda cancelado) e grava
-   * uma exceção para o texto, para que textos iguais/similares não sejam
-   * removidos pela moderação automática no futuro.
+   * Permite uma moderação: restaura só a descrição original mascarada pela
+   * moderação automática (o anúncio nunca foi cancelado) e grava uma
+   * exceção para o texto, para que textos iguais/similares não sejam
+   * mascarados pela moderação automática no futuro.
    */
   fastify.post('/api/admin/listings/moderations/:id/allow', {
     preHandler: requireAdminAuth,
     schema: {
-      description: 'Restaura o anúncio moderado e cria exceção para o texto',
+      description: 'Restaura a descrição original mascarada e cria exceção para o texto',
       tags: ['Admin (Web)'],
       params: {
         type: 'object',
@@ -924,26 +925,36 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         async () => {
           const normalized = normalizeModerationText(moderation.interest);
           const result = await fastify.prisma.$transaction(async (tx) => {
-            // Só restaura se o usuário ainda for o dono do personagem e não houver
-            // outro anúncio ativo para o mesmo personagem (evita anúncio fantasma/duplicado).
-            const [ownership, existingActive] = await Promise.all([
-              tx.haremEntry.findUnique({
-                where: { characterId: moderation.characterId },
-                select: { userId: true },
-              }),
-              tx.marketListing.findFirst({
-                where: { characterId: moderation.characterId, status: 'ACTIVE' },
-                select: { id: true },
-              }),
-            ]);
-
-            let restoredCount = 0;
-            if (ownership?.userId === moderation.userId && !existingActive) {
-              const restored = await tx.marketListing.updateMany({
-                where: { id: moderation.listingId, status: 'CANCELLED' },
-                data: { status: 'ACTIVE' },
-              });
-              restoredCount = restored.count;
+            // Só restaura a descrição se o anúncio ainda estiver ativo COM a
+            // descrição mascarada: nunca ressuscita anúncio cancelado/vendido
+            // nem sobrescreve texto que o dono já editou depois.
+            const restored = await tx.marketListing.updateMany({
+              where: { id: moderation.listingId, status: 'ACTIVE', interest: MASKED_INTEREST },
+              data: { interest: moderation.interest },
+            });
+            let restoredCount = restored.count;
+            if (!restoredCount) {
+              // Fallback legado: moderações criadas antes do mascaramento
+              // cancelaram o anúncio (texto intacto). Só restaura se o
+              // usuário ainda for o dono e não houver outro anúncio ativo
+              // para o mesmo personagem.
+              const [ownership, existingActive] = await Promise.all([
+                tx.haremEntry.findUnique({
+                  where: { characterId: moderation.characterId },
+                  select: { userId: true },
+                }),
+                tx.marketListing.findFirst({
+                  where: { characterId: moderation.characterId, status: 'ACTIVE' },
+                  select: { id: true },
+                }),
+              ]);
+              if (ownership?.userId === moderation.userId && !existingActive) {
+                const legacy = await tx.marketListing.updateMany({
+                  where: { id: moderation.listingId, status: 'CANCELLED', interest: moderation.interest },
+                  data: { status: 'ACTIVE' },
+                });
+                restoredCount = legacy.count;
+              }
             }
 
             const exception = normalized
@@ -969,7 +980,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           });
 
           setAttrs({
-            'waifu.moderation.restored': result.restored,
+            'waifu.moderation.description_restored': result.restored,
             'waifu.moderation.exception_created': Boolean(result.exceptionId),
           });
           return { success: true, data: result };

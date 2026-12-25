@@ -1,7 +1,6 @@
 import { PrismaClient, ListingStatus, ListingModerationCategory } from '@prisma/client';
 import { config } from '../config.js';
 import { withBusinessSpan, setAttrs, setOutcome, userIdAttr } from '../telemetry.js';
-import { rejectPendingOffersForListings } from './MarketService.js';
 import type { TelegramNotificationService } from './TelegramNotificationService.js';
 
 export interface ListingModerationTarget {
@@ -14,7 +13,10 @@ export interface ListingModerationTarget {
   characterName?: string | null;
 }
 
-export type ListingModerationAction = 'kept' | 'removed' | 'skipped' | 'unavailable';
+export type ListingModerationAction = 'kept' | 'masked' | 'skipped' | 'unavailable';
+
+/** Descrição exibida quando a moderação mascara o texto do anúncio (o anúncio segue ativo). */
+export const MASKED_INTEREST = '[Ajuste sua descrição!]';
 
 export interface ListingModerationResult {
   action: ListingModerationAction;
@@ -50,14 +52,14 @@ const CATEGORIES: ListingModerationCategory[] = [
   'OTHER',
 ];
 
-/** Só remove com confiança razoável: falso positivo apaga anúncio legítimo. */
+/** Só mascara com confiança razoável: falso positivo esconde descrição legítima. */
 const MIN_CONFIDENCE_TO_REMOVE = 0.7;
 
-const SYSTEM_PROMPT = `Você é o filtro de conteúdo dos classificados do Waifuletes. Regra: SÓ PARECE NEGOCIAÇÃO PASSA.
+export const SYSTEM_PROMPT = `Você é o filtro de conteúdo dos classificados do Waifuletes. Regra: SÓ PARECE NEGOCIAÇÃO PASSA.
 
 Um texto só é adequado (adequate=true) se ele claramente expressar o que o vendedor quer em troca: nome/obra/raridade de personagem, quantidade de zinthos, itens, "qualquer oferta", "aceito ofertas", "troco por ...", "procuro ...", "quero ...", condições mínimas ("só lendárias", "acima de 10k", "valor mínimo 15k") ou só o nome de um personagem/valor buscado. Erros de português, gíria leve de troca e emojis são aceitáveis.
 
-REGRA IMPORTANTE: um nome próprio solto (ex.: "Primo do Fogaça", "Bajio", "Antony", "20k") É negociação — significa "quero esse personagem/esse valor". Nome de personagem sem verbo NÃO é frase solta.
+O texto NÃO precisa ser totalmente comercial: um nome próprio solto de PESSOA ou de personagem (ex.: "João", "Renato", "Primo do Fogaça", "Bajio", "Antony", "20k") é adequado — significa classificado reservado a uma pessoa específica ou "quero esse personagem/esse valor". Anúncios de doação ou grátis ("Doação", "doando", "grátis", "para pegar") também são adequados. Nome próprio sem verbo NÃO é frase solta.
 
 TUDO o mais é inadequado (adequate=false), mesmo sem palavrão:
 - PROFANITY: palavrão, xingamento, linguagem vulgar/ofensiva;
@@ -65,8 +67,8 @@ TUDO o mais é inadequado (adequate=false), mesmo sem palavrão:
 - SEXUAL: conteúdo sexual explícito ou sexualização;
 - HARASSMENT: ameaça, assédio, ataque a pessoa/jogador específico;
 - SPOILER: afirma desfecho, morte, retorno, casamento, traição ou plot twist de filme/série/anime/game (ex.: "O Thor morre", "O Tony volta em Doomsday");
-- SPAM: spam, propaganda externa, link, pedido de doação fora do jogo;
-- OTHER: qualquer outro texto que NÃO seja negociação: elogio, conversa fiada, opinião, pergunta, piada, frase solta, texto vazio de sentido comercial.
+- SPAM: spam, propaganda externa, link;
+- OTHER: qualquer outro texto que NÃO seja negociação: elogio, conversa fiada, opinião, pergunta, piada, frase solta, texto vazio de sentido comercial. Nomes próprios soltos e doação/grátis NÃO caem aqui (veja acima).
 
 Responda com EXATAMENTE um objeto JSON válido, sem markdown e sem repetir chaves:
 {"adequate": true|false, "category": "PROFANITY"|"HATE"|"SPOILER"|"SEXUAL"|"HARASSMENT"|"SPAM"|"OTHER"|null, "reason": "motivo curto em português, sem repetir o texto", "confidence": 0.0 a 1.0}
@@ -148,8 +150,10 @@ export function isSimilarModerationText(candidate: string, exceptionNormalized: 
  * Moderação em background do texto livre dos classificados.
  *
  * O anúncio já foi publicado quando isto roda (ver MarketService.createListing).
+ * Se o texto for flagado, só a descrição é mascarada ('[Ajuste sua descrição!]'):
+ * o anúncio segue ativo e as ofertas pendentes são preservadas.
  * Fail-open: LLM fora do ar, resposta inválida ou sem URL configurada mantém o
- * anúncio — moderação automática nunca derruba o fluxo por falha de infra.
+ * texto original — moderação automática nunca derruba o fluxo por falha de infra.
  */
 export class ListingModerationService {
   constructor(
@@ -184,15 +188,15 @@ export class ListingModerationService {
         const heuristic = heuristicSpoiler(text);
         if (heuristic) {
           setAttrs({ 'waifu.moderation.category': 'SPOILER' });
-          const removed = await this.removeListing(target, {
+          const masked = await this.maskListing(target, {
             category: 'SPOILER',
             reason: 'Afirma desfecho/morte/retorno de personagem (detecção automática).',
             confidence: 0.9,
             model: 'heuristic',
           });
-          setOutcome(removed ? 'ok' : 'rejected', removed ? undefined : 'already_gone');
+          setOutcome(masked ? 'ok' : 'rejected', masked ? undefined : 'already_gone');
           return {
-            action: removed ? 'removed' : 'kept',
+            action: masked ? 'masked' : 'kept',
             category: 'SPOILER',
             reason: 'Afirma desfecho/morte/retorno de personagem (detecção automática).',
             confidence: 0.9,
@@ -202,15 +206,15 @@ export class ListingModerationService {
 
         if (heuristicProfanity(text)) {
           setAttrs({ 'waifu.moderation.category': 'PROFANITY' });
-          const removed = await this.removeListing(target, {
+          const masked = await this.maskListing(target, {
             category: 'PROFANITY',
             reason: 'Palavrão/linguagem ofensiva detectada (detecção automática).',
             confidence: 0.9,
             model: 'heuristic',
           });
-          setOutcome(removed ? 'ok' : 'rejected', removed ? undefined : 'already_gone');
+          setOutcome(masked ? 'ok' : 'rejected', masked ? undefined : 'already_gone');
           return {
-            action: removed ? 'removed' : 'kept',
+            action: masked ? 'masked' : 'kept',
             category: 'PROFANITY',
             reason: 'Palavrão/linguagem ofensiva detectada (detecção automática).',
             confidence: 0.9,
@@ -227,18 +231,18 @@ export class ListingModerationService {
           setOutcome('ok');
           return { action: 'kept' };
         }
-        // Allowlist: não-negociação ou conteúdo ruim remove; sem categoria
-        // do modelo, cai em OTHER (não é negociação).
+        // Allowlist: não-negociação ou conteúdo ruim mascara a descrição;
+        // sem categoria do modelo, cai em OTHER (não é negociação).
         if ((verdict.confidence ?? 0) < MIN_CONFIDENCE_TO_REMOVE) {
           setOutcome('ok');
           return { action: 'kept' };
         }
         const category: ListingModerationCategory = verdict.category ?? 'OTHER';
         setAttrs({ 'waifu.moderation.category': category });
-        const removed = await this.removeListing(target, { ...verdict, category });
-        setOutcome(removed ? 'ok' : 'rejected', removed ? undefined : 'already_gone');
+        const masked = await this.maskListing(target, { ...verdict, category });
+        setOutcome(masked ? 'ok' : 'rejected', masked ? undefined : 'already_gone');
         return {
-          action: removed ? 'removed' : 'kept',
+          action: masked ? 'masked' : 'kept',
           category,
           reason: verdict.reason,
           confidence: verdict.confidence,
@@ -361,28 +365,25 @@ export class ListingModerationService {
     };
   }
 
-  private async removeListing(
+  private async maskListing(
     target: ListingModerationTarget,
     verdict: { category: ListingModerationCategory; reason: string; confidence: number; model: string }
   ): Promise<boolean> {
-    // Condicional ao status: se o dono já cancelou/vendeu, não registra nem avisa.
-    const cancelled = await this.prisma.marketListing.updateMany({
-      where: { id: target.id, status: ListingStatus.ACTIVE },
-      data: { status: ListingStatus.CANCELLED },
+    // Condicional ao status E ao texto original: se o dono já cancelou/vendeu
+    // ou a descrição já mudou, não mascara nem registra nem avisa. O anúncio
+    // permanece ACTIVE e as ofertas pendentes são preservadas.
+    const masked = await this.prisma.marketListing.updateMany({
+      where: { id: target.id, status: ListingStatus.ACTIVE, interest: target.interest },
+      data: { interest: MASKED_INTEREST },
     });
-    if (cancelled.count !== 1) return false;
-
-    try {
-      await rejectPendingOffersForListings(this.prisma, [target.id]);
-    } catch (err: any) {
-      console.error('[ListingModeration] Falha ao rejeitar ofertas pendentes:', err?.message || err);
-    }
+    if (masked.count !== 1) return false;
 
     await this.prisma.listingModeration.create({
       data: {
         listingId: target.id,
         userId: target.userId,
         characterId: target.characterId,
+        // Snapshot do texto original: o "Permitir" do admin restaura daqui.
         interest: target.interest,
         category: verdict.category,
         reason: verdict.reason || 'Texto considerado inadequado pela moderação automática.',
@@ -415,8 +416,8 @@ export class ListingModerationService {
     if (this.options.notifyUser) {
       this.options.notifyUser(
         target.userId,
-        '🚫 Anúncio removido pelos moderadores automáticos',
-        `Seu anúncio de ${target.characterName || 'personagem'} foi removido porque o texto não pareceu uma negociação válida (${verdict.category.toLowerCase()}). Use só o que você quer em troca (personagem, zinthos ou itens) e anuncie novamente.`
+        '⚠️ Descrição do anúncio ajustada pelos moderadores automáticos',
+        `A descrição do seu anúncio de ${target.characterName || 'personagem'} foi substituída por "${MASKED_INTEREST}" porque o texto não pareceu uma negociação válida (${verdict.category.toLowerCase()}). O anúncio continua ativo — ajuste a descrição com o que você quer em troca (personagem, zinthos ou itens).`
       ).catch(() => {});
     }
     return true;

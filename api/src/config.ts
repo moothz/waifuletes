@@ -118,7 +118,8 @@ const envSchema = z.object({
   HYPERION_LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(4096),
 
   // Moderação assíncrona do texto livre (interest) dos classificados: o anúncio
-  // publica na hora e a LLM avalia em background; se inadequado, remove e avisa.
+  // publica na hora e a LLM avalia em background; se inadequado, mascara só a
+  // descrição ('[Ajuste sua descrição!]') e avisa — o anúncio segue ativo.
   // Desligar (false) mantém o comportamento atual (publica sem checagem).
   LISTING_MODERATION_ENABLED: z.preprocess(
     (val) => (val === undefined || val === '' ? undefined : val),

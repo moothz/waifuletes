@@ -2155,7 +2155,7 @@ async function loadListingModerations() {
       tr.innerHTML = `
         <td style="text-align: center; white-space: nowrap;">${m.allowedAt
           ? '<span class="badge-rarity" style="position: static; border-color: #059669; color: #059669; display: inline-block;">✓ Permitido</span>'
-          : `<button class="btn-retro btn-sm" data-allow-moderation="${escapeHtml(m.id)}" title="Restaurar anúncio e permitir textos iguais/similares"><i class="fas fa-check"></i> Permitir</button>`}</td>
+          : `<button class="btn-retro btn-sm" data-allow-moderation="${escapeHtml(m.id)}" title="Restaurar descrição original e permitir textos iguais/similares"><i class="fas fa-check"></i> Permitir</button>`}</td>
         <td style="white-space: nowrap;">${escapeHtml(date)}</td>
         <td style="font-weight: 800;">${escapeHtml(m.user?.name || m.userId)}<br><small>${escapeHtml(m.source || 'AI')}</small></td>
         <td>${escapeHtml(m.character?.name || m.characterId)}<br><small>${escapeHtml(m.character?.series || '')}</small></td>
@@ -2177,8 +2177,8 @@ async function loadListingModerations() {
 async function allowListingModeration(id, btn) {
   const confirmed = await Api.showConfirm({
     icon: '✅',
-    title: 'Permitir anúncio',
-    message: 'Restaurar este anúncio e permitir textos iguais/similares no futuro? Anúncios com esse texto deixarão de ser removidos pela moderação automática.',
+    title: 'Permitir descrição',
+    message: 'Restaurar a descrição original deste anúncio e permitir textos iguais/similares no futuro? Anúncios com esse texto deixarão de ser mascarados pela moderação automática.',
     confirmText: 'Permitir',
     confirmClass: 'btn-emerald',
   });
@@ -2194,7 +2194,7 @@ async function allowListingModeration(id, btn) {
       return;
     }
     Api.showToast(
-      res.data?.restored ? 'Anúncio restaurado e texto permitido.' : 'Texto permitido (anúncio já não estava cancelado ou não pôde ser restaurado).',
+      res.data?.restored ? 'Descrição original restaurada e texto permitido.' : 'Texto permitido (descrição já não estava mascarada ou não pôde ser restaurada).',
       '✅',
     );
     loadListingModerations();
