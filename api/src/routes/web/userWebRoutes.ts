@@ -3371,6 +3371,45 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Cancela uma sugestão pendente enviada pelo próprio usuário
+   */
+  fastify.delete('/api/web/user/:publicId/suggestions/:suggestionId', {
+    schema: {
+      description: 'Cancela uma sugestão pendente do próprio usuário (remove a sugestão e a mensagem do Telegram)',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'suggestionId'],
+        additionalProperties: false,
+        properties: { publicId: { type: 'string' }, suggestionId: { type: 'string' } },
+      },
+      querystring: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: { token: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, suggestionId } = request.params as { publicId: string; suggestionId: string };
+      const { token } = request.query as { token: string };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' },
+        });
+      }
+
+      const result = await suggestionService.cancelUserSuggestion(session.userId, suggestionId);
+      return reply.send(result);
+    },
+  });
+
+  /**
    * Envia sugestão de raridade, nova foto ou novo personagem
    */
   fastify.post('/api/web/user/:publicId/suggestions', {
