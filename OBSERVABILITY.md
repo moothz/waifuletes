@@ -119,6 +119,7 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `suggestion submit` | `waifu.suggestion.type`, `waifu.upload.bytes` | — |
 | `panel harem list` / `panel wishlist list` (`GET /api/web/user/:publicId/harem` e `/wishlist`: harém/wishlist paginado do dono, usado pelo painel web em vez de embutir os arrays no perfil) | `waifu.user.id`, `waifu.harem.total`, `waifu.harem.page_size` / `waifu.wishlist.total`, `waifu.wishlist.page_size` | — |
 | `suggestion approve` / `suggestion approve.batch` | `waifu.suggestion.type` / `waifu.suggestion.batch_size` | — |
+| `suggestion cancel` (`DELETE /api/web/user/:publicId/suggestions/:suggestionId`: cancelamento de sugestão pendente pelo próprio usuário) | `waifu.user.id` | — |
 | `ai_advisor` | `gen_ai.operation.name=chat`, `gen_ai.provider.name=vllm`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens/output_tokens`, `waifu.ai.llm_calls`, `waifu.ai.tool_calls`, `waifu.ai.retry`, `waifu.ai.finish_reason` | — |
 | `ai_advisor lookup` | `waifu.ai.cache` (hit/miss), `waifu.ai.refresh` | — |
 | `hosting_fee run` | `waifu.hosting.dry_run`, `force`, `retroactive`, `users_evaluated`, `users_charged`, `users_with_overload` (jogadores com harém acima do limite da Taxa de Sobrelotação), `already_charged`, `failed_users`, `waifus_confiscated` (disparado às 04:00 BRT ou via `/admin/daily-hosting-fee`) | — |

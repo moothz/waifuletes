@@ -2009,10 +2009,19 @@ export class SuggestionService {
           );
         }
 
-        await this.deleteTelegramNotification(suggestionId).catch(() => {});
-        await this.prisma.characterSuggestion.delete({
-          where: { id: suggestionId },
+        const deleted = await this.prisma.characterSuggestion.deleteMany({
+          where: { id: suggestionId, userId, status: 'PENDING' },
         });
+
+        if (deleted.count === 0) {
+          throw new DomainError(
+            'SUGGESTION_ALREADY_REVIEWED',
+            'Esta sugestão já foi avaliada ou removida anteriormente e não pode ser cancelada.',
+            400
+          );
+        }
+
+        await this.deleteTelegramNotification(suggestionId).catch(() => {});
 
         return {
           success: true,
