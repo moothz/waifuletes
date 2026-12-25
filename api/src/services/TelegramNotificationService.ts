@@ -492,7 +492,7 @@ export class TelegramNotificationService {
   }
 
   /**
-   * Notifica a moderação automática (LLM) que removeu um anúncio dos classificados.
+   * Notifica a moderação automática (LLM) que mascarou a descrição de um anúncio dos classificados.
    */
   async notifyListingModeration(data: {
     listingId: string;
@@ -512,7 +512,7 @@ export class TelegramNotificationService {
 
     try {
       const trimmed = data.interest.length > 400 ? `${data.interest.slice(0, 400)}…` : data.interest;
-      let text = '🚫 <b>Anúncio removido pela moderação automática (LLM)</b>\n';
+      let text = '⚠️ <b>Descrição mascarada pela moderação automática (LLM)</b>\n';
       text += `👤 <b>Autor:</b> ${this.escapeHtml(data.userName || 'Anônimo')}\n`;
       text += `📦 <b>Personagem:</b> ${this.escapeHtml(data.characterName || data.characterId)}\n`;
       text += `📝 <b>Texto:</b> <i>${this.escapeHtml(trimmed)}</i>\n`;
@@ -528,7 +528,7 @@ export class TelegramNotificationService {
       text += `\n🌐 <b>Painel:</b> <a href="${config.PUBLIC_BASE_URL}/admin">${config.PUBLIC_BASE_URL}/admin</a> (Usuários → Moderação)`;
       await this.sendMessage(text);
     } catch (err: any) {
-      console.error('Falha ao notificar remoção de anúncio no Telegram:', err?.message || err);
+      console.error('Falha ao notificar descrição mascarada no Telegram:', err?.message || err);
     }
   }
 

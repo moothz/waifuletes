@@ -229,7 +229,7 @@ export class MarketService {
     }
 
     // Moderação em background: o anúncio já foi publicado; a LLM avalia o
-    // texto livre e, se inadequado, cancela e notifica (sem bloquear a resposta).
+    // texto livre e, se inadequado, mascara só a descrição e notifica (sem bloquear a resposta).
     this.listingModerationService?.scheduleModeration({
       id: listing.id,
       userId,
