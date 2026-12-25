@@ -2652,6 +2652,7 @@ async function openGrantItemModal(userId, userName) {
       return;
     }
     grantItemState.items = res.data.items || [];
+    renderGrantItemTabs();
     renderGrantItemList();
   } catch (err) {
     console.error('Erro ao carregar itens para concessão:', err);
