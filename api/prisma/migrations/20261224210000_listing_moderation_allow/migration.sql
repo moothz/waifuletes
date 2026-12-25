@@ -16,6 +16,3 @@ CREATE TABLE "listing_moderation_exceptions" (
 
 -- CreateIndex
 CREATE UNIQUE INDEX "listing_moderation_exceptions_normalizedInterest_key" ON "listing_moderation_exceptions"("normalizedInterest");
-
--- CreateIndex
-CREATE INDEX "listing_moderation_exceptions_normalizedInterest_idx" ON "listing_moderation_exceptions"("normalizedInterest");

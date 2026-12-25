@@ -270,6 +270,22 @@ describe('exceções de moderação (Permitir no admin)', () => {
     expect(prisma.marketListing.updateMany).not.toHaveBeenCalled();
     expect(prisma.listingModeration.create).not.toHaveBeenCalled();
   });
+
+  it('texto só com pontuação/emoji não consulta tabela de exceções', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(llmResponse({ adequate: true, confidence: 0.9 }));
+    const { service, prisma } = buildService({ fetchImpl, exceptions: ['aceito ofertas'] });
+    await service.moderateListing({ ...TARGET, interest: '!!! 🔥' });
+    expect(prisma.listingModerationException.findMany).not.toHaveBeenCalled();
+  });
+
+  it('falha ao ler exceções é fail-open e segue fluxo normal', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(llmResponse({ adequate: true, confidence: 0.9 }));
+    const { service, prisma } = buildService({ fetchImpl });
+    prisma.listingModerationException.findMany.mockRejectedValueOnce(new Error('db down'));
+    const result = await service.moderateListing({ ...TARGET, interest: 'Aceito propostas' });
+    expect(result.action).toBe('kept');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('heuristicSpoiler', () => {

@@ -170,16 +170,17 @@ export class ListingModerationService {
     const text = (target.interest || '').trim();
     if (!text) return { action: 'skipped' };
 
-    // Exceção criada por admin ("Permitir"): texto igual/similar passa sem
-    // heurística nem LLM — a decisão humana prevalece sobre a automática.
-    if (await this.isExempt(text)) {
-      return { action: 'kept', reason: 'Texto permitido por admin (exceção de moderação).', model: 'exception' };
-    }
-
     return withBusinessSpan(
       'market listing.moderate',
       { 'waifu.user.id': userIdAttr(target.userId) },
       async () => {
+        // Exceção criada por admin ("Permitir"): texto igual/similar passa sem
+        // heurística nem LLM — a decisão humana prevalece sobre a automática.
+        if (await this.isExempt(text)) {
+          setAttrs({ 'waifu.moderation.exempt': true });
+          setOutcome('ok');
+          return { action: 'kept', reason: 'Texto permitido por admin (exceção de moderação).', model: 'exception' };
+        }
         const heuristic = heuristicSpoiler(text);
         if (heuristic) {
           setAttrs({ 'waifu.moderation.category': 'SPOILER' });
@@ -248,10 +249,23 @@ export class ListingModerationService {
   }
 
   private async isExempt(text: string): Promise<boolean> {
+    const normalized = normalizeModerationText(text);
+    if (!normalized) return false;
     try {
       const rows = await this.prisma.listingModerationException?.findMany({ select: { normalizedInterest: true } });
       if (!rows?.length) return false;
-      return rows.some((r) => isSimilarModerationText(text, r.normalizedInterest));
+      const candidateTokens = new Set(normalized.split(' '));
+      for (const r of rows) {
+        const ex = r.normalizedInterest;
+        if (!ex) continue;
+        if (ex === normalized) return true;
+        const exTokens = new Set(ex.split(' '));
+        let inter = 0;
+        for (const tok of candidateTokens) if (exTokens.has(tok)) inter++;
+        const union = candidateTokens.size + exTokens.size - inter;
+        if (union > 0 && inter / union >= 0.8) return true;
+      }
+      return false;
     } catch {
       // Fail-open: falha ao ler exceções nunca derruba a moderação normal.
       return false;

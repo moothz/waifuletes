@@ -415,15 +415,14 @@ model ListingModeration {
 // Textos permitidos manualmente por admin: anúncios futuros com texto igual
 // (normalizado) ou muito similar não são removidos pela moderação automática.
 model ListingModerationException {
-  id                String   @id @default(cuid())
-  moderationId      String?
-  listingId         String
-  userId            String
-  interest          String
-  normalizedInterest String  @unique
-  createdAt         DateTime @default(now())
+  id                 String   @id @default(cuid())
+  moderationId       String?
+  listingId          String
+  userId             String
+  interest           String
+  normalizedInterest String   @unique
+  createdAt          DateTime @default(now())
 
-  @@index([normalizedInterest])
   @@map("listing_moderation_exceptions")
 }
 

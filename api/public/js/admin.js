@@ -2166,7 +2166,7 @@ async function loadListingModerations() {
       tbody.appendChild(tr);
     });
     tbody.querySelectorAll('[data-allow-moderation]').forEach((btn) => {
-      btn.addEventListener('click', () => allowListingModeration(btn.dataset.allowModeration));
+      btn.addEventListener('click', () => allowListingModeration(btn.dataset.allowModeration, btn));
     });
   } catch (err) {
     console.error('Erro ao listar moderações:', err);
@@ -2174,7 +2174,7 @@ async function loadListingModerations() {
   }
 }
 
-async function allowListingModeration(id) {
+async function allowListingModeration(id, btn) {
   const confirmed = await Api.showConfirm({
     icon: '✅',
     title: 'Permitir anúncio',
@@ -2183,22 +2183,25 @@ async function allowListingModeration(id) {
     confirmClass: 'btn-emerald',
   });
   if (!confirmed) return;
+  if (btn) btn.disabled = true;
   try {
     const res = await Api.post(`/api/admin/listings/moderations/${encodeURIComponent(id)}/allow`, {}, {
       Authorization: `Bearer ${adminToken}`,
     });
     if (!res.success) {
       Api.showToast(res.error?.message || 'Erro ao permitir o anúncio.', '❌');
+      if (btn) btn.disabled = false;
       return;
     }
     Api.showToast(
-      res.data?.restored ? 'Anúncio restaurado e texto permitido.' : 'Texto permitido (anúncio já não estava cancelado).',
+      res.data?.restored ? 'Anúncio restaurado e texto permitido.' : 'Texto permitido (anúncio já não estava cancelado ou não pôde ser restaurado).',
       '✅',
     );
     loadListingModerations();
   } catch (err) {
     console.error('Erro ao permitir moderação:', err);
     Api.showToast('Erro de comunicação ao permitir o anúncio.', '❌');
+    if (btn) btn.disabled = false;
   }
 }
 
