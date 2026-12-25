@@ -420,12 +420,67 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261225-roll-history-146');
+    expect(html).toContain('?v=20261225-history-scroll-148');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
     expect(css).toContain('@media (hover: hover) and (pointer: fine)');
     expect(css).toContain('.roll-button-wrap.is-menu-open .roll-preset-menu');
     expect(css).toContain('.roll-preset-badge');
+  });
+
+  // feedback #148: re-render por expiração não pode devolver a lista ao topo
+  it('renderRollHistoryList preserva a linha visível ao re-renderizar após expiração no topo', () => {
+    const { W, getEl } = loadWaifinder();
+    const makeRow = (id: string, top: number) => ({
+      getAttribute: (k: string) => (k === 'data-char-id' ? id : null),
+      getBoundingClientRect: () => ({ top, bottom: top + 40, left: 0, right: 0, width: 0, height: 40 }),
+    });
+    // Lista anterior: rolada 200px; a primeira linha totalmente visível é c-5 (top == topo do container)
+    const prevRows = Array.from({ length: 10 }, (_, i) => makeRow(`c-${i}`, 100 + i * 40 - 200));
+    const prevList: any = {
+      scrollTop: 200, scrollHeight: 1000, clientHeight: 300,
+      getBoundingClientRect: () => ({ top: 100, bottom: 400, left: 0, right: 0, width: 0, height: 300 }),
+      querySelectorAll: () => prevRows,
+    };
+    // Lista nova: c-0 expirou e saiu; c-5 agora é a 5ª linha (j=4), scrollTop zerado pelo innerHTML
+    const nextRows = Array.from({ length: 9 }, (_, j) => makeRow(`c-${j + 1}`, 100 + j * 40));
+    const nextList: any = {
+      scrollTop: 0, scrollHeight: 960, clientHeight: 300,
+      getBoundingClientRect: () => ({ top: 100, bottom: 400, left: 0, right: 0, width: 0, height: 300 }),
+      querySelectorAll: () => nextRows,
+    };
+    const deck: any = getEl('waifinder-deck');
+    let phase: 'before' | 'after' = 'before';
+    Object.defineProperty(deck, 'innerHTML', {
+      get: () => '',
+      set: () => { phase = 'after'; },
+      configurable: true,
+    });
+    deck.querySelector = (sel: string) => (sel === '.waifinder-history-list' ? (phase === 'before' ? prevList : nextList) : null);
+    deck.querySelectorAll = () => [];
+
+    let entries = Array.from({ length: 10 }, (_, i) => ({
+      character: { id: `c-${i}`, name: `C${i}`, baseRarity: 'COMMON', imageUrl: '' },
+      _expiresAtMs: Date.now() + 300_000,
+    }));
+    W.getMarriableHistory = () => entries;
+    W.getHistoryHideOnCd = () => false;
+    W.claimCooldownText = () => '';
+    W.formatCardImg = (u: string) => u;
+    W.activeRoll = null;
+
+    W.renderRollHistoryList({ animate: false });
+    // c-5 deve voltar ao mesmo lugar visual: scrollTop = 4 * 40 = 160 (não 200 nem 0)
+    expect(nextList.scrollTop).toBe(160);
+  });
+
+  it('capture/apply de scroll: sem rolagem não ancora; sem rects, clampa ao scrollHeight', () => {
+    const { W } = loadWaifinder();
+    expect(W.captureHistoryScrollAnchor({ scrollTop: 0 })).toBeNull();
+    expect(W.captureHistoryScrollAnchor(null)).toBeNull();
+    const list: any = { scrollTop: 0, scrollHeight: 600, clientHeight: 300 };
+    W.applyHistoryScrollAnchor(list, { scrollTop: 500, index: 0, offset: 0, hasRects: false, charId: null, occurrence: 0 });
+    expect(list.scrollTop).toBe(300);
   });
 });

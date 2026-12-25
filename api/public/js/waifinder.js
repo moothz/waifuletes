@@ -997,6 +997,55 @@ const Waifinder = {
     return `${Math.floor(remSecs / 60)}:${String(remSecs % 60).padStart(2, '0')}`;
   },
 
+  // Âncora de rolagem da lista do histórico: primeira linha visível e seu
+  // deslocamento em relação ao topo do container. Preservar só o scrollTop
+  // numérico deslocaria a vista quando linhas acima são removidas (expiram);
+  // a âncora mantém a mesma linha no mesmo lugar visual.
+  captureHistoryScrollAnchor(listEl) {
+    if (!listEl || !(listEl.scrollTop > 0)) return null;
+    const anchor = { scrollTop: listEl.scrollTop, index: 0, offset: 0, hasRects: false, charId: null, occurrence: 0 };
+    if (typeof listEl.querySelectorAll !== 'function' || typeof listEl.getBoundingClientRect !== 'function') return anchor;
+    const rows = Array.from(listEl.querySelectorAll('.waifinder-history-row') || []);
+    if (!rows.length || typeof rows[0].getBoundingClientRect !== 'function') return anchor;
+    const listTop = listEl.getBoundingClientRect().top;
+    for (let i = 0; i < rows.length; i++) {
+      const rect = rows[i].getBoundingClientRect();
+      if (rect && rect.bottom > listTop) {
+        anchor.hasRects = true;
+        anchor.index = i;
+        anchor.offset = rect.top - listTop;
+        if (typeof rows[i].getAttribute === 'function') {
+          anchor.charId = rows[i].getAttribute('data-char-id');
+          anchor.occurrence = rows.slice(0, i).filter((r) => typeof r.getAttribute === 'function' && r.getAttribute('data-char-id') === anchor.charId).length;
+        }
+        break;
+      }
+    }
+    return anchor;
+  },
+
+  applyHistoryScrollAnchor(listEl, anchor) {
+    if (!listEl || !anchor) return;
+    const maxScroll = typeof listEl.scrollHeight === 'number' && typeof listEl.clientHeight === 'number'
+      ? Math.max(0, listEl.scrollHeight - listEl.clientHeight)
+      : anchor.scrollTop;
+    if (anchor.hasRects && typeof listEl.querySelectorAll === 'function' && typeof listEl.getBoundingClientRect === 'function') {
+      const rows = Array.from(listEl.querySelectorAll('.waifinder-history-row') || []);
+      let rowEl = null;
+      if (anchor.charId != null) {
+        const matches = rows.filter((r) => typeof r.getAttribute === 'function' && r.getAttribute('data-char-id') === anchor.charId);
+        rowEl = matches[Math.min(anchor.occurrence, matches.length - 1)] || null;
+      }
+      if (!rowEl) rowEl = rows.length ? rows[Math.min(anchor.index, rows.length - 1)] : null;
+      if (rowEl && typeof rowEl.getBoundingClientRect === 'function') {
+        const delta = rowEl.getBoundingClientRect().top - listEl.getBoundingClientRect().top;
+        listEl.scrollTop = Math.min(maxScroll, Math.max(0, listEl.scrollTop + (delta - anchor.offset)));
+        return;
+      }
+    }
+    listEl.scrollTop = Math.min(anchor.scrollTop, maxScroll);
+  },
+
   renderRollHistoryList({ animate = true } = {}) {
     const deckEl = document.getElementById('waifinder-deck');
     if (!deckEl) return;
@@ -1042,6 +1091,10 @@ const Waifinder = {
           <small>Desmarque o filtro acima para vê-las mesmo assim.</small>
         </div>`;
 
+    const scrollAnchor = typeof deckEl.querySelector === 'function'
+      ? this.captureHistoryScrollAnchor(deckEl.querySelector('.waifinder-history-list'))
+      : null;
+
     deckEl.innerHTML = `
       <div class="waifinder-history-panel${animate ? ' is-flipping-in' : ''}">
         <div class="waifinder-history-header">
@@ -1066,6 +1119,9 @@ const Waifinder = {
         WaifinderAudio.playPop();
         this.renderRollHistoryList({ animate: false });
       });
+    }
+    if (scrollAnchor && typeof deckEl.querySelector === 'function') {
+      this.applyHistoryScrollAnchor(deckEl.querySelector('.waifinder-history-list'), scrollAnchor);
     }
   },
 
