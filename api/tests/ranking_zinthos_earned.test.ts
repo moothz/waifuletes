@@ -59,7 +59,7 @@ describe('Ranking de Zinthos Ganhos (7 dias e Maiores Fortunas)', () => {
     await server.prisma.kakeraTransaction.createMany({
       data: [
         // User A: ganhos recentes que DEVEM contar
-        // 1000 + 250 + 500 + 300 + 150 + 200 + 400 + 100 + 600 + 950 = 4450 nos últimos 7d
+        // 1000 + 250 + 500 + 300 + 150 + 200 + 400 + 100 + 600 = 3500 nos últimos 7d
         { userId: userA, amount: 1000, reason: 'DAILY_REWARD', createdAt: recent },
         { userId: userA, amount: 250, reason: 'ROLL_CRYSTAL', createdAt: recent },
         { userId: userA, amount: 500, reason: 'DIVORCE', createdAt: recent },
@@ -70,9 +70,9 @@ describe('Ranking de Zinthos Ganhos (7 dias e Maiores Fortunas)', () => {
         { userId: userA, amount: 100, reason: 'ADMIN_GRANT', metadata: { source: 'DONOR_BONUS' }, createdAt: recent },
         { userId: userA, amount: 600, reason: 'ADMIN_GRANT', metadata: { source: 'report_removal_compensation' }, createdAt: recent },
         { userId: userA, amount: 950, reason: 'MARKET_TRADE', metadata: { type: 'market_offer_received' }, createdAt: recent },
-        // User A: ganho antigo (10d atrás) -> entra só em period=all (+2000 => 6450 total)
+        // User A: ganho antigo (10d atrás) -> entra só em period=all (+2000 => 5500 total)
         { userId: userA, amount: 2000, reason: 'DIVORCE', createdAt: old },
-        // User A: transações que NÃO devem contar
+        // User A: transações que NÃO devem contar (a venda MARKET_TRADE de 950 acima também é giro, não ganho)
         { userId: userA, amount: 50000, reason: 'HOSTING_FEE_WAIFU', createdAt: recent },
         { userId: userA, amount: 40000, reason: 'MARKET_REFUND', metadata: { type: 'INVESTMENT_MARRIED_REFUND' }, createdAt: recent },
         { userId: userA, amount: 30000, reason: 'ADMIN_GRANT', metadata: { reason: 'bank_withdraw_zinthos' }, createdAt: recent },
@@ -132,7 +132,7 @@ describe('Ranking de Zinthos Ganhos (7 dias e Maiores Fortunas)', () => {
     const rowExcl = rows.find((u) => u.name === nameExcluded);
 
     expect(rowA).toBeTruthy();
-    expect(rowA.totalEarned).toBe(4450);
+    expect(rowA.totalEarned).toBe(3500);
     expect(rowA).not.toHaveProperty('id');
     expect(rowA).not.toHaveProperty('platform');
     expect(typeof rowA.rank).toBe('number');
@@ -165,7 +165,7 @@ describe('Ranking de Zinthos Ganhos (7 dias e Maiores Fortunas)', () => {
     const rowExcl = rows.find((u) => u.name === nameExcluded);
 
     expect(rowA).toBeTruthy();
-    expect(rowA.totalEarned).toBe(6450);
+    expect(rowA.totalEarned).toBe(5500);
     expect(rowB).toBeTruthy();
     expect(rowB.totalEarned).toBe(15500);
     expect(rowExcl).toBeUndefined();

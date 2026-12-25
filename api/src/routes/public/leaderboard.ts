@@ -394,9 +394,11 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
   /**
    * Ranking público de Zinthos ganhos (últimos 7 dias ou histórico total da conta).
    * Critério de ganho: ganhos do jogo (DAILY_REWARD, ROLL_CRYSTAL, DIVORCE, EVENT_REWARD,
-   * WISHLIST_BONUS, SOULMATE_BONUS, ADMIN_GRANT de donor_bonus/slots_prize/report_removal_compensation)
-   * + vendas nos Classificados (MARKET_TRADE positivo líquido da taxa de 5%, sem reversões admin).
+   * WISHLIST_BONUS, SOULMATE_BONUS, ADMIN_GRANT de donor_bonus/slots_prize/report_removal_compensation).
    * Exclui: HOSTING_FEE_WAIFU (confisco), MARKET_REFUND (estorno de cotas), câmbio/saque bank_* e edições manuais.
+   * Também exclui MARKET_TRADE/MARKET_BUY: venda de mercado é giro (troca), não criação de
+   * Zinthos — contar só o positivo bruto faria vendedor de alto volume liderar mesmo gastando
+   * mais do que ganha, pois as compras nunca descontariam.
    * Resultado completo fica em cache no Redis por 2 horas (7200s); buscas filtram sobre o cache.
    */
   const computeEarnedLeaderboard = async (period: EarnedPeriod): Promise<CachedEarnedPayload> => {
@@ -440,10 +442,6 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
                 'EVENT_REWARD'::"KakeraReason",
                 'WISHLIST_BONUS'::"KakeraReason",
                 'SOULMATE_BONUS'::"KakeraReason"
-              )
-              OR (
-                t.reason = 'MARKET_TRADE'::"KakeraReason"
-                AND COALESCE(t.metadata->>'type', '') <> 'market_offer_reverted_admin'
               )
               OR (
                 t.reason = 'ADMIN_GRANT'::"KakeraReason"
