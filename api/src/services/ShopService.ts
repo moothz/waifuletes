@@ -1449,7 +1449,7 @@ export class ShopService {
     amount: number,
     source: string,
     metadata?: Record<string, unknown>,
-    options?: { convertOverflowToZinthos?: boolean }
+    options?: { convertOverflowToZinthos?: boolean; expiresInDaysOverride?: number | null }
   ) {
     return withBusinessSpan(
       'shop grant_external',
@@ -1462,6 +1462,18 @@ export class ShopService {
       async () => {
         if (!Number.isInteger(amount) || amount < 1 || amount > 100) {
           throw new DomainError('INVALID_AMOUNT', 'A quantidade deve ser um inteiro entre 1 e 100.', 400);
+        }
+        const expiresInDaysOverride = options?.expiresInDaysOverride;
+        if (
+          expiresInDaysOverride !== undefined &&
+          expiresInDaysOverride !== null &&
+          (!Number.isInteger(expiresInDaysOverride) || expiresInDaysOverride < 0 || expiresInDaysOverride > 3650)
+        ) {
+          throw new DomainError(
+            'INVALID_EXPIRY_DAYS',
+            'A expiração deve ser um inteiro entre 0 e 3650 dias (0 = sem expiração).',
+            400
+          );
         }
 
         const user = await this.prisma.user.findFirst({
@@ -1507,8 +1519,17 @@ export class ShopService {
                   : 0;
 
               let newQuantity = currentQty;
+              let grantedExpiresAt: Date | null = null;
               if (granted > 0) {
-                const newExpiry = this.expiryFromConfig(item.config, now);
+                // Override explícito (admin): dias informados vencem o `expiresInDays`
+                // do config; 0/null = sem expiração (limpa uma expiração anterior).
+                // Sem override, mantém o comportamento atual baseado no config.
+                const newExpiry =
+                  expiresInDaysOverride !== undefined
+                    ? expiresInDaysOverride && expiresInDaysOverride > 0
+                      ? new Date(now.getTime() + expiresInDaysOverride * 24 * 60 * 60 * 1000)
+                      : null
+                    : this.expiryFromConfig(item.config, now);
                 const updated = await tx.userInventory.update({
                   where: { userId_itemId: { userId: user.id, itemId } },
                   data: {
@@ -1521,13 +1542,14 @@ export class ShopService {
                               ? current.expiresAt
                               : newExpiry,
                         }
-                      : isCurrentlyExpired
+                      : expiresInDaysOverride !== undefined || isCurrentlyExpired
                         ? { expiresAt: null }
                         : {}),
                   },
-                  select: { quantity: true },
+                  select: { quantity: true, expiresAt: true },
                 });
                 newQuantity = updated.quantity;
+                grantedExpiresAt = updated.expiresAt;
               }
 
               if (convertedZinthos > 0) {
@@ -1566,6 +1588,7 @@ export class ShopService {
                       itemName: item.name,
                       category: item.category,
                       ...(overflow > 0 ? { overflow, convertedZinthos } : {}),
+                      ...(expiresInDaysOverride !== undefined ? { expiresInDays: expiresInDaysOverride, expiresAt: grantedExpiresAt?.toISOString() ?? null } : {}),
                       ...(metadata || {}),
                     } as Prisma.InputJsonValue,
                   },
@@ -1578,6 +1601,8 @@ export class ShopService {
                 convertedZinthos,
                 alreadyOwned: granted === 0,
                 newQuantity,
+                expiresAt: grantedExpiresAt?.toISOString() ?? null,
+                expiresInDays: expiresInDaysOverride !== undefined ? expiresInDaysOverride : null,
               };
             })
           )

@@ -832,6 +832,41 @@
     </div>
   </div>
 
+  <!-- Modal: Conceder Item (botão +Item na aba Usuários) -->
+  <div class="modal-overlay hidden" id="modal-admin-grant-item">
+    <div class="modal-box" style="max-width: 560px;">
+      <div class="modal-header">
+        <span class="modal-title">🎁 Conceder Item</span>
+        <button class="modal-close" onclick="closeModal('modal-admin-grant-item')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom: 12px; font-size: 14px;">
+          Conceder um item para <strong id="grant-item-user-name">...</strong>. A concessão fica registrada na auditoria do usuário.
+        </p>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;" id="grant-item-tabs"></div>
+        <input type="text" id="grant-item-search" class="retro-input" placeholder="Buscar item por nome ou ID..." style="padding-left: 12px; margin-bottom: 10px;" oninput="renderGrantItemList()">
+        <div id="grant-item-list" style="max-height: 320px; overflow-y: auto; margin-bottom: 14px;"></div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;">
+          <div style="flex: 1; min-width: 140px;">
+            <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 4px;">Quantidade:</label>
+            <input type="number" id="grant-item-qty" class="retro-input" min="1" max="100" value="1" style="padding-left: 12px;">
+          </div>
+          <div style="flex: 1; min-width: 180px;">
+            <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 4px;">Expiração (dias):</label>
+            <input type="number" id="grant-item-expires" class="retro-input" min="0" max="3650" placeholder="0 = sem expiração" style="padding-left: 12px;">
+            <small style="color: #64748b;">Pré-preenchido com o padrão do item ao selecionar.</small>
+          </div>
+        </div>
+        <div class="modal-footer" style="padding: 12px 0 0 0; background: transparent; display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-admin-grant-item')">Cancelar</button>
+          <button type="button" class="btn-retro btn-sm" style="background: #f59e0b; color: #fff; font-weight: 800; border-color: #d97706;" onclick="confirmGrantItem()">
+            <i class="fas fa-gift"></i> Confirmar Concessão
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal 5: Auditoria Completa do Usuário -->
   <div class="modal-overlay hidden" id="modal-user-audit">
     <div class="modal-box" style="width: 95vw; max-width: 1400px; height: 90vh; max-height: 90vh; display: flex; flex-direction: column; padding: 0; overflow: hidden;">
@@ -1027,7 +1062,7 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
-  <script src="/js/admin.js?v=20261225-moderacao-mascarar-descricao"></script>
+  <script src="/js/admin.js?v=20261226-admin-grant-item"></script>
   <script src="/js/admin-shop.js?v=20261215-doacao"></script>
 </body>
 </html>

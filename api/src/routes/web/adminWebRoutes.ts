@@ -2213,8 +2213,19 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
               details = `Usou ${ev.quantity}x ${itemName}`;
             }
           } else if (ev.action === 'GRANT') {
-            badge = { label: 'Item Recebido', color: '#10b981', icon: 'fas fa-gift' };
-            details = `Recebeu ${ev.quantity}x ${itemName} (origem: ${ev.source || 'externa'})`;
+            const isAdminGrant = ev.source === 'admin_panel';
+            badge = isAdminGrant
+              ? { label: 'Concessão do Admin', color: '#7c3aed', icon: 'fas fa-user-shield' }
+              : { label: 'Item Recebido', color: '#10b981', icon: 'fas fa-gift' };
+            const expirySuffix =
+              meta.expiresInDays !== undefined && meta.expiresInDays !== null
+                ? meta.expiresInDays > 0
+                  ? `, expira em ${meta.expiresInDays} dia(s)`
+                  : ', sem expiração'
+                : '';
+            details = isAdminGrant
+              ? `Recebeu ${ev.quantity}x ${itemName} (concessão do admin${expirySuffix})`
+              : `Recebeu ${ev.quantity}x ${itemName} (origem: ${ev.source || 'externa'})`;
           }
 
           return {
@@ -3342,14 +3353,16 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           category: { type: 'string', enum: ['BACKGROUND', 'BORDER', 'CONSUMABLE'] },
           search: { type: 'string' },
           isActive: { type: 'string', enum: ['true', 'false', 'all'] },
+          userId: { type: 'string' },
         },
       },
     },
     handler: async (request, reply) => {
-      const { category, search, isActive } = request.query as {
+      const { category, search, isActive, userId } = request.query as {
         category?: ShopItemCategory;
         search?: string;
         isActive?: string;
+        userId?: string;
       };
 
       const where: Prisma.ShopItemWhereInput = {};
@@ -3365,7 +3378,7 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
         ];
       }
 
-      const [items, purchaseTotals] = await Promise.all([
+      const [items, purchaseTotals, ownedRows] = await Promise.all([
         fastify.prisma.shopItem.findMany({
           where,
           orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
@@ -3375,16 +3388,24 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           where: { action: ShopAuditAction.BUY },
           _sum: { quantity: true },
         }),
+        userId
+          ? fastify.prisma.userInventory.findMany({
+              where: { userId },
+              select: { itemId: true, quantity: true },
+            })
+          : Promise.resolve([] as Array<{ itemId: string; quantity: number }>),
       ]);
 
       const purchasedMap = new Map<string, number>();
       for (const row of purchaseTotals) {
         purchasedMap.set(row.itemId, row._sum.quantity ?? 0);
       }
+      const ownedMap = new Map(ownedRows.map((r) => [r.itemId, r.quantity]));
 
       const enriched = items.map((item) => ({
         ...item,
         totalPurchased: purchasedMap.get(item.id) ?? 0,
+        ...(userId ? { ownedQuantity: ownedMap.get(item.id) ?? 0 } : {}),
       }));
 
       return reply.send({ success: true, data: { items: enriched, total: enriched.length } });
@@ -3528,15 +3549,17 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           itemId: { type: 'string', minLength: 1, maxLength: 100 },
           amount: { type: 'integer', minimum: 1, maximum: 100, default: 1 },
           reason: { type: 'string', maxLength: 120 },
+          expiresInDays: { type: 'integer', minimum: 0, maximum: 3650 },
         },
       },
     },
     handler: async (request, reply) => {
       const { userId } = request.params as { userId: string };
-      const { itemId, amount = 1, reason } = request.body as {
+      const { itemId, amount = 1, reason, expiresInDays } = request.body as {
         itemId: string;
         amount?: number;
         reason?: string;
+        expiresInDays?: number;
       };
       try {
         const result = await shopService.grantItemExternal(
@@ -3544,7 +3567,8 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
           itemId,
           amount,
           'admin_panel',
-          reason ? { reason } : undefined
+          reason ? { reason } : undefined,
+          expiresInDays !== undefined ? { expiresInDaysOverride: expiresInDays } : undefined
         );
         return reply.send({ success: true, data: result });
       } catch (err: any) {
