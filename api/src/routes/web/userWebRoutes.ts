@@ -1768,8 +1768,11 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
    */
   fastify.post('/api/web/user/:publicId/waifinder/roll', {
     config: {
+      // Lotes em massa (x3/x6/x9) disparam vários rolls seguidos do mesmo
+      // usuário/IP; 40/min travava o batch. 120/min comporta vários lotes
+      // x9/min sem afrouxar o mutex single-flight (abaixo).
       rateLimit: {
-        max: 40,
+        max: 120,
         timeWindow: '1 minute',
       },
     },
