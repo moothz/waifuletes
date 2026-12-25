@@ -569,9 +569,10 @@ const Waifinder = {
     const activeChar = this.activeRoll;
     const beforeLen = this.rollHistory.length;
 
+    // Só expira por _expiresAtMs: um teto fixo (ex.: 30) apagaria ocorrências
+    // ainda casáveis em lotes rápidos (vários x9 dentro da janela de 5 min).
     this.rollHistory = this.rollHistory
-      .filter((entry) => entry && entry.character && entry.character.id && Number(entry._expiresAtMs) > now)
-      .slice(-30);
+      .filter((entry) => entry && entry.character && entry.character.id && Number(entry._expiresAtMs) > now);
 
     if (activeChar) {
       const idx = this.rollHistory.indexOf(activeChar);
@@ -1069,9 +1070,19 @@ const Waifinder = {
   },
 
   openHistoryEntry(charId) {
-    const idx = this.rollHistory.findIndex((entry) => String(entry?.character?.id) === String(charId));
-    const entry = this.rollHistory[idx];
-    if (!entry || Number(entry._expiresAtMs) <= Date.now()) {
+    // Ocorrência válida MAIS RECENTE: com o mesmo personagem repetido no
+    // lote, a primeira ocorrência pode já ter expirado enquanto a última
+    // ainda está dentro da janela.
+    let idx = -1;
+    for (let i = this.rollHistory.length - 1; i >= 0; i--) {
+      const entry = this.rollHistory[i];
+      if (String(entry?.character?.id) === String(charId) && Number(entry._expiresAtMs) > Date.now()) {
+        idx = i;
+        break;
+      }
+    }
+    const entry = idx !== -1 ? this.rollHistory[idx] : null;
+    if (!entry) {
       WaifinderAudio.playError();
       this.showToast('O tempo para casar com este personagem acabou.', '⌛');
       this.renderRollHistoryList({ animate: false });
@@ -1724,7 +1735,9 @@ const Waifinder = {
           this.rollHistory.push(prevVisible);
         }
       }
-      this.rollHistory = this.rollHistory.filter((item) => item.character?.id !== rollData.character?.id);
+      // Sem deduplicar por character.id: cada ocorrência do lote é um roll
+      // consumido com sua própria janela até _expiresAtMs. Remover a
+      // ocorrência anterior apagava um roll ainda casável do Histórico.
       this.rollHistory.push(rollData);
       this.rollHistoryIndex = this.rollHistory.length - 1;
       this.activeRoll = rollData;
@@ -1827,13 +1840,27 @@ const Waifinder = {
       if (!res.ok || !data.success) {
         WaifinderAudio.playError();
         const err = data.error || {};
+        const targetCharId = String(this.activeRoll.character?.id ?? '');
         if (err.code === 'CHARACTER_ALREADY_CLAIMED') {
+          const claimedOwner = err.owner || { name: 'Outro jogador' };
+          for (const entry of this.rollHistory) {
+            if (String(entry?.character?.id ?? '') === targetCharId) {
+              entry.available = false;
+              entry.owner = claimedOwner;
+            }
+          }
           this.activeRoll.available = false;
-          this.activeRoll.owner = err.owner || { name: 'Outro jogador' };
+          this.activeRoll.owner = claimedOwner;
           this.saveRollHistory();
           this.renderRolledCard(this.activeRoll);
         } else if (err.code === 'LOCK_EXPIRED') {
-          this.activeRoll._expiresAtMs = Date.now();
+          const expiredAt = Date.now();
+          for (const entry of this.rollHistory) {
+            if (String(entry?.character?.id ?? '') === targetCharId) {
+              entry._expiresAtMs = expiredAt;
+            }
+          }
+          this.activeRoll._expiresAtMs = expiredAt;
           this.saveRollHistory();
           this.renderRolledCard(this.activeRoll);
         } else if (err.code === 'CLAIM_COOLDOWN_ACTIVE') {
@@ -1847,11 +1874,23 @@ const Waifinder = {
 
       WaifinderAudio.playMarry();
 
+      const marriedCharId = String(this.activeRoll.character?.id ?? '');
+      const ownerObj = { name: this.userData?.name || 'Você' };
+      const nextClaimCount = (Number(this.activeRoll.character.claimCount) || 0) + 1;
+      for (const entry of this.rollHistory) {
+        if (String(entry?.character?.id ?? '') === marriedCharId) {
+          entry.available = false;
+          entry.isOwner = true;
+          entry.marriedJustNow = true;
+          entry.owner = ownerObj;
+          if (entry.character) entry.character.claimCount = nextClaimCount;
+        }
+      }
       this.activeRoll.available = false;
       this.activeRoll.isOwner = true;
       this.activeRoll.marriedJustNow = true;
-      this.activeRoll.owner = { name: this.userData?.name || 'Você' };
-      this.activeRoll.character.claimCount = (Number(this.activeRoll.character.claimCount) || 0) + 1;
+      this.activeRoll.owner = ownerObj;
+      this.activeRoll.character.claimCount = nextClaimCount;
       this.saveRollHistory();
       if (data.data?.rarityCooldown) {
         this.setClaimCooldown(data.data.rarityCooldown.rarity, data.data.rarityCooldown.cooldownSeconds);
