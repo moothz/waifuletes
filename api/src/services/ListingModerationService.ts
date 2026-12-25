@@ -116,6 +116,34 @@ export function heuristicProfanity(text: string): boolean {
   return NORMALIZED_PROFANITY_TERMS.some((term) => t.includes(` ${term} `));
 }
 
+/** Normalização usada nas exceções de moderação (acentos/caixa/pontuação). */
+export function normalizeModerationText(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Texto é igual (normalizado) ou muito similar a uma exceção permitida por
+ * admin? Similaridade = Jaccard dos tokens de palavra >= 0.8.
+ */
+export function isSimilarModerationText(candidate: string, exceptionNormalized: string): boolean {
+  const c = normalizeModerationText(candidate);
+  const e = normalizeModerationText(exceptionNormalized);
+  if (!c || !e) return false;
+  if (c === e) return true;
+  const ct = new Set(c.split(' '));
+  const et = new Set(e.split(' '));
+  let inter = 0;
+  for (const tok of ct) if (et.has(tok)) inter++;
+  const union = ct.size + et.size - inter;
+  return union > 0 && inter / union >= 0.8;
+}
+
 /**
  * Moderação em background do texto livre dos classificados.
  *
@@ -146,6 +174,13 @@ export class ListingModerationService {
       'market listing.moderate',
       { 'waifu.user.id': userIdAttr(target.userId) },
       async () => {
+        // Exceção criada por admin ("Permitir"): texto igual/similar passa sem
+        // heurística nem LLM — a decisão humana prevalece sobre a automática.
+        if (await this.isExempt(text)) {
+          setAttrs({ 'waifu.moderation.exempt': true });
+          setOutcome('ok');
+          return { action: 'kept', reason: 'Texto permitido por admin (exceção de moderação).', model: 'exception' };
+        }
         const heuristic = heuristicSpoiler(text);
         if (heuristic) {
           setAttrs({ 'waifu.moderation.category': 'SPOILER' });
@@ -211,6 +246,30 @@ export class ListingModerationService {
         };
       }
     );
+  }
+
+  private async isExempt(text: string): Promise<boolean> {
+    const normalized = normalizeModerationText(text);
+    if (!normalized) return false;
+    try {
+      const rows = await this.prisma.listingModerationException?.findMany({ select: { normalizedInterest: true } });
+      if (!rows?.length) return false;
+      const candidateTokens = new Set(normalized.split(' '));
+      for (const r of rows) {
+        const ex = r.normalizedInterest;
+        if (!ex) continue;
+        if (ex === normalized) return true;
+        const exTokens = new Set(ex.split(' '));
+        let inter = 0;
+        for (const tok of candidateTokens) if (exTokens.has(tok)) inter++;
+        const union = candidateTokens.size + exTokens.size - inter;
+        if (union > 0 && inter / union >= 0.8) return true;
+      }
+      return false;
+    } catch {
+      // Fail-open: falha ao ler exceções nunca derruba a moderação normal.
+      return false;
+    }
   }
 
   private isEnabled(): boolean {
