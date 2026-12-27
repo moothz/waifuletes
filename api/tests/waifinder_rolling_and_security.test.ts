@@ -451,7 +451,7 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     const roll1Json = roll1Res.json();
     expect(roll1Json.data.claimLockSeconds).toBeGreaterThan(0);
 
-    // Libera mutex single-flight (400ms) para simular o segundo roll consecutivo do jogador
+    // Libera mutex single-flight (piso configurável) para simular o segundo roll consecutivo do jogador
     await server.redis.del(`waifinder:roll:lock:${userId}`);
     const roll2Res = await server.inject({
       method: 'POST',

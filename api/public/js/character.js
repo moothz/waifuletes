@@ -275,6 +275,18 @@ const CharacterPage = {
     document.getElementById('char-likes-count').textContent = cLikes;
     document.getElementById('char-wishes-count').textContent = cWishes;
 
+    // Divórcio (referência, 1 chave, 100% — sem soft limit diário)
+    const divorceEl = document.getElementById('char-divorce-line');
+    if (divorceEl) {
+      const divorcePrice = Number(c.divorcePrice);
+      if (Number.isFinite(divorcePrice) && divorcePrice > 0 && !isMythic) {
+        divorceEl.textContent = `💔 Divórcio (referência, ${Number(c.divorcePriceKeys) || 1} chave): ${divorcePrice.toLocaleString('pt-BR')} Zinthos`;
+        divorceEl.style.display = 'block';
+      } else {
+        divorceEl.style.display = 'none';
+      }
+    }
+
     // Tags
     const tagsEl = document.getElementById('char-tags');
     if (tagsEl) {
