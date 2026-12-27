@@ -216,11 +216,12 @@ const Waifinder = {
   dailyAvailable: false,
   dailyClaimInfo: null,
   isAutoClaimingDaily: false,
-  // O backend garante ~400ms de lock residual (mutex waifinder:roll:lock) no
-  // finally de cada roll; um roll seguinte imediato pode cair nesse lock e
-  // receber 429 ROLL_IN_PROGRESS (transitório, sem consumo). O backoff fica
-  // acima dos 400ms para o retry sair do lock, sem afrouxar o anti-spam.
-  ROLL_IN_PROGRESS_RETRY_DELAY_MS: 500,
+  // O backend garante um piso residual (WAIFINDER_ROLL_MIN_INTERVAL_MS, 150ms
+  // por padrão) no finally de cada roll; um roll seguinte imediato pode cair
+  // nesse lock e receber 429 ROLL_IN_PROGRESS (transitório, sem consumo). O
+  // backoff fica acima do piso para o retry sair do lock, sem afrouxar o
+  // anti-spam do mutex single-flight.
+  ROLL_IN_PROGRESS_RETRY_DELAY_MS: 200,
   ROLL_IN_PROGRESS_MAX_RETRIES: 2,
 
   async init() {
@@ -521,11 +522,21 @@ const Waifinder = {
       return this.performRealRoll(direction);
     }
     let done = 0;
+    const batchStartedAt = Date.now();
     for (let i = 0; i < target; i++) {
       const ok = await this.performRealRoll(direction);
       if (!ok || this.mode !== 'ROLLING') break;
       done++;
       if (this.rollsInfo && Number(this.rollsInfo.availableRolls) <= 0) break;
+    }
+    if (done > 0) {
+      const batchTotalMs = Date.now() - batchStartedAt;
+      this.lastBatchTiming = {
+        count: done,
+        totalMs: batchTotalMs,
+        avgMs: Math.round(batchTotalMs / done),
+        lastRoll: this.lastRollTiming || null,
+      };
     }
     return done > 0;
   },
@@ -1721,18 +1732,31 @@ const Waifinder = {
       // Só o 429 ROLL_IN_PROGRESS é transitório (lock residual do roll anterior,
       // sem consumo): espera o lock expirar e tenta de novo. Qualquer outro
       // erro cai no tratamento normal abaixo e encerra o batch.
+      const rollStartedAt = Date.now();
+      let fetchMs = 0;
+      let retries = 0;
       for (let attempt = 0; ; attempt++) {
+        const fetchStartedAt = Date.now();
         res = await fetch(`/api/web/user/${encodeURIComponent(publicId)}/waifinder/roll`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: rollBody,
         });
+        fetchMs += Date.now() - fetchStartedAt;
         data = await res.json();
         const isTransientLock =
           res.status === 429 && data?.error?.code === 'ROLL_IN_PROGRESS';
         if (!isTransientLock || attempt >= this.ROLL_IN_PROGRESS_MAX_RETRIES) break;
+        retries++;
         await new Promise((resolve) => setTimeout(resolve, this.ROLL_IN_PROGRESS_RETRY_DELAY_MS));
       }
+      // Instrumentação do lote: separa fetch (rede+servidor) de espera por
+      // retry do lock, para medir o piso anti-spam sem adivinhar.
+      this.lastRollTiming = {
+        fetchMs: Math.round(fetchMs),
+        retries,
+        totalMs: Date.now() - rollStartedAt,
+      };
 
       if (res.status === 401) {
         this.token = '';
