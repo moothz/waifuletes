@@ -7,7 +7,7 @@
   <title>Harém do Usuário • Waifuletes ✨</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/retro-theme.css?v=20261220-badge-for-sale">
-  <link rel="stylesheet" href="/css/chat.css?v=20261222-etiqueta-compartilhada">
+  <link rel="stylesheet" href="/css/chat.css?v=20261227-etiquetas-acesso">
   <link rel="stylesheet" href="/vendor/cropper.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
@@ -643,6 +643,32 @@
                   <i class="fas fa-external-link-alt"></i> Ver Classificados
                 </button>
               </div>
+            </div>
+            <div class="summary-card" style="background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro); padding: 16px; box-shadow: var(--shadow-retro-sm); grid-column: 1 / -1;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+                <h3 style="margin: 0; font-size: 16px; font-weight: 900; color: var(--text-main);"><i class="fas fa-chart-column" style="color: #f59e0b;"></i> Zinthos coletados</h3>
+                <span class="badge-tag" id="zinthos-history-total-badge" style="background: #f59e0b; color: #fff; font-weight: 800;">--</span>
+              </div>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
+                <div id="zinthos-history-range-pills" style="display: flex; gap: 6px;">
+                  <button type="button" class="btn-retro btn-sm" data-zh-range="7d" onclick="setZinthosHistoryRange('7d')">7 dias</button>
+                  <button type="button" class="btn-retro btn-sm" data-zh-range="30d" onclick="setZinthosHistoryRange('30d')">30 dias</button>
+                  <button type="button" class="btn-retro btn-sm" data-zh-range="90d" onclick="setZinthosHistoryRange('90d')">90 dias</button>
+                </div>
+                <select id="zinthos-history-source" class="retro-select" onchange="setZinthosHistorySource(this.value)" aria-label="Fonte dos Zinthos">
+                  <option value="all">Todas as fontes</option>
+                  <option value="daily">Diário (!mu-diario)</option>
+                  <option value="roll">Rolls (mineração)</option>
+                  <option value="divorce">Divórcios</option>
+                  <option value="event">Eventos</option>
+                  <option value="bonus">Bônus (wishlist/soulmate)</option>
+                  <option value="grant">Prêmios &amp; bônus admin (pesca/slots/doador)</option>
+                  <option value="sale">Vendas (mercado)</option>
+                </select>
+              </div>
+              <div id="zinthos-history-stats" style="display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; color: var(--text-muted); font-weight: 700;"></div>
+              <div id="zinthos-history-loading" style="padding: 16px; text-align: center; color: var(--text-muted);">Carregando histórico...</div>
+              <div id="zinthos-history-chart"></div>
             </div>
 
           </div>
@@ -2018,6 +2044,7 @@
         <div id="waifu-preview-series" style="font-size: 13px; color: var(--text-muted); font-weight: 600; margin-bottom: 4px;"></div>
         <div id="waifu-preview-gender" style="font-size: 12px; font-weight: 700; margin-bottom: 4px;"></div>
         <div id="waifu-preview-rarity" style="font-size: 12px; font-weight: 800; margin-bottom: 8px;"></div>
+        <div id="waifu-preview-divorce" style="font-size: 12px; color: var(--text-muted); font-weight: 700; margin-bottom: 8px; display: none;"></div>
         <div id="waifu-preview-marriage-line" style="font-size: 13px; font-weight: 700; margin-bottom: 8px;"></div>
 
         <!-- Linha de Métricas & Interação Rápida -->
@@ -2795,6 +2822,6 @@
   <script src="/js/suggestion-modal.js?v=20261223-rank-mudae-sugestao"></script>
   <script src="/js/user.js?v=20261227-refresh-casados"></script>
   <script src="/js/shop.js?v=20261222-bulk-borders"></script>
-  <script src="/js/chat.js?v=20261220-chat-scroll"></script>
+  <script src="/js/chat.js?v=20261227-badge-comunidade"></script>
 </body>
 </html>
