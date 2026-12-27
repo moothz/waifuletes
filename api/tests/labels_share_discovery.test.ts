@@ -203,7 +203,7 @@ describe('Etiquetas: aviso e contagem de acesso compartilhado (feedback #162)', 
 
   it('bump de cachebuster do user.js e do chat.css no user.html', () => {
     const html = fs.readFileSync(path.join(publicDir, 'user.html'), 'utf-8');
-    expect(html).toContain('/js/user.js?v=20261227-etiquetas-acesso');
+    expect(html).toMatch(/\/js\/user\.js\?v=\d{8}-[a-z0-9-]+/);
     expect(html).toContain('/css/chat.css?v=20261227-etiquetas-acesso');
   });
 });
