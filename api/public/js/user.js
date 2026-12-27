@@ -11078,7 +11078,12 @@ async function applyLabelToUser(targetPublicId, labelId) {
   if (!targetPublicId || !labelId || !userSessionToken || !userPublicId) return;
   const res = await Api.post(`${labelsApiBase()}/assign?token=${encodeURIComponent(userSessionToken)}`, { token: userSessionToken, targetPublicId, labelId });
   if (res?.success) {
-    Api.showToast('Etiqueta aplicada!', '🏷️');
+    const appliedLabel = res?.data?.label || (userLabelsCache.labels || []).find(l => l.id === labelId);
+    if (appliedLabel && !appliedLabel.canViewPrivateHarem) {
+      Api.showToast('Etiqueta aplicada, mas ela não compartilha: quem tem ela não vê seu harém privado. Ligue o olho da etiqueta para liberar o acesso.', '👁️');
+    } else {
+      Api.showToast('Etiqueta aplicada!', '🏷️');
+    }
     hideLabelsSearchResults();
     const searchInput = document.getElementById('labels-search-input');
     if (searchInput) searchInput.value = '';
@@ -11130,7 +11135,7 @@ async function searchUsersForLabels(query) {
     box.innerHTML = users.map(u => {
       const current = assignedByTarget.get(u.publicId);
       const optionsHtml = labels.length
-        ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')
+        ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}${l.canViewPrivateHarem ? ' 👁️' : ''}</option>`).join('')
         : '<option value="">sem etiquetas</option>';
       return `<div class="labels-search-result" data-target="${escapeHtml(u.publicId)}">
         <span class="labels-search-result-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}<span class="labels-harem-count">(💍${Number(u.haremCount || 0)})</span></span>
@@ -11181,6 +11186,8 @@ function renderUserLabels() {
 
   const labels = userLabelsCache.labels || [];
   const assignments = userLabelsCache.assignments || [];
+  const assignmentsByLabel = new Map();
+  for (const a of assignments) assignmentsByLabel.set(a.labelId, (assignmentsByLabel.get(a.labelId) || 0) + 1);
   counter.textContent = `${labels.length}/${LABELS_MAX}`;
 
   if (labels.length === 0) {
@@ -11198,6 +11205,11 @@ function renderUserLabels() {
       return `<div class="labels-row" data-label-id="${escapeHtml(l.id)}">
         <span class="labels-swatch" style="background: ${escapeHtml(l.color)};"></span>
         <span class="labels-row-name" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>
+        ${l.canViewPrivateHarem
+          ? `<span class="labels-share-count is-on" title="Visualizadores com acesso ao seu harém privado">👁️ ${assignmentsByLabel.get(l.id) || 0} com acesso</span>`
+          : (assignmentsByLabel.get(l.id) || 0) > 0
+            ? `<span class="labels-share-count is-off" title="Atribuídos, mas sem acesso ao seu harém privado: ligue o olho para liberar">🚫 ${assignmentsByLabel.get(l.id)} sem acesso</span>`
+            : ''}
         <button type="button" class="btn-retro btn-sm labels-share-toggle ${l.canViewPrivateHarem ? 'is-on' : ''}" data-action="labels-toggle-share" data-can-view="${l.canViewPrivateHarem ? '1' : '0'}" aria-pressed="${l.canViewPrivateHarem ? 'true' : 'false'}" title="${l.canViewPrivateHarem ? 'Compartilhada: quem tem esta etiqueta vê seu harém mesmo privado — clique para desligar' : 'Privada: clique para quem tem esta etiqueta ver seu harém mesmo privado'}"><i class="fas ${l.canViewPrivateHarem ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-edit" title="Renomear/recolorar"><i class="fas fa-pen"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-delete" title="Apagar etiqueta"><i class="fas fa-trash"></i></button>
@@ -11222,6 +11234,7 @@ function renderUserLabels() {
     assigned.innerHTML = assignments.map(a => `
       <div class="labels-row" data-target="${escapeHtml(a.targetPublicId)}">
         <span class="labels-row-name" title="${escapeHtml(a.targetName)}">${escapeHtml(a.targetName)}<span class="labels-harem-count">(💍${Number(a.targetHaremCount || 0)})</span></span>
+        <span class="labels-access-indicator ${a.label.canViewPrivateHarem ? 'is-on' : 'is-off'}" title="${a.label.canViewPrivateHarem ? 'Vê seu harém privado (olho da etiqueta ligado)' : 'Não vê seu harém privado (olho da etiqueta desligado)'}">${a.label.canViewPrivateHarem ? '👁️' : '🚫'}</span>
         <select class="labels-select labels-badge-select" style="background: ${escapeHtml(a.label.color)};" title="Trocar etiqueta aplicada">
           ${labels.map(l => `<option value="${escapeHtml(l.id)}" ${l.id === a.labelId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}
         </select>
