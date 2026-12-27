@@ -36,6 +36,14 @@ const envSchema = z.object({
   DAILY_RESET_HOUR_UTC: z.coerce.number().default(7), // 07:00 UTC = 04:00 BRT (Horário de Brasília)
   DAILY_RESET_MINUTE_UTC: z.coerce.number().default(0),
   CLAIM_LOCK_SECONDS: z.coerce.number().default(300), // 5 min
+  // Piso anti-spam do roll do Waifinder web: intervalo mínimo entre rolls do
+  // mesmo usuário (mutex Redis single-flight continua valendo; o piso só
+  // segura o lock depois que o handler termina). 150ms mantém rajadas fora
+  // sem travar lotes x3/x6/x9 como os 400ms antigos faziam.
+  WAIFINDER_ROLL_MIN_INTERVAL_MS: z.coerce.number().int().min(0).max(2000).default(150),
+  // TTL do lock single-flight do roll do Waifinder (teto de crash do handler;
+  // o piso acima é quem define o intervalo real entre rolls bem-sucedidos).
+  WAIFINDER_ROLL_LOCK_PX: z.coerce.number().int().min(200).max(10000).default(1000),
   // Janela (em dias) para re-cobiçar um personagem cujo dono ignorou a cobiçada (sugestão pediu 3 a 4 dias)
   COVET_IGNORED_RETRY_DAYS: z.coerce.number().min(1).default(4),
 

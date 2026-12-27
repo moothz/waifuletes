@@ -1829,7 +1829,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         async () => {
           // Mutex single-flight para impedir cliques simultâneos ou scripts concorrentes
           const lockKey = `waifinder:roll:lock:${userId}`;
-          const acquired = await fastify.redis.set(lockKey, '1', 'PX', 1500, 'NX');
+          const acquired = await fastify.redis.set(lockKey, '1', 'PX', config.WAIFINDER_ROLL_LOCK_PX, 'NX');
           if (!acquired) {
             return reply.status(429).send({
               success: false,
@@ -2028,9 +2028,11 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             }
             throw err;
           } finally {
-            // Garante intervalo mínimo de ~400ms entre rolls do mesmo usuário para evitar rajadas
+            // Intervalo mínimo entre rolls do mesmo usuário (configurável;
+            // o mutex single-flight acima continua sendo a proteção real
+            // contra concorrência — este piso só evita rajadas seguidas).
             const elapsed = Date.now() - startedAt;
-            const remainingLockMs = Math.max(0, 400 - elapsed);
+            const remainingLockMs = Math.max(0, config.WAIFINDER_ROLL_MIN_INTERVAL_MS - elapsed);
             if (remainingLockMs > 0) {
               await fastify.redis.pexpire(lockKey, remainingLockMs).catch(() => {});
             } else {

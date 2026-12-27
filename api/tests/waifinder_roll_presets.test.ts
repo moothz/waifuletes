@@ -285,6 +285,38 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(calls()).toBe(4); // 3 rolls + 1 retry do 429, sem abortar o lote
   });
 
+  // --- Piso/retry do lote (feedback #159) ---
+  it('retry do 429 usa backoff acima do piso de 150ms do servidor (200ms)', () => {
+    const { W } = loadWaifinder();
+    expect(W.ROLL_IN_PROGRESS_RETRY_DELAY_MS).toBe(200);
+    expect(W.ROLL_IN_PROGRESS_RETRY_DELAY_MS).toBeGreaterThan(150);
+  });
+
+  it('performRealRoll registra lastRollTiming separando fetch de retries', async () => {
+    const { W, context } = loadWaifinder();
+    stubRealRollSurface(W);
+    queueFetch(context, [lock429, { status: 200, body: successBody }]);
+    await expect(W.performRealRoll('left')).resolves.toBe(true);
+    expect(W.lastRollTiming).toMatchObject({ retries: 1 });
+    expect(W.lastRollTiming.fetchMs).toBeGreaterThanOrEqual(0);
+    expect(W.lastRollTiming.totalMs).toBeGreaterThanOrEqual(W.lastRollTiming.fetchMs);
+  });
+
+  it('performRollBatch registra lastBatchTiming com count e média', async () => {
+    const { W, context } = loadWaifinder();
+    stubRealRollSurface(W);
+    W.rollPreset = 3;
+    queueFetch(context, [
+      { status: 200, body: successBody }, { status: 200, body: successBody },
+      { status: 200, body: successBody },
+    ]);
+    await expect(W.performRollBatch('left')).resolves.toBe(true);
+    expect(W.lastBatchTiming.count).toBe(3);
+    expect(W.lastBatchTiming.totalMs).toBeGreaterThanOrEqual(0);
+    expect(W.lastBatchTiming.avgMs).toBeGreaterThanOrEqual(0);
+    expect(W.lastBatchTiming.lastRoll).toBe(W.lastRollTiming);
+  });
+
   // --- Preservação do histórico em lotes x9 (feedback #146) ---
   // O servidor mantém um lock Redis por personagem; o sumiço era do registro
   // do cliente. Estes testes NÃO stubam pruneExpiredRollHistory/saveRollHistory:
@@ -420,7 +452,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261225-history-scroll-148');
+    expect(html).toContain('?v=20261227-roll-piso-150');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
