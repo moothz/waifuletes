@@ -420,7 +420,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261225-history-scroll-148');
+    expect(html).toContain('?v=20261227-historico-raridade');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
@@ -473,6 +473,69 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     W.renderRollHistoryList({ animate: false });
     // c-5 deve voltar ao mesmo lugar visual: scrollTop = 4 * 40 = 160 (não 200 nem 0)
     expect(nextList.scrollTop).toBe(160);
+  });
+
+  // feedback #160: histórico ordenado por raridade, desempate por expiração
+  it('getMarriableHistory ordena por raridade desc e expiração asc dentro da raridade', () => {
+    const { W } = loadWaifinder();
+    const now = Date.now();
+    const entry = (id: string, baseRarity: string, expiresIn: number) => ({
+      character: { id, name: id, baseRarity, imageUrl: '' },
+      available: true,
+      _expiresAtMs: now + expiresIn,
+    });
+    W.rollHistory = [
+      entry('c-common-early', 'COMMON', 60_000),
+      entry('c-epic-late', 'EPIC', 240_000),
+      entry('c-legendary-late', 'LEGENDARY', 280_000),
+      entry('c-rare', 'RARE', 30_000),
+      entry('c-epic-early', 'EPIC', 120_000),
+      entry('c-uncommon', 'UNCOMMON', 10_000),
+      entry('c-unknown', 'DESCONHECIDA', 20_000), // peso de COMMON
+    ];
+    expect(W.getMarriableHistory().map((e: any) => e.character.id)).toEqual([
+      'c-legendary-late', 'c-epic-early', 'c-epic-late', 'c-rare',
+      'c-uncommon', 'c-unknown', 'c-common-early',
+    ]);
+  });
+
+  it('renderRollHistoryList marca is-epic/is-legendary e CSS tem glow dourado', () => {
+    const { W, getEl } = loadWaifinder();
+    const now = Date.now();
+    const entry = (id: string, baseRarity: string) => ({
+      character: { id, name: id, baseRarity, imageUrl: '' },
+      available: true,
+      _expiresAtMs: now + 300_000,
+    });
+    W.rollHistory = [entry('c-common', 'COMMON'), entry('c-epic', 'EPIC'), entry('c-legendary', 'LEGENDARY')];
+    W.getHistoryHideOnCd = () => false;
+    W.claimCooldownText = () => '';
+    W.formatCardImg = (u: string) => u;
+    W.activeRoll = null;
+    const deck: any = getEl('waifinder-deck');
+    deck.querySelectorAll = () => [];
+    deck.querySelector = () => null;
+
+    W.renderRollHistoryList({ animate: false });
+    const html: string = deck.innerHTML;
+    // Ordem no HTML renderizado segue a raridade, não a ordem de inserção
+    expect(html.indexOf('data-char-id="c-legendary"')).toBeLessThan(html.indexOf('data-char-id="c-epic"'));
+    expect(html.indexOf('data-char-id="c-epic"')).toBeLessThan(html.indexOf('data-char-id="c-common"'));
+    const legendaryRow = html.slice(html.indexOf('data-char-id="c-legendary"') - 120, html.indexOf('data-char-id="c-legendary"'));
+    const epicRow = html.slice(html.indexOf('data-char-id="c-epic"') - 120, html.indexOf('data-char-id="c-epic"'));
+    const commonRow = html.slice(html.indexOf('data-char-id="c-common"') - 120, html.indexOf('data-char-id="c-common"'));
+    expect(legendaryRow).toContain('is-legendary');
+    expect(epicRow).toContain('is-epic');
+    expect(commonRow).not.toContain('is-epic');
+    expect(commonRow).not.toContain('is-legendary');
+
+    const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
+    expect(css).toContain('.waifinder-history-row.is-epic');
+    expect(css).toContain('.waifinder-history-row.is-legendary');
+    expect(css).toContain('rgba(250, 204, 21');
+    const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
+    expect(page).toContain('/css/waifinder.css?v=20261227-historico-raridade');
+    expect(page).toContain('/js/waifinder.js?v=20261227-historico-raridade');
   });
 
   it('capture/apply de scroll: sem rolagem não ancora; sem rects, clampa ao scrollHeight', () => {

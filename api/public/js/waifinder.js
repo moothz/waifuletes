@@ -9,6 +9,14 @@ const RARITY_MAP = {
   MYTHIC:    { label: '🔮 Mítico', plural: 'Míticos',  color: '#facc15', bg: 'linear-gradient(135deg, #581c87, #3b0764)', class: 'rarity-mythic' }
 };
 
+// Peso de raridade para ordenar o histórico: maior raridade primeiro (feedback #160).
+const RARITY_WEIGHT = { COMMON: 0, UNCOMMON: 1, RARE: 2, EPIC: 3, LEGENDARY: 4, MYTHIC: 5 };
+
+function rarityWeightOf(character) {
+  const key = String((character && (character.baseRarity || character.rarity)) || 'COMMON').toUpperCase();
+  return RARITY_WEIGHT[key] ?? RARITY_WEIGHT.COMMON;
+}
+
 // Presets de roll do botão 🎲 (feedback #117): o clique faz N rolls sequenciais.
 const ROLL_PRESETS = [1, 3, 6, 9];
 const ROLL_PRESET_STORAGE_KEY = 'waifinder_roll_preset';
@@ -648,7 +656,7 @@ const Waifinder = {
     return this.isRarityClaimCdActive(ch.baseRarity || ch.rarity || 'COMMON');
   },
 
-  /** Rolls ainda livres para casar (dentro da janela), o que expira primeiro no topo. */
+  /** Rolls ainda livres para casar: maior raridade primeiro, expiração crescente dentro da mesma raridade. */
   getMarriableHistory() {
     const now = Date.now();
     return this.rollHistory
@@ -658,7 +666,9 @@ const Waifinder = {
         if (entry.instantMarriage || entry.marriedJustNow) return false;
         return Number(entry._expiresAtMs) > now;
       })
-      .sort((a, b) => Number(a._expiresAtMs) - Number(b._expiresAtMs));
+      .sort((a, b) =>
+        rarityWeightOf(b.character) - rarityWeightOf(a.character)
+        || Number(a._expiresAtMs) - Number(b._expiresAtMs));
   },
 
   /** Quantos rolls ainda livres para casar a pessoa perderia saindo da página agora. */
@@ -1068,8 +1078,9 @@ const Waifinder = {
       const img = this.formatCardImg((ch.imageUrls && ch.imageUrls[0]) || ch.imageUrl || '', ch.id);
       const cd = this.claimCooldownText(rarityKey);
       const isCurrent = this.activeRoll && this.activeRoll.character?.id === ch.id;
+      const highlightClass = rarityKey === 'EPIC' ? ' is-epic' : rarityKey === 'LEGENDARY' ? ' is-legendary' : '';
       return `
-        <button type="button" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
+        <button type="button" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}${highlightClass}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
           <img class="waifinder-history-img" src="${Api.escapeHtml(img)}" alt="${Api.escapeHtml(ch.name)}" loading="lazy" draggable="false" onerror="window.handleImgError(this)">
           <span class="waifinder-history-info">
             <span class="waifinder-history-name">${Api.escapeHtml(ch.name)}</span>
