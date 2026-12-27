@@ -56,6 +56,7 @@ import {
 } from '../../utils/waifinderHelpers.js';
 import { withBusinessSpan, userIdAttr, setAttrs, setOutcome, reasonFromCode } from '../../telemetry.js';
 import { Rarity, Gender, NotificationType } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 interface RavenaBotHealth {
   id: string;
@@ -1828,7 +1829,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         async () => {
           // Mutex single-flight para impedir cliques simultâneos ou scripts concorrentes
           const lockKey = `waifinder:roll:lock:${userId}`;
-          const acquired = await fastify.redis.set(lockKey, '1', 'PX', 1500, 'NX');
+          const acquired = await fastify.redis.set(lockKey, '1', 'PX', config.WAIFINDER_ROLL_LOCK_PX, 'NX');
           if (!acquired) {
             return reply.status(429).send({
               success: false,
@@ -2027,9 +2028,11 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             }
             throw err;
           } finally {
-            // Garante intervalo mínimo de ~400ms entre rolls do mesmo usuário para evitar rajadas
+            // Intervalo mínimo entre rolls do mesmo usuário (configurável;
+            // o mutex single-flight acima continua sendo a proteção real
+            // contra concorrência — este piso só evita rajadas seguidas).
             const elapsed = Date.now() - startedAt;
-            const remainingLockMs = Math.max(0, 400 - elapsed);
+            const remainingLockMs = Math.max(0, config.WAIFINDER_ROLL_MIN_INTERVAL_MS - elapsed);
             if (remainingLockMs > 0) {
               await fastify.redis.pexpire(lockKey, remainingLockMs).catch(() => {});
             } else {
@@ -2797,6 +2800,145 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               hostingBonusPercents: DAILY_HOSTING_BONUS_PERCENT,
             },
           },
+        },
+      });
+    },
+  });
+
+
+  /**
+   * Histórico diário de Zinthos coletados (feedback #156) — série temporal para
+   * a aba Resumo do harém web. "Coletado" = ganho elegível (amount > 0), com a
+   * mesma allowlist do ranking de ganhos (computeEarnedLeaderboard):
+   * DAILY_REWARD, ROLL_CRYSTAL, DIVORCE, EVENT_REWARD, WISHLIST_BONUS,
+   * SOULMATE_BONUS e ADMIN_GRANT só de donor_bonus/slots_prize/
+   * report_removal_compensation. MARKET_TRADE é giro, não criação de moeda, e
+   * só entra quando source=sale é pedido explicitamente. Dias em BRT
+   * (America/Sao_Paulo), zero-fill, teto de 90 dias — um único usuário, sem
+   * tabela/cache novo. Rota separada do /summary para trocar de filtro sem
+   * rebuscar o resumo inteiro.
+   */
+  const ZINTHOS_HISTORY_DAYS: Record<string, number> = { '7d': 7, '30d': 30, '90d': 90 };
+  const ZINTHOS_HISTORY_SOURCES = ['all', 'daily', 'roll', 'divorce', 'event', 'bonus', 'grant', 'sale'] as const;
+  type ZinthosHistorySource = (typeof ZINTHOS_HISTORY_SOURCES)[number];
+
+  const zinhtosHistoryAdminGrantPredicate = Prisma.sql`(
+    t.reason = 'ADMIN_GRANT'::"KakeraReason"
+    AND lower(COALESCE(
+      NULLIF(CASE WHEN jsonb_typeof(t.metadata->'reason') = 'string' THEN t.metadata->>'reason' END, ''),
+      CASE WHEN jsonb_typeof(t.metadata->'source') = 'string' THEN t.metadata->>'source' END,
+      ''
+    )) IN ('donor_bonus', 'slots_prize', 'fishing_prize', 'report_removal_compensation')
+  )`;
+  const zinhtosHistoryEligiblePredicate = Prisma.sql`(
+    t.reason IN (
+      'DAILY_REWARD'::"KakeraReason",
+      'ROLL_CRYSTAL'::"KakeraReason",
+      'DIVORCE'::"KakeraReason",
+      'EVENT_REWARD'::"KakeraReason",
+      'WISHLIST_BONUS'::"KakeraReason",
+      'SOULMATE_BONUS'::"KakeraReason"
+    )
+    OR ${zinhtosHistoryAdminGrantPredicate}
+  )`;
+  const zinhtosHistorySourcePredicate = (source: ZinthosHistorySource): Prisma.Sql => {
+    switch (source) {
+      case 'daily': return Prisma.sql`t.reason = 'DAILY_REWARD'::"KakeraReason"`;
+      case 'roll': return Prisma.sql`t.reason = 'ROLL_CRYSTAL'::"KakeraReason"`;
+      case 'divorce': return Prisma.sql`t.reason = 'DIVORCE'::"KakeraReason"`;
+      case 'event': return Prisma.sql`t.reason = 'EVENT_REWARD'::"KakeraReason"`;
+      case 'bonus': return Prisma.sql`t.reason IN ('WISHLIST_BONUS'::"KakeraReason", 'SOULMATE_BONUS'::"KakeraReason")`;
+      case 'grant': return zinhtosHistoryAdminGrantPredicate;
+      case 'sale': return Prisma.sql`t.reason = 'MARKET_TRADE'::"KakeraReason"`;
+      default: return zinhtosHistoryEligiblePredicate;
+    }
+  };
+
+  fastify.get('/api/web/user/:publicId/zinthos-history', {
+    schema: {
+      description: 'Histórico diário de Zinthos coletados (ganhos elegíveis) nos últimos 7/30/90 dias, por dia em BRT, com filtro de fonte',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+      },
+      querystring: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          range: { type: 'string', enum: ['7d', '30d', '90d'], default: '7d' },
+          source: { type: 'string', enum: [...ZINTHOS_HISTORY_SOURCES], default: 'all' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token, range = '7d', source = 'all' } = request.query as {
+        token: string;
+        range?: string;
+        source?: ZinthosHistorySource;
+      };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' },
+        });
+      }
+
+      const daysCount = ZINTHOS_HISTORY_DAYS[range] ?? 7;
+      const sourceFilter: ZinthosHistorySource = (ZINTHOS_HISTORY_SOURCES as readonly string[]).includes(source)
+        ? source
+        : 'all';
+
+      const rows = await fastify.prisma.$queryRaw<Array<{ date: string; total: bigint | number }>>`
+        SELECT
+          to_char(day, 'YYYY-MM-DD') AS date,
+          COALESCE(SUM(t.amount), 0)::bigint AS total
+        FROM generate_series(
+          date_trunc('day', NOW() AT TIME ZONE 'America/Sao_Paulo') - (${daysCount} - 1) * interval '1 day',
+          date_trunc('day', NOW() AT TIME ZONE 'America/Sao_Paulo'),
+          interval '1 day'
+        ) AS day
+        LEFT JOIN kakera_transactions t
+          ON t."userId" = ${session.userId}
+          AND t.amount > 0
+          AND (t."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo') >= day
+          AND (t."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo') < day + interval '1 day'
+          AND ${zinhtosHistorySourcePredicate(sourceFilter)}
+        GROUP BY day
+        ORDER BY day ASC
+      `;
+
+      const days = rows.map((r) => ({ date: r.date, total: Number(r.total) }));
+      const total = days.reduce((acc, d) => acc + d.total, 0);
+      const peak = days.reduce(
+        (best, d) => (d.total > best.total ? d : best),
+        days[days.length - 1] ?? { date: '', total: 0 },
+      );
+
+      setAttrs({
+        'waifu.user.id': userIdAttr(session.userId),
+        'waifu.zinthos_history.range': range,
+        'waifu.zinthos_history.source': sourceFilter,
+        'waifu.zinthos_history.total': total,
+      });
+
+      return reply.send({
+        success: true,
+        data: {
+          range,
+          source: sourceFilter,
+          days,
+          total,
+          averagePerDay: Number((total / Math.max(1, days.length)).toFixed(2)),
+          peak,
         },
       });
     },

@@ -280,6 +280,26 @@ export class ChatService {
     return { createdAt: { gte: new Date(t - CHAT_LIMITS.overlapMs) } };
   }
 
+  /** Filtro de paginacao para tras: mensagens estritamente anteriores ao cursor (createdAt, id). */
+  private beforeFilter(before?: string, beforeId?: string) {
+    if (!before) return {};
+    const t = new Date(before).getTime();
+    if (!Number.isFinite(t)) return {};
+    const at = new Date(t);
+    return {
+      OR: [{ createdAt: { lt: at } }, ...(beforeId ? [{ createdAt: at, id: { lt: beforeId } }] : [])],
+    };
+  }
+
+  /** Lote vindo em ordem desc: corta o sentinela de hasMore e devolve ascendente com o cursor do mais antigo. */
+  private olderPage<T extends { id: string; createdAt: Date }>(rows: T[]) {
+    const hasMore = rows.length > CHAT_LIMITS.pageSize;
+    const page = hasMore ? rows.slice(0, CHAT_LIMITS.pageSize) : rows;
+    page.reverse();
+    const oldest = page.length ? { createdAt: page[0].createdAt.toISOString(), id: page[0].id } : null;
+    return { messages: page, hasMore, oldest };
+  }
+
   async listThreads(meId: string) {
     const threads = await this.prisma.chatThread.findMany({
       where: { OR: [{ userLowId: meId }, { userHighId: meId }] },
@@ -329,7 +349,7 @@ export class ChatService {
     };
   }
 
-  async getConversation(meId: string, peerPublicId: string, since?: string) {
+  async getConversation(meId: string, peerPublicId: string, since?: string, before?: string, beforeId?: string) {
     const peer = await this.findPeer(meId, peerPublicId);
     const [thread, flags] = await Promise.all([
       this.prisma.chatThread.findUnique({ where: { userLowId_userHighId: this.pair(meId, peer.id) } }),
@@ -338,14 +358,25 @@ export class ChatService {
     const state = this.stateOf(thread, meId);
 
     let messages: ChatMessage[] = [];
+    let hasMore = false;
+    let oldest: { createdAt: string; id: string } | null = null;
     if (thread) {
-      messages = await this.prisma.chatMessage.findMany({
-        where: { threadId: thread.id, ...this.sinceFilter(since) },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: CHAT_LIMITS.pageSize,
-      });
-      messages.reverse();
-      if (messages.some((m) => m.authorId === peer.id && !m.readAt)) {
+      const older = before
+        ? await this.prisma.chatMessage.findMany({
+            where: { threadId: thread.id, ...this.beforeFilter(before, beforeId) },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: CHAT_LIMITS.pageSize + 1,
+          })
+        : await this.prisma.chatMessage.findMany({
+            where: { threadId: thread.id, ...this.sinceFilter(since) },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: CHAT_LIMITS.pageSize + 1,
+          });
+      const page = this.olderPage(older);
+      messages = page.messages;
+      hasMore = page.hasMore;
+      oldest = page.oldest;
+      if (!before && messages.some((m) => m.authorId === peer.id && !m.readAt)) {
         await this.prisma.chatMessage.updateMany({
           where: { threadId: thread.id, authorId: peer.id, readAt: null },
           data: { readAt: new Date() },
@@ -359,6 +390,8 @@ export class ChatService {
       blockedByMe: flags.blockedByMe,
       canSend: !flags.blockedByMe && !flags.blockedMe && (state === 'none' || state === 'active'),
       messages: messages.map((m) => this.toWire(m, meId)),
+      hasMore,
+      oldest,
       ...(await this.resolveRefs(messages)),
     };
   }
@@ -475,26 +508,29 @@ export class ChatService {
     });
   }
 
-  async getPublicRoom(meId: string, since?: string) {
+  async getPublicRoom(meId: string, since?: string, before?: string, beforeId?: string) {
     const blocked = await this.prisma.chatBlock.findMany({ where: { blockerId: meId }, select: { blockedId: true } });
     const blockedIds = blocked.map((b) => b.blockedId);
-    const messages = await this.prisma.chatMessage.findMany({
+    const rows = await this.prisma.chatMessage.findMany({
       where: {
         threadId: null,
-        ...this.sinceFilter(since),
+        ...(before ? this.beforeFilter(before, beforeId) : this.sinceFilter(since)),
         ...(blockedIds.length ? { authorId: { notIn: blockedIds } } : {}),
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: CHAT_LIMITS.pageSize,
+      take: CHAT_LIMITS.pageSize + 1,
       include: { author: { select: { publicId: true, name: true } } },
     });
-    messages.reverse();
+    const page = this.olderPage(rows);
+    const messages = page.messages;
 
     return {
       messages: messages.map((m) => ({
         ...this.toWire(m, meId),
         author: { publicId: m.author.publicId, name: m.author.name } as PublicPerson,
       })),
+      hasMore: page.hasMore,
+      oldest: page.oldest,
       ...(await this.resolveRefs(messages)),
     };
   }
