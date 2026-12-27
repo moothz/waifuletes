@@ -744,6 +744,16 @@ function setupEventListeners() {
     });
   }
 
+  const btnRefreshHaremMarried = document.getElementById('btn-refresh-harem-married');
+  if (btnRefreshHaremMarried) {
+    btnRefreshHaremMarried.addEventListener('click', () => { refreshMarriedHarem(); });
+  }
+
+  const btnRefreshPublicHarem = document.getElementById('btn-refresh-public-harem');
+  if (btnRefreshPublicHarem) {
+    btnRefreshPublicHarem.addEventListener('click', () => { refreshPublicHarem(); });
+  }
+
   // Busca do Harém Público
   let publicHaremSearchTimer = null;
   const publicHaremSearchInput = document.getElementById('public-harem-search-input');
@@ -1269,6 +1279,34 @@ async function refreshOwnerHeavyData() {
       ownerHeavyRefreshPending = false;
       ownerHeavyRefreshTimer = setTimeout(() => { refreshOwnerHeavyData(); }, 1500);
     }
+  }
+}
+
+async function refreshMarriedHarem() {
+  const btn = document.getElementById('btn-refresh-harem-married');
+  if (btn) btn.disabled = true;
+  try {
+    await refreshOwnerHeavyData();
+  } catch (err) {
+    if (typeof Api !== 'undefined' && typeof Api.showToast === 'function') {
+      Api.showToast('Não foi possível atualizar o harém. Tente de novo.', '⚠️');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function refreshPublicHarem() {
+  const btn = document.getElementById('btn-refresh-public-harem');
+  if (btn) btn.disabled = true;
+  try {
+    await loadUserData();
+  } catch (err) {
+    if (typeof Api !== 'undefined' && typeof Api.showToast === 'function') {
+      Api.showToast('Não foi possível atualizar o harém. Tente de novo.', '⚠️');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -5941,6 +5979,16 @@ async function openWaifuPreview(charId, charName, charImg, series, rarity, gende
   };
 
   document.getElementById('waifu-preview-name').textContent = cName;
+  const previewDivorceEl = document.getElementById('waifu-preview-divorce');
+  if (previewDivorceEl) {
+    const previewDivorcePrice = Number(fullChar?.divorcePrice);
+    if (Number.isFinite(previewDivorcePrice) && previewDivorcePrice > 0 && !isMythic) {
+      previewDivorceEl.textContent = `💔 Divórcio (referência, ${Number(fullChar?.divorcePriceKeys) || 1} chave): ${previewDivorcePrice.toLocaleString('pt-BR')} Zinthos`;
+      previewDivorceEl.style.display = 'block';
+    } else {
+      previewDivorceEl.style.display = 'none';
+    }
+  }
   const previewSeriesEl = document.getElementById('waifu-preview-series');
   if (previewSeriesEl) {
     previewSeriesEl.innerHTML = cSeries ? `Série: ${renderSeriesFilterLinkHtml(cSeries, '')}` : '';
@@ -6424,6 +6472,13 @@ function activateSubTab(subtabsContainerId, subtabId, updateHash = true) {
     else if (subtabId === 'subtab-market-my-listings') updateUrlHash('classificados', 'meus-anuncios');
     else if (subtabId === 'subtab-market-sent-offers') updateUrlHash('classificados', 'ofertas-enviadas');
   }
+
+  // Entrar em "Casados" recarrega o harém do dono: casamento/divórcio feito
+  // pelo chat só aparece sem F5. scheduleOwnerHeavyRefresh coalesce com a
+  // carga inicial e respeita inFlight/pending.
+  if (subtabId === 'subtab-harem-married') {
+    scheduleOwnerHeavyRefresh();
+  }
 }
 
 /**
@@ -6786,6 +6841,13 @@ function createMyListingCard(listing) {
 
   const listingAge = formatListingAge(listing.createdAt);
   const ageHtml = listingAge ? listingAge.html : '';
+  const divorcePrice = Number(listing.divorcePrice);
+  const divorceHtml = Number.isFinite(divorcePrice) && divorcePrice > 0
+    ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;" title="Quanto o vendedor receberia ao divorciar, a 100% (sem o limite diário de divórcios dele)">
+        💔 Divórcio (referência 100%): <strong style="color: var(--text-main);">${divorcePrice.toLocaleString('pt-BR')} Zinthos</strong> · 🔑 ${keys}
+      </div>`
+    : '';
+
 
   card.innerHTML = `
     <div class="card-img-wrapper">
@@ -6800,12 +6862,16 @@ function createMyListingCard(listing) {
       <div class="card-name">${escapeHtml(char.name)}</div>
       <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
       ${ageHtml}
+      ${divorceHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 6px 0; border: var(--border-retro);">
         <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
       </div>
       <div class="card-actions" style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
         <button class="btn-retro btn-sm ${offersBtnClass}" style="width: 100%;" data-action="view-offers">
           ${offersBtnText}
+        </button>
+        <button class="btn-retro btn-sm" style="width: 100%;" data-action="edit-listing">
+          <i class="fas fa-pen"></i> Editar Anúncio
         </button>
         <button class="btn-retro btn-sm btn-danger" style="width: 100%;" data-action="cancel-listing">
           <i class="fas fa-times-circle"></i> Cancelar Anúncio
@@ -6820,6 +6886,7 @@ function createMyListingCard(listing) {
   });
   bindDataActions(card, {
     'view-offers': () => openViewOffersModal(listing.id, char.name),
+    'edit-listing': (event, el) => editMyListing(listing.id, listing.interest, el),
     'cancel-listing': (event, el) => cancelMyListing(listing.id, el),
   });
   return card;
@@ -6904,6 +6971,57 @@ async function loadMyListings() {
 // Ids com requisição em andamento (evita duplo envio por clique duplo/reabertura)
 const listingCancelsInFlight = new Set();
 const offerAcceptsInFlight = new Set();
+
+const listingEditsInFlight = new Set();
+
+async function editMyListing(listingId, currentInterest = '', triggerBtn = null) {
+  if (listingEditsInFlight.has(listingId)) return false;
+  const next = await Api.showPrompt({
+    icon: '✏️',
+    title: 'Editar Anúncio',
+    message: 'Edite o texto de “Procura:” do anúncio. As ofertas pendentes dele são mantidas.',
+    inputLabel: 'O que você procura em troca?',
+    placeholder: 'Ex: 500 Zinthos ou um personagem RARE',
+    defaultValue: currentInterest || '',
+    confirmText: 'Salvar Anúncio',
+    confirmClass: 'btn-gold'
+  });
+  if (next === null) return false; // cancelou o modal
+  const interest = (next || '').trim();
+  if (!interest) {
+    Api.showToast('O texto de interesse não pode ficar vazio.', '⚠️');
+    return false;
+  }
+  if (interest.length > 500) {
+    Api.showToast('O texto de interesse deve ter no máximo 500 caracteres.', '⚠️');
+    return false;
+  }
+  listingEditsInFlight.add(listingId);
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const res = await Api.patch(`/api/web/user/${encodeURIComponent(userPublicId)}/market/listings/${encodeURIComponent(listingId)}`, {
+      token: userSessionToken,
+      interest,
+    });
+    if (res.success) {
+      Api.showToast('Anúncio atualizado com sucesso!', '✨');
+      loadMyListings();
+      loadWishlistMarket();
+      loadGlobalMarket();
+      updateMarketPendingBadge();
+      return true;
+    } else {
+      Api.showToast(res.error?.message || 'Falha ao atualizar anúncio.', '❌');
+      return false;
+    }
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao atualizar anúncio.', '❌');
+    return false;
+  } finally {
+    listingEditsInFlight.delete(listingId);
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
 
 async function cancelMyListing(listingId, triggerBtn = null, charName = null) {
   if (listingCancelsInFlight.has(listingId)) return false;
@@ -7438,6 +7556,13 @@ function createMarketListingCard(listing) {
 
   const listingAge = formatListingAge(listing.createdAt);
   const ageHtml = listingAge ? listingAge.html : '';
+  const divorcePrice = Number(listing.divorcePrice);
+  const divorceHtml = Number.isFinite(divorcePrice) && divorcePrice > 0
+    ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;" title="Quanto o vendedor receberia ao divorciar, a 100% (sem o limite diário de divórcios dele)">
+        💔 Divórcio (referência 100%): <strong style="color: var(--text-main);">${divorcePrice.toLocaleString('pt-BR')} Zinthos</strong> · 🔑 ${keys}
+      </div>`
+    : '';
+
 
   card.innerHTML = `
     <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes">
@@ -7456,6 +7581,7 @@ function createMarketListingCard(listing) {
         <i class="fas fa-user-tag"></i> Vendedor: <strong>${escapeHtml(sellerName)}</strong>
       </div>
       ${ageHtml}
+      ${divorceHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 8px 0; border: var(--border-retro); word-break: break-word;">
         <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
       </div>
@@ -9399,7 +9525,7 @@ async function loadRankings(searchTerm = '') {
       resWeekly?.data?.topEarned || [],
       'totalEarned',
       '#9333ea',
-      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nos últimos 7 dias.',
+      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nesta semana.',
     );
 
     // 2. Ranking por Waifus (Harém)
@@ -9561,6 +9687,99 @@ function renderMiningCard(mining) {
   ].join('');
 }
 
+
+let zinthosHistoryRange = '7d';
+let zinthosHistorySource = 'all';
+
+function syncZinthosHistoryRangePills() {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  document.querySelectorAll('[data-zh-range]').forEach((btn) => {
+    btn.style.background = btn.dataset.zhRange === zinthosHistoryRange ? '#f59e0b' : '';
+    btn.style.color = btn.dataset.zhRange === zinthosHistoryRange ? '#fff' : '';
+  });
+}
+
+async function loadZinthosHistory() {
+  const chartEl = document.getElementById('zinthos-history-chart');
+  const loadingEl = document.getElementById('zinthos-history-loading');
+  if (!chartEl) return;
+  syncZinthosHistoryRangePills();
+  if (loadingEl) loadingEl.classList.remove('hidden');
+  try {
+    const params = new URLSearchParams({ range: zinthosHistoryRange, source: zinthosHistorySource });
+    if (userSessionToken) params.set('token', userSessionToken);
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/zinthos-history?${params.toString()}`);
+    if (!res.success) {
+      if (chartEl) chartEl.innerHTML = '<span style="color: #ef4444; font-weight: 800;">Falha ao carregar o histórico de Zinthos.</span>';
+      return;
+    }
+    renderZinthosHistory(res.data);
+  } catch (err) {
+    if (chartEl) chartEl.innerHTML = '<span style="color: #ef4444; font-weight: 800;">Erro ao buscar o histórico de Zinthos.</span>';
+  } finally {
+    if (loadingEl) loadingEl.classList.add('hidden');
+  }
+}
+
+function setZinthosHistoryRange(range) {
+  zinthosHistoryRange = range;
+  syncZinthosHistoryRangePills();
+  loadZinthosHistory();
+}
+
+function setZinthosHistorySource(source) {
+  zinthosHistorySource = source;
+  loadZinthosHistory();
+}
+
+function renderZinthosHistory(data) {
+  const chartEl = document.getElementById('zinthos-history-chart');
+  const statsEl = document.getElementById('zinthos-history-stats');
+  const badge = document.getElementById('zinthos-history-total-badge');
+  if (!chartEl || !data || !Array.isArray(data.days)) return;
+
+  if (badge) badge.textContent = `${Number(data.total || 0).toLocaleString('pt-BR')} Zinthos`;
+  if (statsEl) {
+    const peak = data.peak || { date: '', total: 0 };
+    const peakLabel = peak.date
+      ? `${peak.total.toLocaleString('pt-BR')} em ${peak.date.split('-').reverse().slice(0, 2).join('/')}`
+      : '--';
+    statsEl.innerHTML = `
+      <span>Total: <strong style="color: var(--text-main);">${Number(data.total || 0).toLocaleString('pt-BR')}</strong></span>
+      <span>Média/dia: <strong style="color: var(--text-main);">${Number(data.averagePerDay || 0).toLocaleString('pt-BR')}</strong></span>
+      <span>Pico: <strong style="color: var(--text-main);">${escapeHtml(peakLabel)}</strong></span>`;
+  }
+
+  const days = data.days;
+  if (days.length === 0 || Number(data.total || 0) <= 0) {
+    chartEl.innerHTML = '<span style="color: var(--text-muted);">Nenhum Zinthos coletado neste período/fonte.</span>';
+    return;
+  }
+
+  // Gráfico de barras em SVG puro: zero dependência de biblioteca de chart.
+  const W = 720, H = 220, PAD_L = 8, PAD_R = 8, PAD_T = 18, PAD_B = 26;
+  const plotW = W - PAD_L - PAD_R;
+  const plotH = H - PAD_T - PAD_B;
+  const max = Math.max(...days.map((d) => Number(d.total || 0)), 1);
+  const slot = plotW / days.length;
+  const barW = Math.max(2, Math.min(28, slot * 0.62));
+  const labelStep = Math.max(1, Math.ceil(days.length / 12));
+  const bars = days.map((d, i) => {
+    const v = Number(d.total || 0);
+    const h = Math.round((v / max) * plotH);
+    const x = Math.round(PAD_L + i * slot + (slot - barW) / 2);
+    const y = PAD_T + plotH - h;
+    const label = i % labelStep === 0
+      ? `<text x="${Math.round(PAD_L + i * slot + slot / 2)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-muted)">${escapeHtml(d.date.split('-').reverse().slice(0, 2).join('/'))}</text>`
+      : '';
+    const top = v > 0
+      ? `<text x="${Math.round(x + barW / 2)}" y="${Math.max(10, y - 4)}" text-anchor="middle" font-size="10" font-weight="800" fill="var(--text-main)">${v.toLocaleString('pt-BR')}</text>`
+      : '';
+    return `<rect x="${x}" y="${y}" width="${barW}" height="${h}" fill="#f59e0b" rx="2"><title>${escapeHtml(d.date)}: ${v.toLocaleString('pt-BR')} Zinthos</title></rect>${top}${label}`;
+  }).join('');
+  chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Zinthos coletados por dia">${bars}</svg>`;
+}
+
 function renderHaremSummary(data) {
   if (!data) return;
 
@@ -9569,6 +9788,9 @@ function renderHaremSummary(data) {
 
   // 0.5. Zinthos de Mineração (pool diária de roll)
   renderMiningCard(data.mining);
+
+  // 0.6. Histórico de Zinthos coletados (feedback #156)
+  loadZinthosHistory().catch(() => {});
 
   // 1. Timers de Reset
   startSummaryCountdowns(data.dailyCycle?.secondsUntilReset, data.weeklyCycle?.secondsUntilReset, data.claimCooldowns);
@@ -11085,7 +11307,12 @@ async function applyLabelToUser(targetPublicId, labelId) {
   if (!targetPublicId || !labelId || !userSessionToken || !userPublicId) return;
   const res = await Api.post(`${labelsApiBase()}/assign?token=${encodeURIComponent(userSessionToken)}`, { token: userSessionToken, targetPublicId, labelId });
   if (res?.success) {
-    Api.showToast('Etiqueta aplicada!', '🏷️');
+    const appliedLabel = res?.data?.label || (userLabelsCache.labels || []).find(l => l.id === labelId);
+    if (appliedLabel && !appliedLabel.canViewPrivateHarem) {
+      Api.showToast('Etiqueta aplicada, mas ela não compartilha: quem tem ela não vê seu harém privado. Ligue o olho da etiqueta para liberar o acesso.', '👁️');
+    } else {
+      Api.showToast('Etiqueta aplicada!', '🏷️');
+    }
     hideLabelsSearchResults();
     const searchInput = document.getElementById('labels-search-input');
     if (searchInput) searchInput.value = '';
@@ -11137,7 +11364,7 @@ async function searchUsersForLabels(query) {
     box.innerHTML = users.map(u => {
       const current = assignedByTarget.get(u.publicId);
       const optionsHtml = labels.length
-        ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')
+        ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}${l.canViewPrivateHarem ? ' 👁️' : ''}</option>`).join('')
         : '<option value="">sem etiquetas</option>';
       return `<div class="labels-search-result" data-target="${escapeHtml(u.publicId)}">
         <span class="labels-search-result-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}<span class="labels-harem-count">(💍${Number(u.haremCount || 0)})</span></span>
@@ -11188,6 +11415,8 @@ function renderUserLabels() {
 
   const labels = userLabelsCache.labels || [];
   const assignments = userLabelsCache.assignments || [];
+  const assignmentsByLabel = new Map();
+  for (const a of assignments) assignmentsByLabel.set(a.labelId, (assignmentsByLabel.get(a.labelId) || 0) + 1);
   counter.textContent = `${labels.length}/${LABELS_MAX}`;
 
   if (labels.length === 0) {
@@ -11205,6 +11434,11 @@ function renderUserLabels() {
       return `<div class="labels-row" data-label-id="${escapeHtml(l.id)}">
         <span class="labels-swatch" style="background: ${escapeHtml(l.color)};"></span>
         <span class="labels-row-name" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>
+        ${l.canViewPrivateHarem
+          ? `<span class="labels-share-count is-on" title="Visualizadores com acesso ao seu harém privado">👁️ ${assignmentsByLabel.get(l.id) || 0} com acesso</span>`
+          : (assignmentsByLabel.get(l.id) || 0) > 0
+            ? `<span class="labels-share-count is-off" title="Atribuídos, mas sem acesso ao seu harém privado: ligue o olho para liberar">🚫 ${assignmentsByLabel.get(l.id)} sem acesso</span>`
+            : ''}
         <button type="button" class="btn-retro btn-sm labels-share-toggle ${l.canViewPrivateHarem ? 'is-on' : ''}" data-action="labels-toggle-share" data-can-view="${l.canViewPrivateHarem ? '1' : '0'}" aria-pressed="${l.canViewPrivateHarem ? 'true' : 'false'}" title="${l.canViewPrivateHarem ? 'Compartilhada: quem tem esta etiqueta vê seu harém mesmo privado — clique para desligar' : 'Privada: clique para quem tem esta etiqueta ver seu harém mesmo privado'}"><i class="fas ${l.canViewPrivateHarem ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-edit" title="Renomear/recolorar"><i class="fas fa-pen"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-delete" title="Apagar etiqueta"><i class="fas fa-trash"></i></button>
@@ -11229,6 +11463,7 @@ function renderUserLabels() {
     assigned.innerHTML = assignments.map(a => `
       <div class="labels-row" data-target="${escapeHtml(a.targetPublicId)}">
         <span class="labels-row-name" title="${escapeHtml(a.targetName)}">${escapeHtml(a.targetName)}<span class="labels-harem-count">(💍${Number(a.targetHaremCount || 0)})</span></span>
+        <span class="labels-access-indicator ${a.label.canViewPrivateHarem ? 'is-on' : 'is-off'}" title="${a.label.canViewPrivateHarem ? 'Vê seu harém privado (olho da etiqueta ligado)' : 'Não vê seu harém privado (olho da etiqueta desligado)'}">${a.label.canViewPrivateHarem ? '👁️' : '🚫'}</span>
         <select class="labels-select labels-badge-select" style="background: ${escapeHtml(a.label.color)};" title="Trocar etiqueta aplicada">
           ${labels.map(l => `<option value="${escapeHtml(l.id)}" ${l.id === a.labelId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}
         </select>

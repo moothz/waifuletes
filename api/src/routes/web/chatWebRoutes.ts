@@ -32,7 +32,7 @@ const readQuery = {
   type: 'object',
   additionalProperties: false,
   required: ['token'],
-  properties: { token: tokenString, since: sinceString },
+  properties: { token: tokenString, since: sinceString, before: sinceString, beforeId: idString },
 } as const;
 
 const tokenBody = {
@@ -105,8 +105,8 @@ export const chatWebRoutes: FastifyPluginAsync = async (fastify) => {
     handler: async (request) => {
       const meId = await sessionUserId(request);
       const { peerPublicId } = request.params as { peerPublicId: string };
-      const { since } = request.query as { since?: string };
-      return { success: true, data: await chatService.getConversation(meId, peerPublicId, since) };
+      const { since, before, beforeId } = request.query as { since?: string; before?: string; beforeId?: string };
+      return { success: true, data: await chatService.getConversation(meId, peerPublicId, since, before, beforeId) };
     },
   });
 
@@ -193,8 +193,8 @@ export const chatWebRoutes: FastifyPluginAsync = async (fastify) => {
     },
     handler: async (request) => {
       const meId = await sessionUserId(request);
-      const { since } = request.query as { since?: string };
-      return { success: true, data: await chatService.getPublicRoom(meId, since) };
+      const { since, before, beforeId } = request.query as { since?: string; before?: string; beforeId?: string };
+      return { success: true, data: await chatService.getPublicRoom(meId, since, before, beforeId) };
     },
   });
 
