@@ -36,7 +36,8 @@ export class HaremService {
     limit = 20,
     sort: 'keys' | 'date' | 'date-asc' | 'rarity' = 'keys',
     withoutCollection = false,
-    characterId?: string
+    characterId?: string,
+    includeImages = true
   ) {
     const skip = limit > 0 ? (page - 1) * limit : undefined;
     const take = limit > 0 ? limit : undefined;
@@ -101,7 +102,7 @@ export class HaremService {
     );
 
     const data = entries.map((e) => {
-      const { _count, ...charRest } = e.character;
+      const { _count, imageUrls: _rawImageUrls, ...charRest } = e.character;
       return {
         id: e.id,
         claimedAt: e.claimedAt,
@@ -131,7 +132,11 @@ export class HaremService {
           ...charRest,
           wishlistCount: _count?.wishlists ?? 0,
           imageUrl: this.resolveCardImageUrl(e.character.id, e.character.imageUrls, e.pinnedPhoto),
-          imageUrls: e.character.imageUrls.map((img) => this.characterService.formatImageUrl(e.character.id, img)),
+          // Payload leve (painel web): só `imageUrl` por entrada; `imageUrls[]`
+          // completo só sob demanda (preview busca o personagem inteiro).
+          ...(includeImages
+            ? { imageUrls: e.character.imageUrls.map((img) => this.characterService.formatImageUrl(e.character.id, img)) }
+            : {}),
         },
       };
     });

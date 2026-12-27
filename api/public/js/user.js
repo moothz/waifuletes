@@ -1233,7 +1233,7 @@ async function refreshOwnerHeavyData() {
   // Buscas independentes: cada aba renderiza assim que os próprios dados chegam.
   // Antes um Promise.all único segurava o harém até a wishlist terminar (e vice-versa),
   // deixando a aba "Meu Harém" em branco por alguns segundos para quem tem wishlist cheia.
-  const hPromise = Api.get(`${heavyBase}/harem?${heavyToken}&limit=0`)
+  const hPromise = Api.get(`${heavyBase}/harem?${heavyToken}&limit=0&light=1`)
     .then((hRes) => {
       if (!userSessionData) return;
       if (hRes?.success && Array.isArray(hRes.data?.data)) {
@@ -1245,7 +1245,7 @@ async function refreshOwnerHeavyData() {
     .catch(() => {
       // falha de rede: a próxima ação tenta de novo
     });
-  const wPromise = Api.get(`${heavyBase}/wishlist?${heavyToken}&limit=0`)
+  const wPromise = Api.get(`${heavyBase}/wishlist?${heavyToken}&limit=0&light=1`)
     .then((wRes) => {
       if (!userSessionData) return;
       if (wRes?.success && Array.isArray(wRes.data?.data)) {
@@ -1514,7 +1514,7 @@ async function loadUserData() {
             visitorWishlistSet = new Set();
             userCovetedSet = new Set(visitorSessionData.covetedCharacterIds || []);
             // A wishlist do próprio visitante (indicador "Na Wishlist") vem do endpoint dedicado
-            Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}/wishlist?token=${encodeURIComponent(savedToken)}&limit=0`)
+            Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}/wishlist?token=${encodeURIComponent(savedToken)}&limit=0&light=1`)
               .then((wRes) => {
                 if (wRes?.success && Array.isArray(wRes.data?.data) && visitorSessionData) {
                   visitorSessionData.wishlist = wRes.data.data;
@@ -1863,6 +1863,13 @@ function initCardSlideshow(card, imgEl, imageUrls, isPinned) {
   // Não fazer slideshow em personagens com foto fixada nos haréns ou com apenas 1 foto
   if (isPinned) return;
   if (!Array.isArray(imageUrls) || imageUrls.length <= 1) return;
+  // Mobile (viewport estreita): sem observer/timers por card — em haréns grandes
+  // (2.500+ entradas) isso congela o navegador. A foto principal já é mostrada
+  // e o preview carrega as demais sob demanda. Feedback #161.
+  try {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(max-width: 768px)').matches) return;
+  } catch (_) {}
 
   let currentIndex = 0;
   const currentSrc = imgEl.getAttribute('src') || imgEl.src || '';
