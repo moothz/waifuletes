@@ -43,6 +43,8 @@ export interface SuggestionNotifyData {
     name: string;
   } | null;
   isMarriedToSuggester?: boolean;
+  isSoulmate?: boolean;
+  isSoulmateOfSuggester?: boolean;
   forceNotificationForTest?: boolean;
 }
 
@@ -183,8 +185,14 @@ export class TelegramNotificationService {
         if (data.characterId) {
           text += `✨ <i>(Versão Lendária derivada do personagem existente <code>${data.characterId}</code>)</i>\n`;
         }
-        if (data.marriedUser) {
-          text += `💍 <b>Casamento Original:</b> Casado com <b>${this.escapeHtml(data.marriedUser.name)}</b>\n`;
+        if (data.isSoulmateOfSuggester) {
+          text += `💖 <b>Soulmate do autor</b>\n`;
+        } else if (data.isSoulmate) {
+          text += `💖 <b>Soulmate</b>\n`;
+        } else if (data.isMarriedToSuggester) {
+          text += `💍 <b>Casado com o autor</b>\n`;
+        } else if (data.marriedUser) {
+          text += `💍 <b>Casado</b>\n`;
         }
         if (data.description) {
           text += `📝 <b>Descrição:</b> <i>${this.escapeHtml(data.description)}</i>\n`;
@@ -193,11 +201,15 @@ export class TelegramNotificationService {
         text += `👤 <b>Personagem:</b> ${this.escapeHtml(data.character.name)} (<code>${data.character.id}</code>)\n`;
         text += `📺 <b>Série Atual:</b> ${this.escapeHtml(data.character.series)}\n`;
 
-        // Informações de casamento
-        if (data.isMarriedToSuggester) {
-          text += `💍 <b>Casamento:</b> ⚠️ <b>ATENÇÃO: Casado com QUEM SUGERIU (${this.escapeHtml(data.marriedUser?.name || data.userName || 'Autor')})!</b> ⚠️\n`;
+        // Informações de casamento (avisos compactos; sem nome do cônjuge)
+        if (data.isSoulmateOfSuggester) {
+          text += `💖 <b>Soulmate do autor</b>\n`;
+        } else if (data.isSoulmate) {
+          text += `💖 <b>Soulmate</b>\n`;
+        } else if (data.isMarriedToSuggester) {
+          text += `💍 <b>Casado com o autor</b>\n`;
         } else if (data.marriedUser) {
-          text += `💍 <b>Casamento:</b> Casado com <b>${this.escapeHtml(data.marriedUser.name)}</b>\n`;
+          text += `💍 <b>Casado</b>\n`;
         }
 
         if (data.type === 'RARITY') {

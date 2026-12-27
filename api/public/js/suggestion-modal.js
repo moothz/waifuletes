@@ -117,6 +117,7 @@
                     <option value="EPIC">🟣 Épico</option>
                     <option value="LEGENDARY">⭐ Lendário</option>
                   </select>
+                  <div id="suggest-soulmate-rarity-warning" class="hidden" style="margin-top: 6px; font-size: 11px; font-weight: 800; line-height: 1.4; color: #9d174d; background: #fdf2f8; border: 1px solid #f9a8d4; border-radius: 4px; padding: 5px 8px;">💖 Personagem soulmate: a raridade não pode ser alterada por sugestão. Você pode sugerir outros dados.</div>
                 </div>
               </div>
 
@@ -414,6 +415,22 @@
       if (!this._activeCharacter) return false;
       if (this._isAlreadyLegendary()) return false;
       return Boolean(this._activeCharacter.wasEverMarried);
+    },
+
+    _isSoulmate() {
+      return Boolean(this._activeCharacter?.isSoulmate);
+    },
+
+    _applySoulmateRarityLock() {
+      const raritySelect = document.getElementById('suggest-edit-rarity');
+      const warning = document.getElementById('suggest-soulmate-rarity-warning');
+      if (!raritySelect) return;
+      const locked = this._isSoulmate();
+      raritySelect.disabled = locked;
+      if (locked) {
+        raritySelect.value = (this._activeCharacter.baseRarity || this._activeCharacter.rarity || 'COMMON').toUpperCase();
+      }
+      warning?.classList.toggle('hidden', !locked);
     },
 
     _resetLegendaryVerification() {
@@ -873,7 +890,7 @@
       const targetId = char?.id || characterId;
       const api = getApi();
 
-      if (targetId && (!char || !char.imageUrls || char.imageUrls.length === 0 || typeof char.wasEverMarried === 'undefined')) {
+      if (targetId && (!char || !char.imageUrls || char.imageUrls.length === 0 || typeof char.wasEverMarried === 'undefined' || typeof char.isSoulmate === 'undefined')) {
         try {
           if (api?.get) {
             const res = await api.get(`/characters/${encodeURIComponent(targetId)}`);
@@ -935,6 +952,7 @@
         }
         editRarity.value = (this._activeCharacter.baseRarity || this._activeCharacter.rarity || currentRarity || 'COMMON').toUpperCase();
       }
+      this._applySoulmateRarityLock();
 
       this._tagsState = Array.isArray(this._activeCharacter.tags)
         ? this._activeCharacter.tags.filter((t) => !String(t).toLowerCase().startsWith('mudae-rank:'))
@@ -1176,6 +1194,12 @@
 
       if (suggestedRank === null) {
         api?.showToast('O rank do Mudae deve ser um número inteiro positivo (ou deixe vazio).', '⚠️');
+        return;
+      }
+
+      const soulmateCurRarity = (this._activeCharacter.baseRarity || this._activeCharacter.rarity || 'COMMON').toUpperCase();
+      if (this._isSoulmate() && suggestedRarity && suggestedRarity !== soulmateCurRarity) {
+        api?.showToast('Personagens soulmate não aceitam sugestões de troca de raridade.', '💖');
         return;
       }
 
