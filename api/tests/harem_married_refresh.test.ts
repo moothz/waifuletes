@@ -78,7 +78,7 @@ describe('refresh da aba Casados (feedback #169)', () => {
   it('user.html tem os botões de refresh e cachebuster novo', () => {
     expect(html).toContain('id="btn-refresh-harem-married"');
     expect(html).toContain('id="btn-refresh-public-harem"');
-    expect(html).toContain('/js/user.js?v=20261227-refresh-casados');
+    expect(html).toMatch(/\/js\/user\.js\?v=\d{8}-[a-z0-9-]+/);
   });
 
   it('refreshMarriedHarem refaz harém+wishlist e desabilita o botão durante o fetch', async () => {

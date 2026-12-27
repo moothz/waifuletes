@@ -261,7 +261,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Busca o harém completo do usuário (sem teto artificial) e coleções
       const [haremResult, userCollections] = await Promise.all([
-        slim ? Promise.resolve(null) : haremService.getUserHarem(user.id, 1, 0, 'keys'),
+        slim ? Promise.resolve(null) : haremService.getUserHarem(user.id, 1, 0, 'keys', false, undefined, isOwner),
         collectionService.listUserCollectionSummaries(user.id),
       ]);
       type HaremEntryLike = NonNullable<typeof haremResult>['data'][number];
@@ -616,17 +616,20 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           limit: { type: 'integer', minimum: 0, maximum: 5000, default: 50 },
           sort: { type: 'string', enum: ['keys', 'date', 'rarity'], default: 'keys' },
           characterId: { type: 'string', minLength: 1, maxLength: 64 },
+          // `light=1`: omite `imageUrls[]` (só `imageUrl`) — painel web/mobile.
+          light: { type: 'string', enum: ['0', '1'] },
         },
       },
     },
     handler: async (request, reply) => {
       const { publicId } = request.params as { publicId: string };
-      const { token, page, limit, sort, characterId } = request.query as {
+      const { token, page, limit, sort, characterId, light } = request.query as {
         token: string;
         page?: number;
         limit?: number;
         sort?: 'keys' | 'date' | 'rarity';
         characterId?: string;
+        light?: string;
       };
 
       const user = await fastify.prisma.user.findUnique({
@@ -652,7 +655,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         'panel harem list',
         { 'waifu.user.id': userIdAttr(session.userId) },
         async (span) => {
-          const result = await haremService.getUserHarem(user.id, page ?? 1, limit ?? 50, sort ?? 'keys', false, characterId);
+          const result = await haremService.getUserHarem(user.id, page ?? 1, limit ?? 50, sort ?? 'keys', false, characterId, light !== '1');
           const covetCountsMap = result.data.length > 0
             ? await covetService.getHaremCovetCounts(user.id)
             : {};
@@ -806,16 +809,19 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           page: { type: 'integer', minimum: 1, default: 1 },
           limit: { type: 'integer', minimum: 0, maximum: 5000, default: 50 },
           characterId: { type: 'string', minLength: 1, maxLength: 64 },
+          // `light=1`: omite `imageUrls[]` (só `imageUrl`) — painel web/mobile.
+          light: { type: 'string', enum: ['0', '1'] },
         },
       },
     },
     handler: async (request, reply) => {
       const { publicId } = request.params as { publicId: string };
-      const { token, page, limit, characterId } = request.query as {
+      const { token, page, limit, characterId, light } = request.query as {
         token: string;
         page?: number;
         limit?: number;
         characterId?: string;
+        light?: string;
       };
 
       const user = await fastify.prisma.user.findUnique({
@@ -841,7 +847,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         'panel wishlist list',
         { 'waifu.user.id': userIdAttr(session.userId) },
         async (span) => {
-          const result = await wishlistService.getWishlistPaged(user.id, { page, limit, characterId });
+          const result = await wishlistService.getWishlistPaged(user.id, { page, limit, characterId, includeImages: light !== '1' });
           setAttrs({ 'waifu.wishlist.total': result.total, 'waifu.wishlist.page_size': result.data.length }, span);
           return reply.send({ success: true, data: result });
         }
