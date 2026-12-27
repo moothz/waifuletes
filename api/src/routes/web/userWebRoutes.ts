@@ -2826,7 +2826,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       NULLIF(CASE WHEN jsonb_typeof(t.metadata->'reason') = 'string' THEN t.metadata->>'reason' END, ''),
       CASE WHEN jsonb_typeof(t.metadata->'source') = 'string' THEN t.metadata->>'source' END,
       ''
-    )) IN ('donor_bonus', 'slots_prize', 'report_removal_compensation')
+    )) IN ('donor_bonus', 'slots_prize', 'fishing_prize', 'report_removal_compensation')
   )`;
   const zinhtosHistoryEligiblePredicate = Prisma.sql`(
     t.reason IN (
@@ -2920,6 +2920,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         (best, d) => (d.total > best.total ? d : best),
         days[days.length - 1] ?? { date: '', total: 0 },
       );
+
+      setAttrs({
+        'waifu.user.id': userIdAttr(session.userId),
+        'waifu.zinthos_history.range': range,
+        'waifu.zinthos_history.source': sourceFilter,
+        'waifu.zinthos_history.total': total,
+      });
 
       return reply.send({
         success: true,

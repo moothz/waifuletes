@@ -56,9 +56,10 @@ describe('Histórico de Zinthos coletados (feedback #156)', () => {
         { userId, amount: 950, reason: 'MARKET_TRADE', createdAt: daysAgo(0) },
         { userId, amount: 30000, reason: 'ADMIN_GRANT', metadata: { reason: 'bank_withdraw_zinthos' }, createdAt: daysAgo(0) },
         { userId, amount: -500, reason: 'MARKET_BUY', createdAt: daysAgo(0) },
-        // 1 dia atrás: elegíveis 500 + 400 (slots_prize)
+        // 1 dia atrás: elegíveis 500 + 400 (slots_prize) + 150 (fishing_prize)
         { userId, amount: 500, reason: 'DIVORCE', createdAt: daysAgo(1) },
         { userId, amount: 400, reason: 'ADMIN_GRANT', metadata: { source: 'SLOTS_PRIZE' }, createdAt: daysAgo(1) },
+        { userId, amount: 150, reason: 'ADMIN_GRANT', metadata: { source: 'FISHING_PRIZE' }, createdAt: daysAgo(1) },
         // 6 dias atrás: dentro de 7d
         { userId, amount: 300, reason: 'EVENT_REWARD', createdAt: daysAgo(6) },
         // 8 dias atrás: fora de 7d, dentro de 30d
@@ -95,12 +96,12 @@ describe('Histórico de Zinthos coletados (feedback #156)', () => {
 
     const byDate = new Map(json.data.days.map((d: any) => [d.date, d.total]));
     expect(byDate.get(brtDate(daysAgo(0)))).toBe(1250);
-    expect(byDate.get(brtDate(daysAgo(1)))).toBe(900);
+    expect(byDate.get(brtDate(daysAgo(1)))).toBe(1050);
     expect(byDate.get(brtDate(daysAgo(6)))).toBe(300);
     expect(json.data.days.filter((d: any) => d.total === 0)).toHaveLength(4);
 
-    expect(json.data.total).toBe(2450);
-    expect(json.data.averagePerDay).toBe(350);
+    expect(json.data.total).toBe(2600);
+    expect(json.data.averagePerDay).toBe(371.43);
     expect(json.data.peak).toEqual({ date: brtDate(daysAgo(0)), total: 1250 });
   });
 
@@ -109,12 +110,15 @@ describe('Histórico de Zinthos coletados (feedback #156)', () => {
     expect(res.statusCode).toBe(200);
     const json = res.json();
     expect(json.data.days).toHaveLength(30);
-    expect(json.data.total).toBe(12449);
+    expect(json.data.total).toBe(12599);
   });
 
-  it('source=daily soma só o diário; source=sale soma só MARKET_TRADE positivo', async () => {
+  it('source=daily soma só o diário; source=grant inclui slots_prize e fishing_prize; source=sale soma só MARKET_TRADE positivo', async () => {
     const daily = await getHistory(`token=${encodeURIComponent(token)}&range=7d&source=daily`);
     expect(daily.json().data.total).toBe(1000);
+
+    const grant = await getHistory(`token=${encodeURIComponent(token)}&range=7d&source=grant`);
+    expect(grant.json().data.total).toBe(550);
 
     const sale = await getHistory(`token=${encodeURIComponent(token)}&range=7d&source=sale`);
     const saleJson = sale.json();
