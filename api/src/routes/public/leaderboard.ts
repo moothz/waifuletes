@@ -6,8 +6,28 @@ import { config } from '../../config.js';
 import { RANKING_BASE_POINTS, KEY_RANKING_BASE_FACTOR, SOULMATE_RANKING_BONUS_RATE } from '../../utils/rarityCalculator.js';
 import { withBusinessSpan, withSpan, setAttrs } from '../../telemetry.js';
 
-export const ZINTHOS_EARNED_CACHE_TTL_SECONDS = 7200; // 2 horas
+export const ZINTHOS_EARNED_CACHE_TTL_SECONDS = 900; // 15 minutos
 export const ZINTHOS_EARNED_CACHE_KEY_PREFIX = 'cache:leaderboard:zinthos_earned';
+
+/**
+ * Início e fim do ciclo semanal vigente (segunda-feira no horário de reset
+ * diário, UTC — mesmo critério de `CooldownService.getWeeklyCycleInfo()`).
+ * O período `7d` do ranking de ganhos usa este corte, não uma janela móvel
+ * de 7 dias, para que "Zinthos na Semana" reinicie junto com os demais
+ * ciclos semanais do jogo.
+ */
+export const weeklyCycleBounds = (date: Date = new Date()): { currentCycleStart: Date; nextReset: Date } => {
+  const resetHourUtc = config.DAILY_RESET_HOUR_UTC ?? 7;
+  const resetMinuteUtc = config.DAILY_RESET_MINUTE_UTC || 0;
+  const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+  const mondayReset = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - daysSinceMonday, resetHourUtc, resetMinuteUtc, 0, 0),
+  );
+  if (date.getTime() < mondayReset.getTime()) {
+    return { currentCycleStart: new Date(mondayReset.getTime() - 7 * 24 * 60 * 60 * 1000), nextReset: mondayReset };
+  }
+  return { currentCycleStart: mondayReset, nextReset: new Date(mondayReset.getTime() + 7 * 24 * 60 * 60 * 1000) };
+};
 
 type EarnedPeriod = '7d' | 'all';
 
@@ -392,17 +412,20 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
-   * Ranking público de Zinthos ganhos (últimos 7 dias ou histórico total da conta).
+   * Ranking público de Zinthos ganhos (ciclo semanal vigente ou histórico total da conta).
    * Critério de ganho: ganhos do jogo (DAILY_REWARD, ROLL_CRYSTAL, DIVORCE, EVENT_REWARD,
-   * WISHLIST_BONUS, SOULMATE_BONUS, ADMIN_GRANT de donor_bonus/slots_prize/report_removal_compensation).
-   * Exclui: HOSTING_FEE_WAIFU (confisco), MARKET_REFUND (estorno de cotas), câmbio/saque bank_* e edições manuais.
+   * WISHLIST_BONUS, SOULMATE_BONUS, ADMIN_GRANT de donor_bonus/slots_prize/fishing_prize/report_removal_compensation).
+   * Exclui: HOSTING_FEE_WAIFU (confisco), MARKET_REFUND (estorno de cotas), câmbio/saque bank_*,
+   * bônus de registro/hub, compensações de dedup e edições manuais.
    * Também exclui MARKET_TRADE/MARKET_BUY: venda de mercado é giro (troca), não criação de
    * Zinthos — contar só o positivo bruto faria vendedor de alto volume liderar mesmo gastando
    * mais do que ganha, pois as compras nunca descontariam.
-   * Resultado completo fica em cache no Redis por 2 horas (7200s); buscas filtram sobre o cache.
+   * Resultado completo fica em cache no Redis por 15 minutos (900s); no período semanal o TTL
+   * é limitado ao próximo reset, para o cache não atravessar a virada da semana. Buscas filtram sobre o cache.
    */
   const computeEarnedLeaderboard = async (period: EarnedPeriod): Promise<CachedEarnedPayload> => {
-    const cutoffDate = period === '7d' ? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) : null;
+    const bounds = period === '7d' ? weeklyCycleBounds() : null;
+    const cutoffDate = bounds?.currentCycleStart ?? null;
     const periodFilter = cutoffDate ? Prisma.sql`AND t."createdAt" >= ${cutoffDate}` : Prisma.empty;
 
     const rawRows = await withSpan(
@@ -449,7 +472,7 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
                   NULLIF(CASE WHEN jsonb_typeof(t.metadata->'reason') = 'string' THEN t.metadata->>'reason' END, ''),
                   CASE WHEN jsonb_typeof(t.metadata->'source') = 'string' THEN t.metadata->>'source' END,
                   ''
-                )) IN ('donor_bonus', 'slots_prize', 'report_removal_compensation')
+                )) IN ('donor_bonus', 'slots_prize', 'fishing_prize', 'report_removal_compensation')
               )
             )
           GROUP BY u.id, u."publicId", u.name, u.platform, u.harem_name, u.harem_private
@@ -475,14 +498,19 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
     };
 
     const cacheKey = `${ZINTHOS_EARNED_CACHE_KEY_PREFIX}:${period}`;
-    const ttl = rows.length > 0 ? ZINTHOS_EARNED_CACHE_TTL_SECONDS : 60;
+    let ttl = rows.length > 0 ? ZINTHOS_EARNED_CACHE_TTL_SECONDS : 60;
+    if (bounds) {
+      // Não atravessar a virada da semana: o cache do ciclo anterior não pode
+      // ser servido já no ciclo novo.
+      ttl = Math.max(1, Math.min(ttl, Math.ceil((bounds.nextReset.getTime() - Date.now()) / 1000)));
+    }
     await fastify.redis.set(cacheKey, JSON.stringify(payload), 'EX', ttl);
     return payload;
   };
 
   fastify.get('/leaderboard/zinthos-earned', {
     schema: {
-      description: 'Ranking público de jogadores por total de Zinthos ganhos (7 dias ou histórico total, cache de 2h)',
+      description: 'Ranking público de jogadores por total de Zinthos ganhos (ciclo semanal vigente ou histórico total, cache de 15min)',
       tags: ['Rankings (Público)'],
       querystring: {
         type: 'object',
