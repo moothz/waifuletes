@@ -1235,8 +1235,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               const parsed = Number(part.value);
               if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) photoIndex = parsed;
             }
-          } else if (part.type === 'file' && part.fieldname === 'referenceImage') {
+          } else if (part.type === 'file') {
+            if (part.fieldname !== 'referenceImage') {
+              part.file.resume();
+              continue;
+            }
             if (!part.mimetype.startsWith('image/')) {
+              part.file.resume();
               return reply.status(400).send({
                 success: false,
                 error: { code: 'INVALID_REFERENCE_IMAGE', message: 'A foto de referência deve ser uma imagem.' },
@@ -1258,19 +1263,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           success: false,
           error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' },
         });
-      }
-
-      let referenceImage: string | undefined;
-      if (referenceImageBuffer) {
-        try {
-          const optimized = await optimizeImageUnder1Mb(referenceImageBuffer);
-          referenceImage = `data:${optimized.mimeType};base64,${optimized.buffer.toString('base64')}`;
-        } catch {
-          return reply.status(400).send({
-            success: false,
-            error: { code: 'INVALID_REFERENCE_IMAGE', message: 'Não foi possível processar a foto de referência. Envie outra imagem.' },
-          });
-        }
       }
 
       const session = publicId === 'token-session'
@@ -1306,6 +1298,19 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               success: false,
               error: { code: 'NOT_IN_HAREM', message: 'Você precisa estar casado com este personagem para gerar a foto do casal.' },
             });
+          }
+
+          let referenceImage: string | undefined;
+          if (referenceImageBuffer) {
+            try {
+              const optimized = await optimizeImageUnder1Mb(referenceImageBuffer);
+              referenceImage = `data:${optimized.mimeType};base64,${optimized.buffer.toString('base64')}`;
+            } catch {
+              return reply.status(400).send({
+                success: false,
+                error: { code: 'INVALID_REFERENCE_IMAGE', message: 'Não foi possível processar a foto de referência. Envie outra imagem.' },
+              });
+            }
           }
 
           const char = ownedEntry.character;
