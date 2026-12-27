@@ -290,6 +290,65 @@ describe('Chat do site: privados, solicitações, bloqueio e sala pública', () 
     expect(short.json().data).toEqual([]);
   });
 
+  it('historico: `before` devolve o lote anterior em ordem ascendente, sem duplicar a borda, e `hasMore` fecha no inicio', async () => {
+    const { a, c } = players;
+    const low = a.id < c.id ? a.id : c.id;
+    const high = a.id < c.id ? c.id : a.id;
+    const thread = await server.prisma.chatThread.upsert({
+      where: { userLowId_userHighId: { userLowId: low, userHighId: high } },
+      update: {},
+      create: { userLowId: low, userHighId: high, requesterId: a.id, status: 'ACTIVE' },
+    });
+    const baseMs = Date.now() + 60_000;
+    const created: any[] = [];
+    for (let i = 0; i < 55; i++) {
+      created.push(
+        await server.prisma.chatMessage.create({
+          data: { threadId: thread.id, authorId: i % 2 ? c.id : a.id, body: `hist-${suffix}-${i}`, createdAt: new Date(baseMs + i * 1000) },
+        })
+      );
+    }
+    const first = (await get(withPeer(a, c) + q(a))).json().data;
+    expect(first.messages).toHaveLength(50);
+    expect(first.hasMore).toBe(true);
+    expect(first.oldest).toEqual({ createdAt: created[5].createdAt.toISOString(), id: created[5].id });
+    expect(first.messages[0].id).toBe(created[5].id);
+    expect(first.messages[49].id).toBe(created[54].id);
+
+    const older = (await get(withPeer(a, c) + q(a, `&before=${encodeURIComponent(first.oldest.createdAt)}&beforeId=${encodeURIComponent(first.oldest.id)}`))).json().data;
+    expect(older.messages.slice(0, 5).map((m: any) => m.id)).toEqual(created.slice(0, 5).map((m: any) => m.id));
+    expect(older.messages.map((m: any) => m.id)).not.toContain(created[5].id);
+    expect(older.hasMore).toBe(false);
+    const stamps = older.messages.map((m: any) => new Date(m.createdAt).getTime());
+    expect(stamps).toEqual([...stamps].sort((x, y) => x - y));
+  });
+
+  it('sala publica: `before` traz o lote anterior sem repetir a borda do primeiro lote', async () => {
+    const { a, b } = players;
+    const baseMs = Date.now() + 120_000;
+    const created: any[] = [];
+    for (let i = 0; i < 55; i++) {
+      created.push(
+        await server.prisma.chatMessage.create({
+          data: { threadId: null, authorId: a.id, body: `pub-${suffix}-${i}`, createdAt: new Date(baseMs + i * 1000) },
+        })
+      );
+    }
+    const first = (await get(`${base(b)}/public` + q(b))).json().data;
+    expect(first.messages).toHaveLength(50);
+    expect(first.hasMore).toBe(true);
+    expect(first.oldest.id).toBe(created[5].id);
+    const older = (await get(`${base(b)}/public` + q(b, `&before=${encodeURIComponent(first.oldest.createdAt)}&beforeId=${encodeURIComponent(first.oldest.id)}`))).json().data;
+    const olderIds = older.messages.map((m: any) => m.id);
+    const mine = created.slice(0, 5).map((m: any) => m.id);
+    // As 5 mais antigas deste lote aparecem em ordem, entre mensagens de testes anteriores (mais antigas ainda).
+    expect(mine.map((id: string) => olderIds.indexOf(id))).toEqual(mine.map((_: string, i: number) => olderIds.indexOf(mine[0]) + i));
+    expect(olderIds).not.toContain(created[5].id);
+    expect(olderIds).not.toContain(first.messages[0].id);
+    const stamps = older.messages.map((m: any) => new Date(m.createdAt).getTime());
+    expect(stamps).toEqual([...stamps].sort((x, y) => x - y));
+  });
+
   it('nenhuma resposta do chat expõe o identificador interno (telefone/JID) dos jogadores', async () => {
     const { a, b } = players;
     const bodies = [
