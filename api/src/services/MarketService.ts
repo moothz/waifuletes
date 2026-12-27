@@ -7,6 +7,7 @@ import { NotificationService } from './NotificationService.js';
 import { ListingModerationService } from './ListingModerationService.js';
 import { TelegramNotificationService } from './TelegramNotificationService.js';
 import { withBusinessSpan, userIdAttr, addEvent, setAttrs, setOutcome, recordError, activeSpan, reasonFromCode } from '../telemetry.js';
+import { calculateReferenceDivorcePrice } from '../utils/rarityCalculator.js';
 import { isDonationOnlyConfig } from '../utils/shopCatalogSeed.js';
 
 export interface CreateOfferData {
@@ -277,6 +278,44 @@ export class MarketService {
   }
 
   /**
+   * Enriquece anúncios já formatados (com `keys`/`isSoulmate` do vendedor) com
+   * `divorcePrice`: valor de referência de divórcio a 100% (sem o soft limit
+   * diário do vendedor). Míticos e personagens fora do mapa de pricing ficam
+   * com `null` — a listagem nunca quebra por causa do enriquecimento.
+   */
+  private async withReferenceDivorcePrices<T extends { character?: any; keys?: number; isSoulmate?: boolean }>(
+    listings: T[]
+  ): Promise<(T & { divorcePrice: number | null })[]> {
+    if (!listings.length) return listings.map((l) => ({ ...l, divorcePrice: null as number | null }));
+    if (!this.characterService || typeof this.characterService.getMarketPricingMetaMap !== 'function') {
+      return listings.map((l) => ({ ...l, divorcePrice: null as number | null }));
+    }
+    let pricingMeta: Awaited<ReturnType<CharacterService['getMarketPricingMetaMap']>> | null = null;
+    try {
+      pricingMeta = await this.characterService.getMarketPricingMetaMap();
+    } catch {
+      pricingMeta = null;
+    }
+    return listings.map((l) => {
+      const character = l.character;
+      if (!character || character.isMythic || character.baseRarity === 'MYTHIC' || !pricingMeta) {
+        return { ...l, divorcePrice: null as number | null };
+      }
+      const meta = pricingMeta.byId.get(character.id);
+      if (!meta) return { ...l, divorcePrice: null as number | null };
+      const keys = l.keys ?? character.keys ?? 1;
+      return {
+        ...l,
+        divorcePrice: calculateReferenceDivorcePrice(character.baseRarity, keys, {
+          isSoulmate: Boolean(l.isSoulmate ?? character.isSoulmate ?? keys >= 10),
+          rankMultiplier: meta.rankMultiplier,
+          inflationMultiplier: pricingMeta.inflationMultiplier,
+        }),
+      };
+    });
+  }
+
+  /**
    * Listagem global paginada de classificados com busca e ordenação
    */
   async listGlobalListings(options: {
@@ -394,7 +433,7 @@ export class MarketService {
     });
 
     return {
-      listings: formattedListings,
+      listings: await this.withReferenceDivorcePrices(formattedListings),
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
@@ -431,20 +470,22 @@ export class MarketService {
       },
     });
 
-    return listings.map((l) => {
-      const keys = (l.character as any).haremEntries?.[0]?.keys || 1;
-      const isSoulmate = keys >= 10;
-      return {
-        ...l,
-        keys,
-        isSoulmate,
-        character: {
-          ...this.formatCharacter(l.character),
+    return this.withReferenceDivorcePrices(
+      listings.map((l) => {
+        const keys = (l.character as any).haremEntries?.[0]?.keys || 1;
+        const isSoulmate = keys >= 10;
+        return {
+          ...l,
           keys,
           isSoulmate,
-        },
-      };
-    });
+          character: {
+            ...this.formatCharacter(l.character),
+            keys,
+            isSoulmate,
+          },
+        };
+      })
+    );
   }
 
   /**
@@ -478,21 +519,23 @@ export class MarketService {
       },
     });
 
-    return listings.map((l) => {
-      const ownerHarem = (l.character as any).haremEntries?.find((h: any) => h.userId === l.userId);
-      const keys = ownerHarem?.keys || 1;
-      const isSoulmate = keys >= 10;
-      return {
-        ...l,
-        keys,
-        isSoulmate,
-        character: {
-          ...this.formatCharacter(l.character),
+    return this.withReferenceDivorcePrices(
+      listings.map((l) => {
+        const ownerHarem = (l.character as any).haremEntries?.find((h: any) => h.userId === l.userId);
+        const keys = ownerHarem?.keys || 1;
+        const isSoulmate = keys >= 10;
+        return {
+          ...l,
           keys,
           isSoulmate,
-        },
-      };
-    });
+          character: {
+            ...this.formatCharacter(l.character),
+            keys,
+            isSoulmate,
+          },
+        };
+      })
+    );
   }
 
   /**

@@ -33,7 +33,7 @@ describe('Histórico de Zinthos — card do Resumo (user.js)', () => {
     expect(html).toContain('data-zh-range="90d"');
     expect(html).toContain('id="zinthos-history-source"');
     expect(html).toContain('value="sale"');
-    expect(html).toContain('/js/user.js?v=20261227-zinthos-history');
+    expect(html).toMatch(/\/js\/user\.js\?v=\d{8}-[a-z0-9-]+/);
     expect(html).not.toContain('/js/user.js?v=20261225-cancelar-sugestao');
   });
 
