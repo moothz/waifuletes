@@ -1611,6 +1611,26 @@ body.dark-mode .waifinder-ready-cd-item {
   outline: 2px dashed #0d9488;
   outline-offset: 1px;
 }
+/* Destaque dourado para Épicos/Lendários no histórico (feedback #160) — após o :hover
+   para o glow não ser substituído pela sombra do hover. */
+.waifinder-history-row.is-epic {
+  border-width: 3px;
+  box-shadow: 0 0 0 1px #fbbf24, 0 0 12px rgba(251, 191, 36, 0.55);
+}
+.waifinder-history-row.is-legendary {
+  border-width: 3px;
+  box-shadow: 0 0 0 1px #facc15, 0 0 16px rgba(250, 204, 21, 0.75), 0 0 28px rgba(250, 204, 21, 0.35);
+}
+.waifinder-history-row.is-epic:hover,
+.waifinder-history-row.is-epic:focus-visible {
+  transform: translateX(2px);
+  box-shadow: 0 0 0 1px #fbbf24, 0 0 14px rgba(251, 191, 36, 0.7);
+}
+.waifinder-history-row.is-legendary:hover,
+.waifinder-history-row.is-legendary:focus-visible {
+  transform: translateX(2px);
+  box-shadow: 0 0 0 1px #facc15, 0 0 20px rgba(250, 204, 21, 0.9), 0 0 34px rgba(250, 204, 21, 0.45);
+}
 .waifinder-history-img {
   width: 44px;
   height: 58px;
