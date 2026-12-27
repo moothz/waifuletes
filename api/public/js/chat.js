@@ -345,9 +345,11 @@
     return incoming;
   }
 
-  /* Prepend de um lote anterior (ascendente) no topo, agrupando entre si; o
-     balao inferior (lastByContainer) nao muda, pois a base da conversa fica. */
+  /* Prepend de um lote anterior (ascendente) no topo, preservando ordem cronológica
+     entre balões e agrupando mensagens consecutivas do mesmo autor; o balao inferior
+     (lastByContainer) nao muda, pois a base da conversa fica. */
   function prependMessages(container, messages, refs, seen, baseOpts) {
+    let lastRow = null;
     let currentBubble = null;
     let currentKey = null;
     let currentTs = NaN;
@@ -358,8 +360,15 @@
       if (currentBubble && currentKey === authorKey(m) && Number.isFinite(ts) && ts - currentTs >= 0 && ts - currentTs <= GROUP_WINDOW_MS) {
         currentBubble.insertAdjacentHTML('beforeend', itemHtml(m, refs, { ...baseOpts, joined: true }));
       } else {
-        container.insertAdjacentHTML('afterbegin', messageHtml(m, refs, baseOpts));
-        currentBubble = container.firstElementChild ? container.firstElementChild.querySelector('.chat-bubble') : null;
+        const html = messageHtml(m, refs, baseOpts);
+        if (lastRow) {
+          lastRow.insertAdjacentHTML('afterend', html);
+          lastRow = lastRow.nextElementSibling;
+        } else {
+          container.insertAdjacentHTML('afterbegin', html);
+          lastRow = container.firstElementChild;
+        }
+        currentBubble = lastRow ? lastRow.querySelector('.chat-bubble') : null;
         currentKey = authorKey(m);
         currentTs = ts;
       }

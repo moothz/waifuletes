@@ -216,4 +216,57 @@ describe('chat histórico para trás (feedback #157)', () => {
     el.listeners.scroll[0]();
     expect(loads).toBe(1);
   });
+
+  it('prependMessages mantém ordem cronológica ascendente entre balões de autores alternados', () => {
+    const rows: any[] = [];
+    const makeRow = (id: string) => {
+      const bubble = {
+        items: [id],
+        insertAdjacentHTML(_pos: string, html: string) { this.items.push(html); },
+      };
+      const row: any = {
+        id,
+        bubble,
+        querySelector: () => bubble,
+        get nextElementSibling() {
+          const idx = rows.indexOf(row);
+          return idx >= 0 && idx + 1 < rows.length ? rows[idx + 1] : null;
+        },
+        insertAdjacentHTML(pos: string, html: string) {
+          if (pos === 'afterend') {
+            const idx = rows.indexOf(row);
+            rows.splice(idx + 1, 0, makeRow(html));
+          }
+        },
+      };
+      return row;
+    };
+    rows.push(makeRow('existing-new'));
+    const container: any = {
+      get firstElementChild() { return rows[0] || null; },
+      insertAdjacentHTML(pos: string, html: string) {
+        if (pos === 'afterbegin') rows.unshift(makeRow(html));
+      },
+    };
+    const sandbox: any = {
+      console, Set, Date,
+      GROUP_WINDOW_MS: 5 * 60 * 1000,
+      authorKey: (m: any) => m.author,
+      messageHtml: (m: any) => m.id,
+      itemHtml: (m: any) => m.id,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(extract('  function prependMessages(', '  /* Busca o lote anterior'), sandbox);
+
+    const seen = new Set<string>();
+    sandbox.prependMessages(container, [
+      { id: 'm1', author: 'a', createdAt: '2026-12-20T10:00:00.000Z' },
+      { id: 'm2', author: 'a', createdAt: '2026-12-20T10:01:00.000Z' },
+      { id: 'm3', author: 'b', createdAt: '2026-12-20T10:02:00.000Z' },
+      { id: 'm4', author: 'a', createdAt: '2026-12-20T10:03:00.000Z' },
+    ], {}, seen, {});
+
+    expect(rows.map((r) => r.id)).toEqual(['m1', 'm3', 'm4', 'existing-new']);
+    expect(rows[0].bubble.items).toEqual(['m1', 'm2']);
+  });
 });
