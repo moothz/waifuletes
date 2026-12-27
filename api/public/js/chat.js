@@ -18,6 +18,7 @@
   const roomSeen = new Set();
   const timers = { list: null, conv: null, room: null };
   const backoff = { list: 0, conv: 0, room: 0 };
+  let pendingListRequest = null;
 
   function esc(value) {
     return String(value ?? '')
@@ -503,6 +504,16 @@
 
   /* ── privados ──────────────────────────────────────────────────────────── */
 
+  function updateChatBadges(total) {
+    const badge = document.getElementById('chat-tab-badge');
+    const subBadge = document.getElementById('chat-private-badge');
+    for (const el of [badge, subBadge]) {
+      if (!el) continue;
+      el.textContent = total > 99 ? '99+' : String(total);
+      el.classList.toggle('hidden', total === 0);
+    }
+  }
+
   function renderPeople(data) {
     const requests = data.threads.filter(t => t.state === 'pending_in');
     const threads = data.threads.filter(t => t.state !== 'pending_in');
@@ -547,28 +558,41 @@
     });
 
     const total = (data.unreadTotal || 0) + (data.requests || 0);
+    updateChatBadges(total);
     // Som só para novidades fora da conversa aberta (essa já toca ao carregar as mensagens)
     const unreadElsewhere = data.threads
       .filter(t => !peer || t.peer.publicId !== peer)
       .reduce((sum, t) => sum + (t.unread || 0), 0) + requests.length;
     if (lastUnreadTotal !== null && unreadElsewhere > lastUnreadTotal) playSound('in');
     lastUnreadTotal = unreadElsewhere;
-    const badge = document.getElementById('chat-tab-badge');
-    const subBadge = document.getElementById('chat-private-badge');
-    for (const el of [badge, subBadge]) {
-      if (!el) continue;
-      el.textContent = total > 99 ? '99+' : String(total);
-      el.classList.toggle('hidden', total === 0);
+  }
+
+  function fetchChatList() {
+    if (!pendingListRequest) {
+      pendingListRequest = getJson('').finally(() => { pendingListRequest = null; });
     }
+    return pendingListRequest;
   }
 
   async function loadList() {
-    const res = await getJson('');
+    const res = await fetchChatList();
     if (!res.success) {
       toast(res);
       return;
     }
     renderPeople(res.data);
+  }
+
+  // Pré-fetch só de badge na entrada: mostra pendências ao lado de
+  // "Comunidade" sem abrir a aba, sem som e sem polling. Fail-soft.
+  async function prefetchChatBadges() {
+    if (!ownerId() || !ownerToken()) return;
+    try {
+      const res = await fetchChatList();
+      if (res.success && res.data) {
+        updateChatBadges((res.data.unreadTotal || 0) + (res.data.requests || 0));
+      }
+    } catch (e) {}
   }
 
   function renderConvActions(data) {
@@ -992,6 +1016,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    prefetchChatBadges();
     const publicPanel = document.getElementById('public-panel');
     if (publicPanel) {
       new MutationObserver(maybePublicChatButton).observe(publicPanel, { attributes: true, attributeFilter: ['class'] });
