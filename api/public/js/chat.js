@@ -12,8 +12,14 @@
   let peer = null;
   let convState = null;
   let convSince = '';
+  let convOldest = null;
+  let convHasMore = false;
+  let convLoadingOlder = false;
   let lastUnreadTotal = null;
   let roomSince = '';
+  let roomOldest = null;
+  let roomHasMore = false;
+  let roomLoadingOlder = false;
   const convSeen = new Set();
   const roomSeen = new Set();
   const timers = { list: null, conv: null, room: null };
@@ -338,6 +344,66 @@
       if (!m.mine) incoming += 1;
     }
     return incoming;
+  }
+
+  /* Prepend de um lote anterior (ascendente) no topo, preservando ordem cronológica
+     entre balões e agrupando mensagens consecutivas do mesmo autor; o balao inferior
+     (lastByContainer) nao muda, pois a base da conversa fica. */
+  function prependMessages(container, messages, refs, seen, baseOpts) {
+    let lastRow = null;
+    let currentBubble = null;
+    let currentKey = null;
+    let currentTs = NaN;
+    for (const m of messages) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      const ts = new Date(m.createdAt).getTime();
+      if (currentBubble && currentKey === authorKey(m) && Number.isFinite(ts) && ts - currentTs >= 0 && ts - currentTs <= GROUP_WINDOW_MS) {
+        currentBubble.insertAdjacentHTML('beforeend', itemHtml(m, refs, { ...baseOpts, joined: true }));
+      } else {
+        const html = messageHtml(m, refs, baseOpts);
+        if (lastRow) {
+          lastRow.insertAdjacentHTML('afterend', html);
+          lastRow = lastRow.nextElementSibling;
+        } else {
+          container.insertAdjacentHTML('afterbegin', html);
+          lastRow = container.firstElementChild;
+        }
+        currentBubble = lastRow ? lastRow.querySelector('.chat-bubble') : null;
+        currentKey = authorKey(m);
+        currentTs = ts;
+      }
+    }
+  }
+
+  /* Busca o lote anterior a `oldest` e o prepend preservando a posicao de rolagem. */
+  async function loadOlder(container, oldest, hasMore, loading, setLoading, setOldest, setHasMore, fetchOlder, seen, baseOpts) {
+    if (loading || !hasMore || !oldest) return;
+    setLoading(true);
+    const prevHeight = container.scrollHeight;
+    const prevTop = container.scrollTop;
+    try {
+      const res = await fetchOlder(oldest);
+      if (!res || !res.success) { toast(res); return; }
+      const data = res.data;
+      setOldest(data.oldest || null);
+      setHasMore(Boolean(data.hasMore));
+      if (data.messages && data.messages.length) {
+        prependMessages(container, data.messages, data, seen, baseOpts);
+        wireMessageActions(container);
+        container.scrollTop = prevTop + (container.scrollHeight - prevHeight);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function attachOlderScroll(el, load) {
+    if (!el || el.dataset.olderScroll) return;
+    el.dataset.olderScroll = '1';
+    el.addEventListener('scroll', () => {
+      if (el.scrollTop < 40) load();
+    });
   }
 
   /* ── composer (menções + classificado) ─────────────────────────────────── */
@@ -679,6 +745,8 @@
     if (firstLoad) {
       messagesEl.innerHTML = '';
       convSeen.clear();
+      convOldest = data.oldest || null;
+      convHasMore = Boolean(data.hasMore);
       resetGrouping(messagesEl);
     }
     const atBottom = stickToBottom(messagesEl);
@@ -703,6 +771,9 @@
     initChat();
     peer = peerPublicId;
     convSince = '';
+    convOldest = null;
+    convHasMore = false;
+    convLoadingOlder = false;
     convSeen.clear();
     resetGrouping(document.getElementById('chat-conv-messages'));
     document.getElementById('chat-conv-empty').classList.add('hidden');
@@ -714,11 +785,28 @@
   function closeConversation() {
     peer = null;
     convSince = '';
+    convOldest = null;
+    convHasMore = false;
+    convLoadingOlder = false;
     convSeen.clear();
     resetGrouping(document.getElementById('chat-conv-messages'));
     document.getElementById('chat-conv-body').classList.add('hidden');
     document.getElementById('chat-conv-empty').classList.remove('hidden');
     syncPolling();
+  }
+
+  async function loadOlderConversation() {
+    if (!peer || convLoadingOlder || !convHasMore || !convOldest) return;
+    const targetPeer = peer;
+    const el = document.getElementById('chat-conv-messages');
+    await loadOlder(el, convOldest, convHasMore, convLoadingOlder,
+      (v) => { convLoadingOlder = v; },
+      (v) => { convOldest = v; },
+      (v) => { convHasMore = v; },
+      (oldest) => peer === targetPeer
+        ? getJson(`/with/${encodeURIComponent(targetPeer)}`, `&before=${encodeURIComponent(oldest.createdAt)}&beforeId=${encodeURIComponent(oldest.id)}`)
+        : Promise.resolve({ success: false }),
+      convSeen, { peerId: targetPeer });
   }
 
   async function sendPrivateMessage(payload) {
@@ -740,6 +828,9 @@
       el.innerHTML = '';
       roomSeen.clear();
       roomSince = '';
+      roomOldest = null;
+      roomHasMore = false;
+      roomLoadingOlder = false;
       resetGrouping(el);
     }
     const firstLoad = !roomSince;
@@ -750,12 +841,27 @@
       return;
     }
     const messagesEl = document.getElementById('chat-public-messages');
+    if (firstLoad) {
+      roomOldest = res.data.oldest || null;
+      roomHasMore = Boolean(res.data.hasMore);
+    }
     const atBottom = stickToBottom(messagesEl);
     const incoming = appendMessages(messagesEl, res.data.messages, res.data, roomSeen, { showAuthor: true, canDelete: true }, !firstLoad);
     if (!firstLoad && incoming) playSound('in');
     if (res.data.messages.length) roomSince = res.data.messages[res.data.messages.length - 1].createdAt;
     wireMessageActions(messagesEl);
     if (atBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  async function loadOlderPublicRoom() {
+    if (roomLoadingOlder || !roomHasMore || !roomOldest) return;
+    const el = document.getElementById('chat-public-messages');
+    await loadOlder(el, roomOldest, roomHasMore, roomLoadingOlder,
+      (v) => { roomLoadingOlder = v; },
+      (v) => { roomOldest = v; },
+      (v) => { roomHasMore = v; },
+      (oldest) => getJson('/public', `&before=${encodeURIComponent(oldest.createdAt)}&beforeId=${encodeURIComponent(oldest.id)}`),
+      roomSeen, { showAuthor: true, canDelete: true });
   }
 
   async function sendPublicMessage(payload) {
@@ -844,6 +950,8 @@
     buildMuteButton();
     buildComposer(document.getElementById('chat-composer-private'), payload => sendPrivateMessage(payload), true);
     buildComposer(document.getElementById('chat-composer-public'), payload => sendPublicMessage(payload), false);
+    attachOlderScroll(document.getElementById('chat-conv-messages'), loadOlderConversation);
+    attachOlderScroll(document.getElementById('chat-public-messages'), loadOlderPublicRoom);
     document.querySelectorAll('#chat-subtabs .retro-subtab').forEach(btn => {
       btn.addEventListener('click', () => {
         currentSub = btn.dataset.subtab;

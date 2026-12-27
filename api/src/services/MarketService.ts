@@ -7,6 +7,7 @@ import { NotificationService } from './NotificationService.js';
 import { ListingModerationService } from './ListingModerationService.js';
 import { TelegramNotificationService } from './TelegramNotificationService.js';
 import { withBusinessSpan, userIdAttr, addEvent, setAttrs, setOutcome, recordError, activeSpan, reasonFromCode } from '../telemetry.js';
+import { calculateReferenceDivorcePrice } from '../utils/rarityCalculator.js';
 import { isDonationOnlyConfig } from '../utils/shopCatalogSeed.js';
 
 export interface CreateOfferData {
@@ -277,6 +278,109 @@ export class MarketService {
   }
 
   /**
+   * Edita o `interest` de um anúncio próprio e ainda ativo, sem cancelar o
+   * anúncio nem tocar nas ofertas pendentes dele.
+   */
+  async updateListing(userId: string, listingId: string, interest: string) {
+    return withBusinessSpan(
+      'market update_listing',
+      { 'waifu.user.id': userIdAttr(userId) },
+      async () => {
+        const trimmed = interest?.trim() ?? '';
+        if (!trimmed) {
+          throw new DomainError('INVALID_INPUT', 'O texto de interesse de troca é obrigatório.');
+        }
+        if (trimmed.length > 500) {
+          throw new DomainError('INVALID_INPUT', 'O texto de interesse de troca deve ter no máximo 500 caracteres.');
+        }
+
+        const listing = await this.prisma.marketListing.findUnique({
+          where: { id: listingId },
+          include: {
+            character: true,
+            user: { select: { name: true, publicId: true } },
+          },
+        });
+
+        if (!listing) {
+          throw new DomainError('NOT_FOUND', 'Anúncio não encontrado.');
+        }
+
+        if (listing.userId !== userId) {
+          throw new DomainError('UNAUTHORIZED', 'Você só pode editar seus próprios anúncios.');
+        }
+
+        if (listing.status !== ListingStatus.ACTIVE) {
+          throw new DomainError('INVALID_STATUS', 'Apenas anúncios ativos podem ser editados.');
+        }
+
+        const updated = await this.prisma.marketListing.update({
+          where: { id: listingId },
+          data: { interest: trimmed },
+          include: {
+            character: true,
+            user: { select: { name: true, publicId: true } },
+          },
+        });
+
+        // Reavalia o novo texto livre em background, como na criação.
+        this.listingModerationService?.scheduleModeration({
+          id: updated.id,
+          userId,
+          characterId: updated.characterId,
+          interest: updated.interest,
+          userName: updated.user?.name,
+          userPublicId: updated.user?.publicId,
+          characterName: updated.character?.name,
+        });
+
+        return {
+          ...updated,
+          character: this.formatCharacter(updated.character),
+        };
+      }
+    );
+  }
+
+  /**
+   * Enriquece anúncios já formatados (com `keys`/`isSoulmate` do vendedor) com
+   * `divorcePrice`: valor de referência de divórcio a 100% (sem o soft limit
+   * diário do vendedor). Míticos e personagens fora do mapa de pricing ficam
+   * com `null` — a listagem nunca quebra por causa do enriquecimento.
+   */
+  private async withReferenceDivorcePrices<T extends { character?: any; keys?: number; isSoulmate?: boolean }>(
+    listings: T[]
+  ): Promise<(T & { divorcePrice: number | null })[]> {
+    if (!listings.length) return listings.map((l) => ({ ...l, divorcePrice: null as number | null }));
+    if (!this.characterService || typeof this.characterService.getMarketPricingMetaMap !== 'function') {
+      return listings.map((l) => ({ ...l, divorcePrice: null as number | null }));
+    }
+    let pricingMeta: Awaited<ReturnType<CharacterService['getMarketPricingMetaMap']>> | null = null;
+    try {
+      pricingMeta = await this.characterService.getMarketPricingMetaMap();
+    } catch {
+      pricingMeta = null;
+    }
+    return listings.map((l) => {
+      const character = l.character;
+      if (!character || character.isMythic || character.baseRarity === 'MYTHIC' || !pricingMeta) {
+        return { ...l, divorcePrice: null as number | null };
+      }
+      const meta = pricingMeta.byId.get(character.id);
+      if (!meta) return { ...l, divorcePrice: null as number | null };
+      const keys = l.keys ?? character.keys ?? 1;
+      return {
+        ...l,
+        divorcePrice: calculateReferenceDivorcePrice(character.baseRarity, keys, {
+          isSoulmate: Boolean(l.isSoulmate ?? character.isSoulmate ?? keys >= 10),
+          rankMultiplier: meta.rankMultiplier,
+          inflationMultiplier: pricingMeta.inflationMultiplier,
+        }),
+      };
+    });
+  }
+
+  /**
    * Listagem global paginada de classificados com busca e ordenação
    */
   async listGlobalListings(options: {
@@ -394,7 +498,7 @@ export class MarketService {
     });
 
     return {
-      listings: formattedListings,
+      listings: await this.withReferenceDivorcePrices(formattedListings),
       total,
       page,
       totalPages: Math.ceil(total / limit) || 1,
@@ -431,20 +535,22 @@ export class MarketService {
       },
     });
 
-    return listings.map((l) => {
-      const keys = (l.character as any).haremEntries?.[0]?.keys || 1;
-      const isSoulmate = keys >= 10;
-      return {
-        ...l,
-        keys,
-        isSoulmate,
-        character: {
-          ...this.formatCharacter(l.character),
+    return this.withReferenceDivorcePrices(
+      listings.map((l) => {
+        const keys = (l.character as any).haremEntries?.[0]?.keys || 1;
+        const isSoulmate = keys >= 10;
+        return {
+          ...l,
           keys,
           isSoulmate,
-        },
-      };
-    });
+          character: {
+            ...this.formatCharacter(l.character),
+            keys,
+            isSoulmate,
+          },
+        };
+      })
+    );
   }
 
   /**
@@ -478,21 +584,23 @@ export class MarketService {
       },
     });
 
-    return listings.map((l) => {
-      const ownerHarem = (l.character as any).haremEntries?.find((h: any) => h.userId === l.userId);
-      const keys = ownerHarem?.keys || 1;
-      const isSoulmate = keys >= 10;
-      return {
-        ...l,
-        keys,
-        isSoulmate,
-        character: {
-          ...this.formatCharacter(l.character),
+    return this.withReferenceDivorcePrices(
+      listings.map((l) => {
+        const ownerHarem = (l.character as any).haremEntries?.find((h: any) => h.userId === l.userId);
+        const keys = ownerHarem?.keys || 1;
+        const isSoulmate = keys >= 10;
+        return {
+          ...l,
           keys,
           isSoulmate,
-        },
-      };
-    });
+          character: {
+            ...this.formatCharacter(l.character),
+            keys,
+            isSoulmate,
+          },
+        };
+      })
+    );
   }
 
   /**
