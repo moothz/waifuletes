@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { createHash } from 'node:crypto';
 import { ManifestCharacter } from '../utils/manifestLoader.js';
-import { RARITY_BASE_WEIGHTS, calculateRankMultiplier, calculateCharacterSharePricing } from '../utils/rarityCalculator.js';
+import { RARITY_BASE_WEIGHTS, calculateRankMultiplier, calculateCharacterSharePricing, calculateReferenceDivorcePrice } from '../utils/rarityCalculator.js';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { withBusinessSpan, setAttrs, userIdAttr } from '../telemetry.js';
@@ -836,6 +836,75 @@ export class CharacterService {
     return map;
   }
 
+  /**
+   * Valor de referência de divórcio do personagem com 1 chave (público: não
+   * usa as chaves do dono atual). A 100%, sem soft limit diário. Retorna
+   * `null` para míticos e quando o cálculo falha — a página/popup apenas
+   * omitem a linha.
+   */
+  async getReferenceDivorcePrice(
+    character: { id: string; baseRarity: Rarity; isMythic?: boolean; isActive?: boolean; rank?: number | null; popularityScore?: number | null; claimCount?: number | null },
+    inflationMultiplier?: number
+  ): Promise<number | null> {
+    try {
+      if (!character || character.isMythic || character.isActive === false) {
+        return null;
+      }
+      let inflation = inflationMultiplier;
+      if (typeof inflation !== 'number' || inflation <= 0) {
+        const { MarketInvestmentService } = await import('./MarketInvestmentService.js');
+        const marketService = new MarketInvestmentService(this.prisma, this, this.redis);
+        const macro = await marketService.getMacroStats();
+        inflation = macro.inflationMultiplier || 1.0;
+      }
+      // Posição na raridade (mesma ordem do mapa de pricing: rank asc com
+      // NULL por último, depois popularidade, casamentos e id).
+      let rankMultiplier = 1.0;
+      if (typeof this.prisma?.character?.count === 'function') {
+        try {
+          const targetRank = character.rank ?? null;
+          const pop = character.popularityScore ?? 0;
+          const claim = character.claimCount ?? 0;
+          const rankBefore = targetRank === null ? { rank: { not: null } } : { rank: { lt: targetRank } };
+          const rankEqual = targetRank === null ? { rank: null } : { rank: targetRank };
+          const [better, total] = await Promise.all([
+            this.prisma.character.count({
+              where: {
+                baseRarity: character.baseRarity,
+                isActive: true,
+                OR: [
+                  rankBefore,
+                  {
+                    AND: [
+                      rankEqual,
+                      {
+                        OR: [
+                          { popularityScore: { gt: pop } },
+                          { popularityScore: pop, claimCount: { gt: claim } },
+                          { popularityScore: pop, claimCount: claim, id: { lt: character.id } },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            }),
+            this.prisma.character.count({ where: { baseRarity: character.baseRarity, isActive: true } }),
+          ]);
+          rankMultiplier = calculateRankMultiplier(better + 1, total);
+        } catch {
+          rankMultiplier = 1.0;
+        }
+      }
+      return calculateReferenceDivorcePrice(character.baseRarity, 1, {
+        rankMultiplier,
+        inflationMultiplier: inflation,
+      });
+    } catch {
+      return null;
+    }
+  }
+
   async getCharacterById(characterId: string, isTrusted = true) {
     const trimmed = characterId.trim();
     const slug = slugify(trimmed);
@@ -954,6 +1023,8 @@ export class CharacterService {
       if (divorceTx) wasEverMarried = true;
     }
 
+    const divorcePrice = await this.getReferenceDivorcePrice(character).catch(() => null);
+
     return {
       ...charRest,
       tags: stripMudaeRankTags(character.tags),
@@ -962,6 +1033,8 @@ export class CharacterService {
       isClaimed: !!rawOwner,
       isSoulmate,
       wasEverMarried,
+      divorcePrice,
+      divorcePriceKeys: 1,
       owner,
       creator,
       claimedInGroup: isTrusted ? (character.haremEntries[0]?.claimedInGroup ?? null) : null,

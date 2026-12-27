@@ -15,7 +15,7 @@ export class WishlistService {
    */
   async getWishlistPaged(
     userId: string,
-    opts: { page?: number; limit?: number; characterId?: string } = {}
+    opts: { page?: number; limit?: number; characterId?: string; includeImages?: boolean } = {}
   ): Promise<{ total: number; page: number; limit: number; totalPages: number; data: unknown[] }> {
     const page = Math.max(1, opts.page ?? 1);
     const limit = Math.max(0, opts.limit ?? 0);
@@ -40,7 +40,7 @@ export class WishlistService {
       page,
       limit: limit > 0 ? limit : total,
       totalPages: limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1,
-      data: this.mapWishlistEntries(entries, userId),
+      data: this.mapWishlistEntries(entries, userId, opts.includeImages !== false),
     };
   }
 
@@ -67,7 +67,7 @@ export class WishlistService {
     };
   }
 
-  private mapWishlistEntries(entries: any[], userId: string) {
+  private mapWishlistEntries(entries: any[], userId: string, includeImages = true) {
     return entries.map((entry: any) => {
       const haremEntry = entry.character.haremEntries?.[0];
       const isMarried = Boolean(haremEntry);
@@ -76,7 +76,7 @@ export class WishlistService {
       const isMarriedToSelf = Boolean(haremEntry && haremEntry.user?.id === userId);
       const isForSale = Boolean(entry.character.marketListings && entry.character.marketListings.length > 0);
 
-      const { haremEntries, _count, marketListings, ...charRest } = entry.character;
+      const { haremEntries, _count, marketListings, imageUrls: _rawImageUrls, ...charRest } = entry.character;
 
       return {
         id: entry.id,
@@ -91,7 +91,10 @@ export class WishlistService {
           ...charRest,
           wishlistCount: _count?.wishlists ?? 0,
           imageUrl: this.characterService.getRandomImageUrl(entry.character.id, entry.character.imageUrls),
-          imageUrls: (entry.character.imageUrls as string[]).map((img: string) => this.characterService.formatImageUrl(entry.character.id, img)),
+          // Payload leve (painel web): só `imageUrl`; `imageUrls[]` só sob demanda.
+          ...(includeImages
+            ? { imageUrls: (entry.character.imageUrls as string[]).map((img: string) => this.characterService.formatImageUrl(entry.character.id, img)) }
+            : {}),
           isMarried,
           marriedTo,
           marriedToPublicId,

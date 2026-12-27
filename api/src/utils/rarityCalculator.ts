@@ -432,6 +432,28 @@ export function calculateCharacterWeight(params: WeightCalculationParams): numbe
   return Math.max(1, Math.round(finalWeight));
 }
 
+/**
+ * Valor de referência de divórcio de um personagem: o que o dono receberia
+ * divorciando-o com taxa diária de 100% (sem o soft limit por raridade do
+ * vendedor). Usado para transparência de preço em classificados, na página
+ * do personagem e no popup do catálogo — sem expor o contador diário de
+ * divórcios de ninguém. Retorna o valor líquido (após a penalidade de 5%).
+ */
+export function calculateReferenceDivorcePrice(
+  baseRarity: Rarity,
+  keys: number,
+  options?: { isSoulmate?: boolean; rankMultiplier?: number; inflationMultiplier?: number }
+): number {
+  return calculateDivorceRefund(baseRarity, keys, {
+    isSoulmate: Boolean(options?.isSoulmate),
+    dailyDivorceRate: 1.0,
+    rankMultiplier: typeof options?.rankMultiplier === 'number' && options.rankMultiplier > 0 ? options.rankMultiplier : 1.0,
+    inflationMultiplier:
+      typeof options?.inflationMultiplier === 'number' && options.inflationMultiplier > 0 ? options.inflationMultiplier : 1.0,
+    payoutMultiplier: config.DIVORCE_PAYOUT_MULTIPLIER,
+  }).netKakera;
+}
+
 export function calculateDivorceRefund(
   baseRarity: Rarity,
   keys: number,

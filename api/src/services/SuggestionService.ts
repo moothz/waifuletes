@@ -79,7 +79,7 @@ export class SuggestionService {
     }
 
     const isMarriedToSuggester = Boolean(suggesterUserId && haremEntry.userId === suggesterUserId);
-    const isSoulmate = await this.isSoulmateOfEntry(haremEntry.userId, haremEntry.keys);
+    const isSoulmate = await this.isSoulmateOfEntry(haremEntry.userId, characterId, haremEntry.keys);
     return {
       marriedUser: { id: haremEntry.user.id, name: haremEntry.user.name, publicId: haremEntry.user.publicId },
       isMarriedToSuggester,
@@ -88,12 +88,12 @@ export class SuggestionService {
     };
   }
 
-  /** Soulmate = dono atual com o total de chaves exigido (10) ou registro em `soulmates`. */
-  private async isSoulmateOfEntry(ownerUserId: string, keys?: number | null): Promise<boolean> {
+  /** Soulmate = dono atual com o total de chaves exigido (10) ou registro em `soulmates` para este personagem. */
+  private async isSoulmateOfEntry(ownerUserId: string, characterId: string, keys?: number | null): Promise<boolean> {
     if ((keys ?? 0) >= (config.SOULMATE_KEYS_REQUIRED ?? 10)) return true;
     if (typeof this.prisma.soulmate?.findFirst !== 'function') return false;
     const record = await this.prisma.soulmate.findFirst({
-      where: { userId: ownerUserId },
+      where: { userId: ownerUserId, characterId },
       select: { id: true },
     });
     return Boolean(record);
@@ -107,7 +107,7 @@ export class SuggestionService {
       select: { userId: true, keys: true },
     });
     if (!haremEntry) return false;
-    return this.isSoulmateOfEntry(haremEntry.userId, haremEntry.keys);
+    return this.isSoulmateOfEntry(haremEntry.userId, characterId, haremEntry.keys);
   }
 
   /**
@@ -1335,14 +1335,14 @@ export class SuggestionService {
       }
     });
 
-    const soulmateIds = new Set<string>();
+    const soulmatePairs = new Set<string>();
     const listedCharacterIds = [...new Set(suggestions.map((s) => s.characterId).filter(Boolean))] as string[];
     if (listedCharacterIds.length > 0 && typeof this.prisma.soulmate?.findMany === 'function') {
       const records = await this.prisma.soulmate.findMany({
         where: { characterId: { in: listedCharacterIds } },
-        select: { characterId: true },
+        select: { userId: true, characterId: true },
       });
-      records.forEach((r) => soulmateIds.add(r.characterId));
+      records.forEach((r) => soulmatePairs.add(`${r.userId}:${r.characterId}`));
     }
 
     return {
@@ -1362,7 +1362,7 @@ export class SuggestionService {
         const isMarriedToSuggester = Boolean(marriedUser && s.userId && marriedUser.id === s.userId);
         const isSoulmate = Boolean(
           (s.character?.haremEntries?.[0]?.keys ?? 0) >= (config.SOULMATE_KEYS_REQUIRED ?? 10) ||
-          (s.characterId ? soulmateIds.has(s.characterId) : false)
+          (marriedUser && s.characterId ? soulmatePairs.has(`${marriedUser.id}:${s.characterId}`) : false)
         );
         const userBlock = s.userId ? blockMap[s.userId] || null : null;
 

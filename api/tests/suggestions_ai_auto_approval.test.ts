@@ -322,6 +322,10 @@ describe('🤖 Auto-Aprovação de Sugestões com Consenso da IA (SuggestionServ
 
     expect(approved).toBe(false);
     expect(mockPrisma.character.update).not.toHaveBeenCalled();
+    expect(mockPrisma.soulmate.findFirst).toHaveBeenCalledWith({
+      where: { userId: 'user_1', characterId: 'char_soul' },
+      select: { id: true },
+    });
   });
 
   it('rejeita submitRaritySuggestion de personagem soulmate', async () => {
