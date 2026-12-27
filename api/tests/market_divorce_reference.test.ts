@@ -7,6 +7,7 @@ import {
   calculateReferenceDivorcePrice,
   calculateRankMultiplier,
 } from '../src/utils/rarityCalculator.js';
+import { config } from '../src/config.js';
 
 function listingFixture(overrides: Record<string, any> = {}) {
   return {
@@ -47,12 +48,14 @@ describe('💔 Divórcio de referência (feedback #164)', () => {
         dailyDivorceRate: 1.0,
         rankMultiplier: 2.5,
         inflationMultiplier: 1.2,
+        payoutMultiplier: config.DIVORCE_PAYOUT_MULTIPLIER,
       });
       expect(reference).toBe(at100.netKakera);
       const softLimited = calculateDivorceRefund('EPIC', 3, {
         dailyDivorceRate: 0.5,
         rankMultiplier: 2.5,
         inflationMultiplier: 1.2,
+        payoutMultiplier: config.DIVORCE_PAYOUT_MULTIPLIER,
       });
       expect(reference).toBeGreaterThan(softLimited.netKakera);
     });
@@ -61,7 +64,9 @@ describe('💔 Divórcio de referência (feedback #164)', () => {
       const soulmate = calculateReferenceDivorcePrice('COMMON', 10, { isSoulmate: true });
       const plain = calculateReferenceDivorcePrice('COMMON', 1);
       expect(soulmate).toBeGreaterThan(plain);
-      expect(plain).toBe(calculateDivorceRefund('COMMON', 1).netKakera);
+      expect(plain).toBe(
+        calculateDivorceRefund('COMMON', 1, { payoutMultiplier: config.DIVORCE_PAYOUT_MULTIPLIER }).netKakera
+      );
     });
   });
 

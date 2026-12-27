@@ -9418,7 +9418,7 @@ async function loadRankings(searchTerm = '') {
       resWeekly?.data?.topEarned || [],
       'totalEarned',
       '#9333ea',
-      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nos últimos 7 dias.',
+      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nesta semana.',
     );
 
     // 2. Ranking por Waifus (Harém)
@@ -9580,6 +9580,99 @@ function renderMiningCard(mining) {
   ].join('');
 }
 
+
+let zinthosHistoryRange = '7d';
+let zinthosHistorySource = 'all';
+
+function syncZinthosHistoryRangePills() {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  document.querySelectorAll('[data-zh-range]').forEach((btn) => {
+    btn.style.background = btn.dataset.zhRange === zinthosHistoryRange ? '#f59e0b' : '';
+    btn.style.color = btn.dataset.zhRange === zinthosHistoryRange ? '#fff' : '';
+  });
+}
+
+async function loadZinthosHistory() {
+  const chartEl = document.getElementById('zinthos-history-chart');
+  const loadingEl = document.getElementById('zinthos-history-loading');
+  if (!chartEl) return;
+  syncZinthosHistoryRangePills();
+  if (loadingEl) loadingEl.classList.remove('hidden');
+  try {
+    const params = new URLSearchParams({ range: zinthosHistoryRange, source: zinthosHistorySource });
+    if (userSessionToken) params.set('token', userSessionToken);
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/zinthos-history?${params.toString()}`);
+    if (!res.success) {
+      if (chartEl) chartEl.innerHTML = '<span style="color: #ef4444; font-weight: 800;">Falha ao carregar o histórico de Zinthos.</span>';
+      return;
+    }
+    renderZinthosHistory(res.data);
+  } catch (err) {
+    if (chartEl) chartEl.innerHTML = '<span style="color: #ef4444; font-weight: 800;">Erro ao buscar o histórico de Zinthos.</span>';
+  } finally {
+    if (loadingEl) loadingEl.classList.add('hidden');
+  }
+}
+
+function setZinthosHistoryRange(range) {
+  zinthosHistoryRange = range;
+  syncZinthosHistoryRangePills();
+  loadZinthosHistory();
+}
+
+function setZinthosHistorySource(source) {
+  zinthosHistorySource = source;
+  loadZinthosHistory();
+}
+
+function renderZinthosHistory(data) {
+  const chartEl = document.getElementById('zinthos-history-chart');
+  const statsEl = document.getElementById('zinthos-history-stats');
+  const badge = document.getElementById('zinthos-history-total-badge');
+  if (!chartEl || !data || !Array.isArray(data.days)) return;
+
+  if (badge) badge.textContent = `${Number(data.total || 0).toLocaleString('pt-BR')} Zinthos`;
+  if (statsEl) {
+    const peak = data.peak || { date: '', total: 0 };
+    const peakLabel = peak.date
+      ? `${peak.total.toLocaleString('pt-BR')} em ${peak.date.split('-').reverse().slice(0, 2).join('/')}`
+      : '--';
+    statsEl.innerHTML = `
+      <span>Total: <strong style="color: var(--text-main);">${Number(data.total || 0).toLocaleString('pt-BR')}</strong></span>
+      <span>Média/dia: <strong style="color: var(--text-main);">${Number(data.averagePerDay || 0).toLocaleString('pt-BR')}</strong></span>
+      <span>Pico: <strong style="color: var(--text-main);">${escapeHtml(peakLabel)}</strong></span>`;
+  }
+
+  const days = data.days;
+  if (days.length === 0 || Number(data.total || 0) <= 0) {
+    chartEl.innerHTML = '<span style="color: var(--text-muted);">Nenhum Zinthos coletado neste período/fonte.</span>';
+    return;
+  }
+
+  // Gráfico de barras em SVG puro: zero dependência de biblioteca de chart.
+  const W = 720, H = 220, PAD_L = 8, PAD_R = 8, PAD_T = 18, PAD_B = 26;
+  const plotW = W - PAD_L - PAD_R;
+  const plotH = H - PAD_T - PAD_B;
+  const max = Math.max(...days.map((d) => Number(d.total || 0)), 1);
+  const slot = plotW / days.length;
+  const barW = Math.max(2, Math.min(28, slot * 0.62));
+  const labelStep = Math.max(1, Math.ceil(days.length / 12));
+  const bars = days.map((d, i) => {
+    const v = Number(d.total || 0);
+    const h = Math.round((v / max) * plotH);
+    const x = Math.round(PAD_L + i * slot + (slot - barW) / 2);
+    const y = PAD_T + plotH - h;
+    const label = i % labelStep === 0
+      ? `<text x="${Math.round(PAD_L + i * slot + slot / 2)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-muted)">${escapeHtml(d.date.split('-').reverse().slice(0, 2).join('/'))}</text>`
+      : '';
+    const top = v > 0
+      ? `<text x="${Math.round(x + barW / 2)}" y="${Math.max(10, y - 4)}" text-anchor="middle" font-size="10" font-weight="800" fill="var(--text-main)">${v.toLocaleString('pt-BR')}</text>`
+      : '';
+    return `<rect x="${x}" y="${y}" width="${barW}" height="${h}" fill="#f59e0b" rx="2"><title>${escapeHtml(d.date)}: ${v.toLocaleString('pt-BR')} Zinthos</title></rect>${top}${label}`;
+  }).join('');
+  chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Zinthos coletados por dia">${bars}</svg>`;
+}
+
 function renderHaremSummary(data) {
   if (!data) return;
 
@@ -9588,6 +9681,9 @@ function renderHaremSummary(data) {
 
   // 0.5. Zinthos de Mineração (pool diária de roll)
   renderMiningCard(data.mining);
+
+  // 0.6. Histórico de Zinthos coletados (feedback #156)
+  loadZinthosHistory().catch(() => {});
 
   // 1. Timers de Reset
   startSummaryCountdowns(data.dailyCycle?.secondsUntilReset, data.weeklyCycle?.secondsUntilReset, data.claimCooldowns);
@@ -11104,7 +11200,12 @@ async function applyLabelToUser(targetPublicId, labelId) {
   if (!targetPublicId || !labelId || !userSessionToken || !userPublicId) return;
   const res = await Api.post(`${labelsApiBase()}/assign?token=${encodeURIComponent(userSessionToken)}`, { token: userSessionToken, targetPublicId, labelId });
   if (res?.success) {
-    Api.showToast('Etiqueta aplicada!', '🏷️');
+    const appliedLabel = res?.data?.label || (userLabelsCache.labels || []).find(l => l.id === labelId);
+    if (appliedLabel && !appliedLabel.canViewPrivateHarem) {
+      Api.showToast('Etiqueta aplicada, mas ela não compartilha: quem tem ela não vê seu harém privado. Ligue o olho da etiqueta para liberar o acesso.', '👁️');
+    } else {
+      Api.showToast('Etiqueta aplicada!', '🏷️');
+    }
     hideLabelsSearchResults();
     const searchInput = document.getElementById('labels-search-input');
     if (searchInput) searchInput.value = '';
@@ -11156,7 +11257,7 @@ async function searchUsersForLabels(query) {
     box.innerHTML = users.map(u => {
       const current = assignedByTarget.get(u.publicId);
       const optionsHtml = labels.length
-        ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')
+        ? labels.map(l => `<option value="${escapeHtml(l.id)}" ${current && current.labelId === l.id ? 'selected' : ''}>${escapeHtml(l.name)}${l.canViewPrivateHarem ? ' 👁️' : ''}</option>`).join('')
         : '<option value="">sem etiquetas</option>';
       return `<div class="labels-search-result" data-target="${escapeHtml(u.publicId)}">
         <span class="labels-search-result-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}<span class="labels-harem-count">(💍${Number(u.haremCount || 0)})</span></span>
@@ -11207,6 +11308,8 @@ function renderUserLabels() {
 
   const labels = userLabelsCache.labels || [];
   const assignments = userLabelsCache.assignments || [];
+  const assignmentsByLabel = new Map();
+  for (const a of assignments) assignmentsByLabel.set(a.labelId, (assignmentsByLabel.get(a.labelId) || 0) + 1);
   counter.textContent = `${labels.length}/${LABELS_MAX}`;
 
   if (labels.length === 0) {
@@ -11224,6 +11327,11 @@ function renderUserLabels() {
       return `<div class="labels-row" data-label-id="${escapeHtml(l.id)}">
         <span class="labels-swatch" style="background: ${escapeHtml(l.color)};"></span>
         <span class="labels-row-name" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}</span>
+        ${l.canViewPrivateHarem
+          ? `<span class="labels-share-count is-on" title="Visualizadores com acesso ao seu harém privado">👁️ ${assignmentsByLabel.get(l.id) || 0} com acesso</span>`
+          : (assignmentsByLabel.get(l.id) || 0) > 0
+            ? `<span class="labels-share-count is-off" title="Atribuídos, mas sem acesso ao seu harém privado: ligue o olho para liberar">🚫 ${assignmentsByLabel.get(l.id)} sem acesso</span>`
+            : ''}
         <button type="button" class="btn-retro btn-sm labels-share-toggle ${l.canViewPrivateHarem ? 'is-on' : ''}" data-action="labels-toggle-share" data-can-view="${l.canViewPrivateHarem ? '1' : '0'}" aria-pressed="${l.canViewPrivateHarem ? 'true' : 'false'}" title="${l.canViewPrivateHarem ? 'Compartilhada: quem tem esta etiqueta vê seu harém mesmo privado — clique para desligar' : 'Privada: clique para quem tem esta etiqueta ver seu harém mesmo privado'}"><i class="fas ${l.canViewPrivateHarem ? 'fa-eye' : 'fa-eye-slash'}"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-edit" title="Renomear/recolorar"><i class="fas fa-pen"></i></button>
         <button type="button" class="btn-retro btn-sm" data-action="labels-delete" title="Apagar etiqueta"><i class="fas fa-trash"></i></button>
@@ -11248,6 +11356,7 @@ function renderUserLabels() {
     assigned.innerHTML = assignments.map(a => `
       <div class="labels-row" data-target="${escapeHtml(a.targetPublicId)}">
         <span class="labels-row-name" title="${escapeHtml(a.targetName)}">${escapeHtml(a.targetName)}<span class="labels-harem-count">(💍${Number(a.targetHaremCount || 0)})</span></span>
+        <span class="labels-access-indicator ${a.label.canViewPrivateHarem ? 'is-on' : 'is-off'}" title="${a.label.canViewPrivateHarem ? 'Vê seu harém privado (olho da etiqueta ligado)' : 'Não vê seu harém privado (olho da etiqueta desligado)'}">${a.label.canViewPrivateHarem ? '👁️' : '🚫'}</span>
         <select class="labels-select labels-badge-select" style="background: ${escapeHtml(a.label.color)};" title="Trocar etiqueta aplicada">
           ${labels.map(l => `<option value="${escapeHtml(l.id)}" ${l.id === a.labelId ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join('')}
         </select>
