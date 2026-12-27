@@ -5934,6 +5934,16 @@ async function openWaifuPreview(charId, charName, charImg, series, rarity, gende
   };
 
   document.getElementById('waifu-preview-name').textContent = cName;
+  const previewDivorceEl = document.getElementById('waifu-preview-divorce');
+  if (previewDivorceEl) {
+    const previewDivorcePrice = Number(fullChar?.divorcePrice);
+    if (Number.isFinite(previewDivorcePrice) && previewDivorcePrice > 0 && !isMythic) {
+      previewDivorceEl.textContent = `💔 Divórcio (referência, ${Number(fullChar?.divorcePriceKeys) || 1} chave): ${previewDivorcePrice.toLocaleString('pt-BR')} Zinthos`;
+      previewDivorceEl.style.display = 'block';
+    } else {
+      previewDivorceEl.style.display = 'none';
+    }
+  }
   const previewSeriesEl = document.getElementById('waifu-preview-series');
   if (previewSeriesEl) {
     previewSeriesEl.innerHTML = cSeries ? `Série: ${renderSeriesFilterLinkHtml(cSeries, '')}` : '';
@@ -6779,6 +6789,13 @@ function createMyListingCard(listing) {
 
   const listingAge = formatListingAge(listing.createdAt);
   const ageHtml = listingAge ? listingAge.html : '';
+  const divorcePrice = Number(listing.divorcePrice);
+  const divorceHtml = Number.isFinite(divorcePrice) && divorcePrice > 0
+    ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;" title="Quanto o vendedor receberia ao divorciar, a 100% (sem o limite diário de divórcios dele)">
+        💔 Divórcio (referência 100%): <strong style="color: var(--text-main);">${divorcePrice.toLocaleString('pt-BR')} Zinthos</strong> · 🔑 ${keys}
+      </div>`
+    : '';
+
 
   card.innerHTML = `
     <div class="card-img-wrapper">
@@ -6793,6 +6810,7 @@ function createMyListingCard(listing) {
       <div class="card-name">${escapeHtml(char.name)}</div>
       <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
       ${ageHtml}
+      ${divorceHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 6px 0; border: var(--border-retro);">
         <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
       </div>
@@ -7431,6 +7449,13 @@ function createMarketListingCard(listing) {
 
   const listingAge = formatListingAge(listing.createdAt);
   const ageHtml = listingAge ? listingAge.html : '';
+  const divorcePrice = Number(listing.divorcePrice);
+  const divorceHtml = Number.isFinite(divorcePrice) && divorcePrice > 0
+    ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;" title="Quanto o vendedor receberia ao divorciar, a 100% (sem o limite diário de divórcios dele)">
+        💔 Divórcio (referência 100%): <strong style="color: var(--text-main);">${divorcePrice.toLocaleString('pt-BR')} Zinthos</strong> · 🔑 ${keys}
+      </div>`
+    : '';
+
 
   card.innerHTML = `
     <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes">
@@ -7449,6 +7474,7 @@ function createMarketListingCard(listing) {
         <i class="fas fa-user-tag"></i> Vendedor: <strong>${escapeHtml(sellerName)}</strong>
       </div>
       ${ageHtml}
+      ${divorceHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 8px 0; border: var(--border-retro); word-break: break-word;">
         <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
       </div>
