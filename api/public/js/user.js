@@ -744,6 +744,16 @@ function setupEventListeners() {
     });
   }
 
+  const btnRefreshHaremMarried = document.getElementById('btn-refresh-harem-married');
+  if (btnRefreshHaremMarried) {
+    btnRefreshHaremMarried.addEventListener('click', () => { refreshMarriedHarem(); });
+  }
+
+  const btnRefreshPublicHarem = document.getElementById('btn-refresh-public-harem');
+  if (btnRefreshPublicHarem) {
+    btnRefreshPublicHarem.addEventListener('click', () => { refreshPublicHarem(); });
+  }
+
   // Busca do Harém Público
   let publicHaremSearchTimer = null;
   const publicHaremSearchInput = document.getElementById('public-harem-search-input');
@@ -1269,6 +1279,34 @@ async function refreshOwnerHeavyData() {
       ownerHeavyRefreshPending = false;
       ownerHeavyRefreshTimer = setTimeout(() => { refreshOwnerHeavyData(); }, 1500);
     }
+  }
+}
+
+async function refreshMarriedHarem() {
+  const btn = document.getElementById('btn-refresh-harem-married');
+  if (btn) btn.disabled = true;
+  try {
+    await refreshOwnerHeavyData();
+  } catch (err) {
+    if (typeof Api !== 'undefined' && typeof Api.showToast === 'function') {
+      Api.showToast('Não foi possível atualizar o harém. Tente de novo.', '⚠️');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function refreshPublicHarem() {
+  const btn = document.getElementById('btn-refresh-public-harem');
+  if (btn) btn.disabled = true;
+  try {
+    await loadUserData();
+  } catch (err) {
+    if (typeof Api !== 'undefined' && typeof Api.showToast === 'function') {
+      Api.showToast('Não foi possível atualizar o harém. Tente de novo.', '⚠️');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -6416,6 +6454,13 @@ function activateSubTab(subtabsContainerId, subtabId, updateHash = true) {
     else if (subtabId === 'subtab-market-shop') updateUrlHash('shopping', 'lojinha');
     else if (subtabId === 'subtab-market-my-listings') updateUrlHash('classificados', 'meus-anuncios');
     else if (subtabId === 'subtab-market-sent-offers') updateUrlHash('classificados', 'ofertas-enviadas');
+  }
+
+  // Entrar em "Casados" recarrega o harém do dono: casamento/divórcio feito
+  // pelo chat só aparece sem F5. scheduleOwnerHeavyRefresh coalesce com a
+  // carga inicial e respeita inFlight/pending.
+  if (subtabId === 'subtab-harem-married') {
+    scheduleOwnerHeavyRefresh();
   }
 }
 
