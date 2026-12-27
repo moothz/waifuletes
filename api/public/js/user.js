@@ -2395,6 +2395,8 @@ function bindCardOptionsActions(listEl, entry) {
 let currentChoosePhotoCanUndo = false;
 let currentChoosePhotoData = null;
 let currentChoosePhotoBusy = false;
+let currentMarriageReferenceFile = null;
+let currentMarriageReferencePreviewUrl = '';
 
 function renderChoosePhotoMarriageContainer(charId, marriageData) {
   const marriageContainer = document.getElementById('choose-photo-marriage-container');
@@ -2465,6 +2467,50 @@ function updateChoosePhotoGenerateButton() {
   }
 }
 
+function clearMarriageReference() {
+  currentMarriageReferenceFile = null;
+  if (currentMarriageReferencePreviewUrl) {
+    URL.revokeObjectURL(currentMarriageReferencePreviewUrl);
+    currentMarriageReferencePreviewUrl = '';
+  }
+  const input = document.getElementById('marriage-reference-input');
+  if (input) input.value = '';
+  const preview = document.getElementById('marriage-reference-preview');
+  if (preview) { preview.style.display = 'none'; preview.removeAttribute('src'); }
+  const removeBtn = document.getElementById('btn-marriage-reference-remove');
+  if (removeBtn) removeBtn.style.display = 'none';
+  const hint = document.getElementById('marriage-reference-hint');
+  if (hint) hint.textContent = 'Sem referência, a foto é gerada de forma genérica.';
+}
+
+async function handleMarriageReferenceFileChange(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    Api.showToast('A foto de referência deve ser uma imagem.', '⚠️');
+    e.target.value = '';
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    Api.showToast('A imagem de referência é muito grande! Compacte ela antes', '⚠️');
+    e.target.value = '';
+    return;
+  }
+  let fileToUse = file;
+  if (typeof Api.compressImageFile === 'function') {
+    try { fileToUse = await Api.compressImageFile(file, 1400, 1400, 0.88); } catch (_) {}
+  }
+  currentMarriageReferenceFile = fileToUse;
+  if (currentMarriageReferencePreviewUrl) URL.revokeObjectURL(currentMarriageReferencePreviewUrl);
+  currentMarriageReferencePreviewUrl = URL.createObjectURL(fileToUse);
+  const preview = document.getElementById('marriage-reference-preview');
+  if (preview) { preview.src = currentMarriageReferencePreviewUrl; preview.style.display = ''; }
+  const removeBtn = document.getElementById('btn-marriage-reference-remove');
+  if (removeBtn) removeBtn.style.display = '';
+  const hint = document.getElementById('marriage-reference-hint');
+  if (hint) hint.textContent = 'A foto selecionada será usada como referência ao gerar uma nova foto.';
+}
+
 async function handleChoosePhotoGenerateOrUndo() {
   const charId = currentChoosePhotoCharId;
   if (!charId || currentChoosePhotoBusy) return;
@@ -2512,13 +2558,20 @@ async function handleChoosePhotoGenerateOrUndo() {
   );
 
   try {
-    const res = await Api.post(
-      `/api/web/user/${encodeURIComponent(userPublicId)}/harem/${encodeURIComponent(charId)}/marriage-photo/generate`,
-      { token: userSessionToken },
-      {},
-      { loading: false }
-    );
+    const url = `/api/web/user/${encodeURIComponent(userPublicId)}/harem/${encodeURIComponent(charId)}/marriage-photo/generate`;
+    let res;
+    if (currentMarriageReferenceFile) {
+      const formData = new FormData();
+      formData.append('token', userSessionToken);
+      formData.append('referenceImage', currentMarriageReferenceFile, 'reference.jpg');
+      res = Api.uploadWithProgress
+        ? await Api.uploadWithProgress(url, formData)
+        : await Api.post(url, formData);
+    } else {
+      res = await Api.post(url, { token: userSessionToken }, {}, { loading: false });
+    }
     if (res?.success && res.data?.photoUrl) {
+      clearMarriageReference();
       if (!currentChoosePhotoData) currentChoosePhotoData = { marriage: {} };
       if (!currentChoosePhotoData.marriage) currentChoosePhotoData.marriage = {};
       currentChoosePhotoData.marriage.exists = true;
@@ -2605,6 +2658,7 @@ async function openChoosePhotoModal(charId) {
   currentChoosePhotoCanUndo = false;
   currentChoosePhotoData = null;
   currentChoosePhotoBusy = false;
+  clearMarriageReference();
   updateChoosePhotoGenerateButton();
 
   const entry = haremEntryCache.get(charId);
@@ -2653,6 +2707,22 @@ async function openChoosePhotoModal(charId) {
     if (uploadMarriageInput && !uploadMarriageInput.dataset.bound) {
       uploadMarriageInput.dataset.bound = '1';
       uploadMarriageInput.addEventListener('change', handleUploadMarriagePhotoFile);
+    }
+
+    // Foto de referência (opcional) para a geração da nova foto
+    const btnReference = document.getElementById('btn-marriage-reference');
+    if (btnReference) {
+      btnReference.onclick = () => {
+        const input = document.getElementById('marriage-reference-input');
+        if (input) { input.value = ''; input.click(); }
+      };
+    }
+    const btnRemoveReference = document.getElementById('btn-marriage-reference-remove');
+    if (btnRemoveReference) btnRemoveReference.onclick = () => clearMarriageReference();
+    const referenceInput = document.getElementById('marriage-reference-input');
+    if (referenceInput && !referenceInput.dataset.bound) {
+      referenceInput.dataset.bound = '1';
+      referenceInput.addEventListener('change', handleMarriageReferenceFileChange);
     }
 
     // Fotos do catálogo

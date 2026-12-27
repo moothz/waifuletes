@@ -1207,7 +1207,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     schema: {
-      description: 'Solicita à Ravena AI a geração de uma foto de casamento para personagem do harém',
+      description: 'Solicita à Ravena AI a geração de uma foto de casamento para personagem do harém (JSON ou multipart com foto de referência opcional)',
       tags: ['Usuário (Web)'],
       params: {
         type: 'object',
@@ -1217,19 +1217,53 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           characterId: { type: 'string', maxLength: 128 },
         },
       },
-      body: {
-        type: 'object',
-        required: ['token'],
-        additionalProperties: false,
-        properties: {
-          token: { type: 'string', maxLength: 256 },
-          photoIndex: { type: 'integer', minimum: 1, maximum: 50 },
-        },
-      },
+      // Sem schema de body: aceita JSON { token, photoIndex } e multipart
+      // (campos token/photoIndex + arquivo referenceImage). A validação é manual.
     },
     handler: async (request, reply) => {
       const { publicId, characterId } = request.params as { publicId: string; characterId: string };
-      const { token, photoIndex } = request.body as { token: string; photoIndex?: number };
+
+      let token: unknown;
+      let photoIndex: number | undefined;
+      let referenceImageBuffer: Buffer | null = null;
+
+      if (request.isMultipart()) {
+        for await (const part of request.parts()) {
+          if (part.type === 'field') {
+            if (part.fieldname === 'token') token = String(part.value);
+            if (part.fieldname === 'photoIndex') {
+              const parsed = Number(part.value);
+              if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 50) photoIndex = parsed;
+            }
+          } else if (part.type === 'file') {
+            if (part.fieldname !== 'referenceImage') {
+              part.file.resume();
+              continue;
+            }
+            if (!part.mimetype.startsWith('image/')) {
+              part.file.resume();
+              return reply.status(400).send({
+                success: false,
+                error: { code: 'INVALID_REFERENCE_IMAGE', message: 'A foto de referência deve ser uma imagem.' },
+              });
+            }
+            referenceImageBuffer = await part.toBuffer();
+          }
+        }
+      } else {
+        const body = (request.body || {}) as { token?: unknown; photoIndex?: unknown };
+        token = body.token;
+        if (typeof body.photoIndex === 'number' && Number.isInteger(body.photoIndex) && body.photoIndex >= 1 && body.photoIndex <= 50) {
+          photoIndex = body.photoIndex;
+        }
+      }
+
+      if (typeof token !== 'string' || !token || token.length > 256) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' },
+        });
+      }
 
       const session = publicId === 'token-session'
         ? await webSessionService.validateTokenOnly(token)
@@ -1266,6 +1300,19 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             });
           }
 
+          let referenceImage: string | undefined;
+          if (referenceImageBuffer) {
+            try {
+              const optimized = await optimizeImageUnder1Mb(referenceImageBuffer);
+              referenceImage = `data:${optimized.mimeType};base64,${optimized.buffer.toString('base64')}`;
+            } catch {
+              return reply.status(400).send({
+                success: false,
+                error: { code: 'INVALID_REFERENCE_IMAGE', message: 'Não foi possível processar a foto de referência. Envie outra imagem.' },
+              });
+            }
+          }
+
           const char = ownedEntry.character;
           const formattedImages = (char.imageUrls || []).map((img) =>
             characterService.formatImageUrl(char.id, img)
@@ -1285,6 +1332,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
                 userId,
                 userName: user?.name || 'Jogador',
                 photoIndex,
+                ...(referenceImage ? { referenceImage } : {}),
                 character: {
                   id: char.id,
                   name: char.name,

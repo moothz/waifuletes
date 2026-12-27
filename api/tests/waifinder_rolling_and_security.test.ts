@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
 import dotenv from 'dotenv';
 import path from 'path';
+import sharp from 'sharp';
 
 dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
 dotenv.config();
@@ -23,6 +24,7 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     extraMaxRolls: 3,
     refunds: [] as Array<{ userId: string; type: string }>,
     legendaryNotifs: [] as any[],
+    lastGenerateBody: null as any,
   };
 
   const suffix = `${Date.now()}`;
@@ -120,6 +122,7 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
         }
 
         if (req.url === '/api/waifu/marriage-photo/generate' && req.method === 'POST') {
+          mockRavenaState.lastGenerateBody = body;
           res.end(
             JSON.stringify({
               success: true,
@@ -585,6 +588,50 @@ describe('Waifinder Rolling Mode, Fazenda/Donate & Anti-Abuse Security', () => {
     expect(revRes.statusCode).toBe(200);
     expect(revRes.json().success).toBe(true);
     expect(revRes.json().data.photoUrl).toContain(`/api/web/marriage-photo/${ownedCharId}?t=`);
+  });
+
+  it('Foto do Casamento (Web): multipart com referenceImage repassa a foto à Ravena; não-imagem dá 400', async () => {
+    expect(marriedCharIds.length).toBeGreaterThan(0);
+    const ownedCharId = marriedCharIds[0];
+
+    const buildMultipart = (fields: Record<string, string>, fileBuffer: Buffer, contentType: string) => {
+      const boundary = `----vitestBoundary${Date.now()}${Math.random().toString(16).slice(2)}`;
+      const parts: Buffer[] = [];
+      for (const [key, value] of Object.entries(fields)) {
+        parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`));
+      }
+      parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="referenceImage"; filename="ref.jpg"\r\nContent-Type: ${contentType}\r\n\r\n`));
+      parts.push(fileBuffer);
+      parts.push(Buffer.from(`\r\n--${boundary}--\r\n`));
+      return { body: Buffer.concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
+    };
+
+    const jpeg = await sharp({
+      create: { width: 40, height: 40, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    }).jpeg().toBuffer();
+
+    mockRavenaState.lastGenerateBody = null;
+    const okMultipart = buildMultipart({ token }, jpeg, 'image/jpeg');
+    const res = await server.inject({
+      method: 'POST',
+      url: `/api/web/user/${publicId}/harem/${ownedCharId}/marriage-photo/generate`,
+      headers: { 'content-type': okMultipart.contentType },
+      payload: okMultipart.body,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().success).toBe(true);
+    expect(typeof mockRavenaState.lastGenerateBody?.referenceImage).toBe('string');
+    expect(mockRavenaState.lastGenerateBody.referenceImage).toMatch(/^data:image\/(webp|jpeg);base64,/);
+
+    const badMultipart = buildMultipart({ token }, Buffer.from('not an image'), 'text/plain');
+    const badRes = await server.inject({
+      method: 'POST',
+      url: `/api/web/user/${publicId}/harem/${ownedCharId}/marriage-photo/generate`,
+      headers: { 'content-type': badMultipart.contentType },
+      payload: badMultipart.body,
+    });
+    expect(badRes.statusCode).toBe(400);
+    expect(badRes.json().error.code).toBe('INVALID_REFERENCE_IMAGE');
   });
 
   it('POST /waifinder/roll deve devolver o cooldown de casamento restante por raridade (claimCooldowns)', async () => {
