@@ -277,6 +277,65 @@ export class MarketService {
   }
 
   /**
+   * Edita o `interest` de um anúncio próprio e ainda ativo, sem cancelar o
+   * anúncio nem tocar nas ofertas pendentes dele.
+   */
+  async updateListing(userId: string, listingId: string, interest: string) {
+    const trimmed = interest?.trim() ?? '';
+    if (!trimmed) {
+      throw new DomainError('INVALID_INPUT', 'O texto de interesse de troca é obrigatório.');
+    }
+    if (trimmed.length > 500) {
+      throw new DomainError('INVALID_INPUT', 'O texto de interesse de troca deve ter no máximo 500 caracteres.');
+    }
+
+    const listing = await this.prisma.marketListing.findUnique({
+      where: { id: listingId },
+      include: {
+        character: true,
+        user: { select: { name: true, publicId: true } },
+      },
+    });
+
+    if (!listing) {
+      throw new DomainError('NOT_FOUND', 'Anúncio não encontrado.');
+    }
+
+    if (listing.userId !== userId) {
+      throw new DomainError('UNAUTHORIZED', 'Você só pode editar seus próprios anúncios.');
+    }
+
+    if (listing.status !== ListingStatus.ACTIVE) {
+      throw new DomainError('INVALID_STATUS', 'Apenas anúncios ativos podem ser editados.');
+    }
+
+    const updated = await this.prisma.marketListing.update({
+      where: { id: listingId },
+      data: { interest: trimmed },
+      include: {
+        character: true,
+        user: { select: { name: true, publicId: true } },
+      },
+    });
+
+    // Reavalia o novo texto livre em background, como na criação.
+    this.listingModerationService?.scheduleModeration({
+      id: updated.id,
+      userId,
+      characterId: updated.characterId,
+      interest: updated.interest,
+      userName: updated.user?.name,
+      userPublicId: updated.user?.publicId,
+      characterName: updated.character?.name,
+    });
+
+    return {
+      ...updated,
+      character: this.formatCharacter(updated.character),
+    };
+  }
+
+  /**
    * Listagem global paginada de classificados com busca e ordenação
    */
   async listGlobalListings(options: {
