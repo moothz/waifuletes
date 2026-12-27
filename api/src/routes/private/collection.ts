@@ -335,4 +335,36 @@ export const privateCollectionRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.send({ success: true, data: result });
     },
   });
+
+  /**
+   * Alterna o bloqueio da coleção (divórcio e anúncios)
+   */
+  fastify.patch('/user/:userId/collections/:collectionId/lock', {
+    preHandler: verifyApiKey,
+    schema: {
+      description: 'Define o bloqueio da coleção (bloqueada ou desbloqueada); sem isLocked, alterna o estado atual',
+      tags: ['Coleções (Privado)'],
+      params: {
+        type: 'object',
+        required: ['userId', 'collectionId'],
+        properties: {
+          userId: { type: 'string' },
+          collectionId: { type: 'string' },
+        },
+      },
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          isLocked: { type: 'boolean' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { userId, collectionId } = request.params as { userId: string; collectionId: string };
+      const { isLocked } = (request.body as { isLocked?: boolean }) || {};
+      const result = await collectionService.setCollectionLock(userId, collectionId, isLocked);
+      return reply.send({ success: true, data: result });
+    },
+  });
 };
