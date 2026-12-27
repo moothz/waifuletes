@@ -40,6 +40,9 @@ describe('🤖 Auto-Aprovação de Sugestões com Consenso da IA (SuggestionServ
       soulmateRecord: {
         findFirst: vi.fn().mockResolvedValue(null),
       },
+      soulmate: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
       kakeraTransaction: {
         findFirst: vi.fn().mockResolvedValue(null),
       },
@@ -208,5 +211,145 @@ describe('🤖 Auto-Aprovação de Sugestões com Consenso da IA (SuggestionServ
     expect(approved).toBe(false);
     expect(mockPrisma.character.update).not.toHaveBeenCalled();
     expect(mockPrisma.characterSuggestion.update).not.toHaveBeenCalled();
+  });
+
+  it('NÃO deve auto-aprovar downgrade LEGENDARY -> COMMON quando o rank pertence a LENDÁRIO', async () => {
+    mockPrisma.characterSuggestion.findUnique.mockResolvedValue({
+      id: 'sug_down_1',
+      characterId: 'char_leg',
+      userId: 'user_1',
+      type: 'RARITY',
+      status: 'PENDING',
+      currentRarity: 'LEGENDARY',
+      suggestedRarity: 'COMMON',
+      character: { id: 'char_leg', name: 'Lendário', baseRarity: 'LEGENDARY', rank: 100 },
+    });
+    mockPrisma.haremEntry.findUnique.mockResolvedValue(null);
+
+    const approved = await suggestionService.maybeAutoApproveSuggestion('sug_down_1', {
+      structured: { verdict: 'PROCEDENTE', recommendedRarity: 'COMMON', agreesWithUser: true, justification: 'x' },
+    });
+
+    expect(approved).toBe(false);
+    expect(mockPrisma.character.update).not.toHaveBeenCalled();
+  });
+
+  it('deve auto-aprovar downgrade quando o rank Mudae cadastrado pertence à faixa-alvo', async () => {
+    mockPrisma.characterSuggestion.findUnique.mockResolvedValue({
+      id: 'sug_down_ok',
+      characterId: 'char_leg',
+      userId: 'user_1',
+      type: 'RARITY',
+      status: 'PENDING',
+      currentRarity: 'LEGENDARY',
+      suggestedRarity: 'COMMON',
+      character: { id: 'char_leg', name: 'Lendário', baseRarity: 'LEGENDARY', rank: 80000 },
+    });
+    mockPrisma.haremEntry.findUnique.mockResolvedValue(null);
+    mockPrisma.character.update.mockResolvedValue({ id: 'char_leg', baseRarity: 'COMMON' });
+    mockPrisma.characterSuggestion.update.mockResolvedValue({ id: 'sug_down_ok', status: 'APPROVED' });
+
+    const approved = await suggestionService.maybeAutoApproveSuggestion('sug_down_ok', {
+      structured: { verdict: 'PROCEDENTE', recommendedRarity: 'COMMON', agreesWithUser: true, justification: 'x' },
+    });
+
+    expect(approved).toBe(true);
+    expect(mockPrisma.character.update).toHaveBeenCalledWith({
+      where: { id: 'char_leg' },
+      data: { baseRarity: 'COMMON' },
+    });
+  });
+
+  it('NÃO deve auto-aprovar downgrade sem rank cadastrado', async () => {
+    mockPrisma.characterSuggestion.findUnique.mockResolvedValue({
+      id: 'sug_down_norank',
+      characterId: 'char_leg',
+      userId: 'user_1',
+      type: 'RARITY',
+      status: 'PENDING',
+      currentRarity: 'EPIC',
+      suggestedRarity: 'RARE',
+      character: { id: 'char_leg', name: 'Épico', baseRarity: 'EPIC', rank: null },
+    });
+    mockPrisma.haremEntry.findUnique.mockResolvedValue(null);
+
+    const approved = await suggestionService.maybeAutoApproveSuggestion('sug_down_norank', {
+      structured: { verdict: 'PROCEDENTE', recommendedRarity: 'RARE', agreesWithUser: true, justification: 'x' },
+    });
+
+    expect(approved).toBe(false);
+    expect(mockPrisma.character.update).not.toHaveBeenCalled();
+  });
+
+  it('NÃO deve auto-aprovar raridade de personagem soulmate (10 chaves)', async () => {
+    mockPrisma.characterSuggestion.findUnique.mockResolvedValue({
+      id: 'sug_soul_1',
+      characterId: 'char_soul',
+      userId: 'user_1',
+      type: 'RARITY',
+      status: 'PENDING',
+      currentRarity: 'RARE',
+      suggestedRarity: 'EPIC',
+      character: { id: 'char_soul', name: 'Soul', baseRarity: 'RARE', rank: 100 },
+    });
+    mockPrisma.haremEntry.findUnique.mockResolvedValue({ userId: 'user_1', keys: 10 });
+
+    const approved = await suggestionService.maybeAutoApproveSuggestion('sug_soul_1', {
+      structured: { verdict: 'PROCEDENTE', recommendedRarity: 'EPIC', agreesWithUser: true, justification: 'x' },
+    });
+
+    expect(approved).toBe(false);
+    expect(mockPrisma.character.update).not.toHaveBeenCalled();
+  });
+
+  it('NÃO deve auto-aprovar raridade de personagem soulmate (registro em soulmates)', async () => {
+    mockPrisma.characterSuggestion.findUnique.mockResolvedValue({
+      id: 'sug_soul_2',
+      characterId: 'char_soul',
+      userId: 'user_1',
+      type: 'RARITY',
+      status: 'PENDING',
+      currentRarity: 'RARE',
+      suggestedRarity: 'EPIC',
+      character: { id: 'char_soul', name: 'Soul', baseRarity: 'RARE', rank: 100 },
+    });
+    mockPrisma.haremEntry.findUnique.mockResolvedValue({ userId: 'user_1', keys: 3 });
+    mockPrisma.soulmate.findFirst.mockResolvedValue({ id: 'soul_1' });
+
+    const approved = await suggestionService.maybeAutoApproveSuggestion('sug_soul_2', {
+      structured: { verdict: 'PROCEDENTE', recommendedRarity: 'EPIC', agreesWithUser: true, justification: 'x' },
+    });
+
+    expect(approved).toBe(false);
+    expect(mockPrisma.character.update).not.toHaveBeenCalled();
+  });
+
+  it('rejeita submitRaritySuggestion de personagem soulmate', async () => {
+    mockCharacterService.findCharacter.mockResolvedValue({
+      id: 'char_soul', name: 'Soul', series: 'X', baseRarity: 'RARE', gender: 'FEMALE',
+      description: '', tags: [], imageUrls: [], rank: null, waifuRank: null, isMythic: false,
+    });
+    mockPrisma.haremEntry.findUnique.mockResolvedValue({ userId: 'user_1', keys: 10 });
+
+    await expect(
+      suggestionService.submitRaritySuggestion('user_1', 'char_soul', 'EPIC' as any, 'justificativa longa o suficiente')
+    ).rejects.toMatchObject({ code: 'SOULMATE_RARITY_LOCKED', statusCode: 400 });
+    expect(mockPrisma.characterSuggestion.create).not.toHaveBeenCalled();
+  });
+
+  it('rejeita submitEditSuggestion com troca de raridade de personagem soulmate', async () => {
+    mockCharacterService.findCharacter.mockResolvedValue({
+      id: 'char_soul', name: 'Soul', series: 'X', baseRarity: 'RARE', gender: 'FEMALE',
+      description: '', tags: [], imageUrls: [], rank: null, waifuRank: null, isMythic: false,
+    });
+    mockPrisma.haremEntry.findUnique.mockResolvedValue({ userId: 'user_1', keys: 10 });
+
+    await expect(
+      suggestionService.submitEditSuggestion('user_1', 'char_soul', {
+        suggestedRarity: 'EPIC' as any,
+        reason: 'justificativa longa o suficiente',
+      })
+    ).rejects.toMatchObject({ code: 'SOULMATE_RARITY_LOCKED', statusCode: 400 });
+    expect(mockPrisma.characterSuggestion.create).not.toHaveBeenCalled();
   });
 });

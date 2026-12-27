@@ -14,6 +14,7 @@ import { NotificationService } from './NotificationService.js';
 import { RarityAdvisorService } from './RarityAdvisorService.js';
 import { rejectPendingOffersForListings } from './MarketService.js';
 import { DivorceService } from './DivorceService.js';
+import { getRarityForMudaeRank, RARITY_ORDER } from './MudaeRankSyncService.js';
 import { withBusinessSpan, userIdAttr, setAttrs } from '../telemetry.js';
 
 export type SuggestionBlockDuration = '24h' | '7d' | '30d' | 'forever';
@@ -70,22 +71,43 @@ export class SuggestionService {
   async getCharacterMarriage(characterId: string, suggesterUserId?: string | null) {
     const haremEntry = await this.prisma.haremEntry.findUnique({
       where: { characterId },
-      include: {
-        user: {
-          select: { id: true, name: true, publicId: true },
-        },
-      },
+      select: { userId: true, keys: true, user: { select: { id: true, name: true, publicId: true } } },
     });
 
     if (!haremEntry) {
-      return { marriedUser: null, isMarriedToSuggester: false };
+      return { marriedUser: null, isMarriedToSuggester: false, isSoulmate: false, isSoulmateOfSuggester: false };
     }
 
     const isMarriedToSuggester = Boolean(suggesterUserId && haremEntry.userId === suggesterUserId);
+    const isSoulmate = await this.isSoulmateOfEntry(haremEntry.userId, haremEntry.keys);
     return {
       marriedUser: { id: haremEntry.user.id, name: haremEntry.user.name, publicId: haremEntry.user.publicId },
       isMarriedToSuggester,
+      isSoulmate,
+      isSoulmateOfSuggester: Boolean(isSoulmate && isMarriedToSuggester),
     };
+  }
+
+  /** Soulmate = dono atual com o total de chaves exigido (10) ou registro em `soulmates`. */
+  private async isSoulmateOfEntry(ownerUserId: string, keys?: number | null): Promise<boolean> {
+    if ((keys ?? 0) >= (config.SOULMATE_KEYS_REQUIRED ?? 10)) return true;
+    if (typeof this.prisma.soulmate?.findFirst !== 'function') return false;
+    const record = await this.prisma.soulmate.findFirst({
+      where: { userId: ownerUserId },
+      select: { id: true },
+    });
+    return Boolean(record);
+  }
+
+  /** Personagem é soulmate do dono atual (chaves ou registro) — raridade travada para sugestões. */
+  async isCharacterSoulmate(characterId: string): Promise<boolean> {
+    if (typeof this.prisma.haremEntry?.findUnique !== 'function') return false;
+    const haremEntry = await this.prisma.haremEntry.findUnique({
+      where: { characterId },
+      select: { userId: true, keys: true },
+    });
+    if (!haremEntry) return false;
+    return this.isSoulmateOfEntry(haremEntry.userId, haremEntry.keys);
   }
 
   /**
@@ -266,6 +288,14 @@ export class SuggestionService {
       throw new DomainError('SAME_RARITY', 'A raridade sugerida é exatamente igual à raridade atual do personagem.', 400);
     }
 
+    if (await this.isCharacterSoulmate(character.id)) {
+      throw new DomainError(
+        'SOULMATE_RARITY_LOCKED',
+        'Personagens soulmate não aceitam sugestões de troca de raridade. Você pode sugerir outros dados (nome, série, gênero, tags, rank ou descrição).',
+        400
+      );
+    }
+
     // Se o personagem JÁ é Lendário não existe upgrade de raridade (apenas correção de dados),
     // então as travas de "personagem casado não pode virar Lendário" não se aplicam.
     const alreadyLegendary = character.baseRarity === 'LEGENDARY';
@@ -353,6 +383,8 @@ export class SuggestionService {
         },
         marriedUser: marriageInfo.marriedUser,
         isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+        isSoulmate: marriageInfo.isSoulmate,
+        isSoulmateOfSuggester: marriageInfo.isSoulmateOfSuggester,
       }).catch((err) => console.error('Telegram notification error:', err));
 
       // Dispara parecer da IA em background (sem travar a interface do usuário)
@@ -499,6 +531,8 @@ export class SuggestionService {
         },
         marriedUser: marriageInfo.marriedUser,
         isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+        isSoulmate: marriageInfo.isSoulmate,
+        isSoulmateOfSuggester: marriageInfo.isSoulmateOfSuggester,
       }).catch((err) => console.error('Telegram notification error:', err));
 
       // Dispara parecer da IA em background (sem travar a interface do usuário)
@@ -628,6 +662,8 @@ export class SuggestionService {
         },
         marriedUser: marriageInfo.marriedUser,
         isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+        isSoulmate: marriageInfo.isSoulmate,
+        isSoulmateOfSuggester: marriageInfo.isSoulmateOfSuggester,
       }).catch((err) => console.error('Telegram notification error:', err));
 
       return suggestion;
@@ -711,6 +747,14 @@ export class SuggestionService {
 
     if (!hasChanges) {
       throw new DomainError('NO_CHANGES', 'Nenhuma alteração foi sugerida em relação aos dados atuais do personagem. Altere ao menos um campo (nome, série, gênero, raridade, tags, rank Mudae ou descrição) antes de enviar.', 400);
+    }
+
+    if (data.suggestedRarity && data.suggestedRarity !== character.baseRarity && (await this.isCharacterSoulmate(character.id))) {
+      throw new DomainError(
+        'SOULMATE_RARITY_LOCKED',
+        'Personagens soulmate não aceitam sugestões de troca de raridade. Você pode sugerir outros dados (nome, série, gênero, tags, rank ou descrição).',
+        400
+      );
     }
 
     // Personagem que já é Lendário não está passando por upgrade: não há o que verificar.
@@ -816,6 +860,8 @@ export class SuggestionService {
         },
         marriedUser: marriageInfo.marriedUser,
         isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+        isSoulmate: marriageInfo.isSoulmate,
+        isSoulmateOfSuggester: marriageInfo.isSoulmateOfSuggester,
       }).catch((err) => console.error('Telegram notification error:', err));
 
       // Dispara parecer da IA em background (sem travar a interface do usuário)
@@ -927,7 +973,7 @@ export class SuggestionService {
         },
       });
 
-      let marriageInfo: any = { marriedUser: null, isMarriedToSuggester: false };
+      let marriageInfo: any = { marriedUser: null, isMarriedToSuggester: false, isSoulmate: false, isSoulmateOfSuggester: false };
       let originChar: any = null;
       if (data.originCharacterId) {
         originChar = await this.characterService.findCharacter(data.originCharacterId);
@@ -960,6 +1006,8 @@ export class SuggestionService {
         } : undefined,
         marriedUser: marriageInfo.marriedUser,
         isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+        isSoulmate: marriageInfo.isSoulmate,
+        isSoulmateOfSuggester: marriageInfo.isSoulmateOfSuggester,
       }).catch((err) => console.error('Telegram notification error:', err));
 
       // Dispara parecer da IA em background (sem travar a interface do usuário)
@@ -1051,6 +1099,8 @@ export class SuggestionService {
         },
         marriedUser: marriageInfo.marriedUser,
         isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+        isSoulmate: marriageInfo.isSoulmate,
+        isSoulmateOfSuggester: marriageInfo.isSoulmateOfSuggester,
       }).catch((err) => console.error('Telegram notification error:', err));
 
       // Dispara parecer da IA em background (sem travar a interface do usuário)
@@ -1142,6 +1192,7 @@ export class SuggestionService {
           imageUrls: true,
           haremEntries: {
             select: {
+              keys: true,
               user: {
                 select: { id: true, name: true, publicId: true },
               },
@@ -1284,6 +1335,16 @@ export class SuggestionService {
       }
     });
 
+    const soulmateIds = new Set<string>();
+    const listedCharacterIds = [...new Set(suggestions.map((s) => s.characterId).filter(Boolean))] as string[];
+    if (listedCharacterIds.length > 0 && typeof this.prisma.soulmate?.findMany === 'function') {
+      const records = await this.prisma.soulmate.findMany({
+        where: { characterId: { in: listedCharacterIds } },
+        select: { characterId: true },
+      });
+      records.forEach((r) => soulmateIds.add(r.characterId));
+    }
+
     return {
       total,
       page,
@@ -1299,6 +1360,10 @@ export class SuggestionService {
 
         const marriedUser = s.character?.haremEntries?.[0]?.user || null;
         const isMarriedToSuggester = Boolean(marriedUser && s.userId && marriedUser.id === s.userId);
+        const isSoulmate = Boolean(
+          (s.character?.haremEntries?.[0]?.keys ?? 0) >= (config.SOULMATE_KEYS_REQUIRED ?? 10) ||
+          (s.characterId ? soulmateIds.has(s.characterId) : false)
+        );
         const userBlock = s.userId ? blockMap[s.userId] || null : null;
 
         return {
@@ -1329,6 +1394,8 @@ export class SuggestionService {
           createdAt: s.createdAt,
           marriage: marriedUser ? { id: marriedUser.id, name: marriedUser.name, publicId: marriedUser.publicId } : null,
           isMarriedToSuggester,
+          isSoulmate,
+          isSoulmateOfSuggester: Boolean(isSoulmate && isMarriedToSuggester),
           isUserBlocked: Boolean(userBlock),
           userBlockInfo: userBlock,
           character: s.character
@@ -2305,7 +2372,7 @@ export class SuggestionService {
 
     const marriageInfo = suggestion.characterId && suggestion.userId
       ? await this.getCharacterMarriage(suggestion.characterId, suggestion.userId)
-      : { marriedUser: null, isMarriedToSuggester: false };
+      : { marriedUser: null, isMarriedToSuggester: false, isSoulmate: false, isSoulmateOfSuggester: false };
 
     let actionData: { action?: string; targetPhoto?: string } | null = null;
     if (suggestion.type === 'IMAGE' && suggestion.description) {
@@ -2348,6 +2415,8 @@ export class SuggestionService {
       } : null,
       marriedUser: marriageInfo.marriedUser,
       isMarriedToSuggester: marriageInfo.isMarriedToSuggester,
+      isSoulmate: marriageInfo.isSoulmate,
+      isSoulmateOfSuggester: marriageInfo.isSoulmateOfSuggester,
     };
 
     const result = await this.rarityAdvisorService.evaluateRaritySuggestionDetailed(notifyData, this.redis);
@@ -2399,6 +2468,27 @@ export class SuggestionService {
     const targetRarity = evaluation?.structured?.recommendedRarity || suggestion.suggestedRarity;
     if (!targetRarity || !evaluation?.structured?.agreesWithUser) {
       return false;
+    }
+
+    // Soulmate: raridade travada para sugestões (o campo fica desabilitado no modal e o submit é rejeitado).
+    if (suggestion.characterId && (await this.isCharacterSoulmate(suggestion.characterId))) {
+      console.warn(
+        `[SuggestionService] Auto-aprovação ignorada para ${suggestion.character?.name || suggestion.characterId}: personagem soulmate.`
+      );
+      return false;
+    }
+
+    // Downgrade: não autoaprovar — exceto quando o rank Mudae cadastrado pertence de fato à faixa-alvo.
+    // Sem rank cadastrado, downgrade sempre vai para revisão manual (evita Lendário -> Comum -> cotas -> voltar).
+    const currentRarity = suggestion.character?.baseRarity;
+    if (currentRarity && RARITY_ORDER[targetRarity as Rarity] < RARITY_ORDER[currentRarity as Rarity]) {
+      const rankRarity = suggestion.character?.rank != null ? getRarityForMudaeRank(suggestion.character.rank) : null;
+      if (rankRarity !== targetRarity) {
+        console.warn(
+          `[SuggestionService] Auto-aprovação de downgrade ${currentRarity} -> ${targetRarity} ignorada para ${suggestion.character?.name || suggestion.characterId}: rank Mudae não confirma a raridade-alvo.`
+        );
+        return false;
+      }
     }
 
     // Trava de segurança: se o personagem já foi casado, não pode virar Lendário

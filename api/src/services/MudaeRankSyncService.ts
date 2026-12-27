@@ -15,7 +15,7 @@ export const MUDAE_RARITY_BANDS = {
   UNCOMMON_MAX: 76135,
 } as const;
 
-const RARITY_ORDER: Record<Rarity, number> = {
+export const RARITY_ORDER: Record<Rarity, number> = {
   COMMON: 1,
   UNCOMMON: 2,
   RARE: 3,

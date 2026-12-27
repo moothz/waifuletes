@@ -1388,21 +1388,16 @@ function createSuggestionItem(s) {
   const charSeries = s.type === 'NEW_CHARACTER' ? (s.series || 'Sem série') : (char.series || 'Sem série');
   const userName = user.name || (s.type === 'DELETE_CHARACTER' ? 'Denúncia Pública / Jogador' : 'Jogador');
 
-  // Informações de casamento
+  // Avisos de casamento/soulmate (compactos, sem nome do cônjuge; soulmate em rosa)
   let marriageHtml = '';
-  if (s.isMarriedToSuggester) {
-    marriageHtml = `
-      <div style="margin: 10px 0; background: #fee2e2; border: 2px solid #ef4444; border-radius: 6px; padding: 8px 10px; font-weight: 800; color: #991b1b; display: flex; align-items: center; gap: 8px; font-size: 13px;">
-        <span>⚠️</span>
-        <span>Alerta: Este personagem é <u>CASADO COM QUEM SUGERIU</u> (<strong>${escapeHtml(s.marriage?.name || user.name || 'Autor')}</strong>)!</span>
-      </div>
-    `;
+  if (s.isSoulmateOfSuggester) {
+    marriageHtml = `<div style="margin: 6px 0; font-size: 11px; font-weight: 800; color: #9d174d; background: #fdf2f8; border: 1px solid #f9a8d4; border-radius: 4px; padding: 3px 8px;">💖 Soulmate do autor</div>`;
+  } else if (s.isSoulmate) {
+    marriageHtml = `<div style="margin: 6px 0; font-size: 11px; font-weight: 800; color: #be185d; background: #fdf2f8; border: 1px solid #fbcfe8; border-radius: 4px; padding: 3px 8px;">💖 Soulmate</div>`;
+  } else if (s.isMarriedToSuggester) {
+    marriageHtml = `<div style="margin: 6px 0; font-size: 11px; font-weight: 800; color: #991b1b; background: #fef2f2; border: 1px solid #fca5a5; border-radius: 4px; padding: 3px 8px;">💍 Casado com o autor</div>`;
   } else if (s.marriage) {
-    marriageHtml = `
-      <div style="margin: 8px 0; font-size: 12px; font-weight: 700; color: #475569; background: #f8fafc; border: 1.5px solid #cbd5e1; border-radius: 4px; padding: 6px 10px;">
-        💍 <strong>Casado com:</strong> ${escapeHtml(s.marriage.name)}
-      </div>
-    `;
+    marriageHtml = `<div style="margin: 6px 0; font-size: 11px; font-weight: 700; color: #475569; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 3px 8px;">💍 Casado</div>`;
   }
 
   // Controles de bloqueio de sugestões

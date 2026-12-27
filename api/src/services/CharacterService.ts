@@ -845,7 +845,10 @@ export class CharacterService {
         select: { id: true, publicId: true, name: true, platform: true },
       },
       haremEntries: {
-        include: {
+        select: {
+          keys: true,
+          marriedAt: true,
+          claimedInGroup: true,
           user: {
             select: { id: true, publicId: true, name: true, platform: true },
           },
@@ -937,6 +940,7 @@ export class CharacterService {
     const hasActiveHarem = character.haremEntries.length > 0;
     const hasClaimCount = character.claimCount > 0;
     const hasSoulmates = (character._count?.soulmates ?? 0) > 0;
+    const isSoulmate = hasSoulmates || (character.haremEntries[0]?.keys ?? 0) >= (config.SOULMATE_KEYS_REQUIRED ?? 10);
 
     let wasEverMarried = hasActiveHarem || hasClaimCount || hasSoulmates;
     if (!wasEverMarried) {
@@ -956,6 +960,7 @@ export class CharacterService {
       imageUrl: this.getRandomImageUrl(character.id, character.imageUrls),
       imageUrls: character.imageUrls.map((img) => this.formatImageUrl(character.id, img)),
       isClaimed: !!rawOwner,
+      isSoulmate,
       wasEverMarried,
       owner,
       creator,
