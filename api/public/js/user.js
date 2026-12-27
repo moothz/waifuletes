@@ -6818,6 +6818,9 @@ function createMyListingCard(listing) {
         <button class="btn-retro btn-sm ${offersBtnClass}" style="width: 100%;" data-action="view-offers">
           ${offersBtnText}
         </button>
+        <button class="btn-retro btn-sm" style="width: 100%;" data-action="edit-listing">
+          <i class="fas fa-pen"></i> Editar Anúncio
+        </button>
         <button class="btn-retro btn-sm btn-danger" style="width: 100%;" data-action="cancel-listing">
           <i class="fas fa-times-circle"></i> Cancelar Anúncio
         </button>
@@ -6831,6 +6834,7 @@ function createMyListingCard(listing) {
   });
   bindDataActions(card, {
     'view-offers': () => openViewOffersModal(listing.id, char.name),
+    'edit-listing': (event, el) => editMyListing(listing.id, listing.interest, el),
     'cancel-listing': (event, el) => cancelMyListing(listing.id, el),
   });
   return card;
@@ -6915,6 +6919,57 @@ async function loadMyListings() {
 // Ids com requisição em andamento (evita duplo envio por clique duplo/reabertura)
 const listingCancelsInFlight = new Set();
 const offerAcceptsInFlight = new Set();
+
+const listingEditsInFlight = new Set();
+
+async function editMyListing(listingId, currentInterest = '', triggerBtn = null) {
+  if (listingEditsInFlight.has(listingId)) return false;
+  const next = await Api.showPrompt({
+    icon: '✏️',
+    title: 'Editar Anúncio',
+    message: 'Edite o texto de “Procura:” do anúncio. As ofertas pendentes dele são mantidas.',
+    inputLabel: 'O que você procura em troca?',
+    placeholder: 'Ex: 500 Zinthos ou um personagem RARE',
+    defaultValue: currentInterest || '',
+    confirmText: 'Salvar Anúncio',
+    confirmClass: 'btn-gold'
+  });
+  if (next === null) return false; // cancelou o modal
+  const interest = (next || '').trim();
+  if (!interest) {
+    Api.showToast('O texto de interesse não pode ficar vazio.', '⚠️');
+    return false;
+  }
+  if (interest.length > 500) {
+    Api.showToast('O texto de interesse deve ter no máximo 500 caracteres.', '⚠️');
+    return false;
+  }
+  listingEditsInFlight.add(listingId);
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    const res = await Api.patch(`/api/web/user/${encodeURIComponent(userPublicId)}/market/listings/${encodeURIComponent(listingId)}`, {
+      token: userSessionToken,
+      interest,
+    });
+    if (res.success) {
+      Api.showToast('Anúncio atualizado com sucesso!', '✨');
+      loadMyListings();
+      loadWishlistMarket();
+      loadGlobalMarket();
+      updateMarketPendingBadge();
+      return true;
+    } else {
+      Api.showToast(res.error?.message || 'Falha ao atualizar anúncio.', '❌');
+      return false;
+    }
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao atualizar anúncio.', '❌');
+    return false;
+  } finally {
+    listingEditsInFlight.delete(listingId);
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
 
 async function cancelMyListing(listingId, triggerBtn = null, charName = null) {
   if (listingCancelsInFlight.has(listingId)) return false;

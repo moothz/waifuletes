@@ -70,7 +70,7 @@ describe('💔 Divórcio de referência nos cards e popup (feedback #164)', () =
     expect(userJs).toContain("document.getElementById('waifu-preview-divorce')");
     expect(userJs).toContain('fullChar?.divorcePrice');
     expect(userHtml).toContain('id="waifu-preview-divorce"');
-    expect(userHtml).toContain('js/user.js?v=20261227-divorcio-referencia');
+    expect(userHtml).toMatch(/\/js\/user\.js\?v=\d{8}-[a-z0-9-]+/);
   });
 
   it('página do personagem renderiza a linha a partir de c.divorcePrice', () => {

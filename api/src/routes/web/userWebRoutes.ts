@@ -4506,6 +4506,49 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Edita o texto de interesse (`interest`) de um anúncio do usuário
+   */
+  fastify.patch('/api/web/user/:publicId/market/listings/:listingId', {
+    schema: {
+      tags: ['Mercado (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'listingId'],
+        properties: {
+          publicId: { type: 'string' },
+          listingId: { type: 'string' },
+        },
+      },
+      body: {
+        type: 'object',
+        required: ['token', 'interest'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          interest: { type: 'string', maxLength: 500 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, listingId } = request.params as { publicId: string; listingId: string };
+      const { token, interest } = request.body as { token: string; interest: string };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' },
+        });
+      }
+
+      const listing = await marketService.updateListing(session.userId, listingId, interest);
+      return reply.send({ success: true, data: listing });
+    },
+  });
+
+  /**
    * Visualiza as ofertas de um anúncio específico
    */
   fastify.get('/api/web/user/:publicId/market/listings/:listingId/offers', {
