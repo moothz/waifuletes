@@ -9554,6 +9554,93 @@ function renderMiningCard(mining) {
   ].join('');
 }
 
+
+let zinthosHistoryRange = '7d';
+let zinthosHistorySource = 'all';
+
+async function loadZinthosHistory() {
+  const chartEl = document.getElementById('zinthos-history-chart');
+  const loadingEl = document.getElementById('zinthos-history-loading');
+  if (!chartEl) return;
+  if (loadingEl) loadingEl.classList.remove('hidden');
+  try {
+    const params = new URLSearchParams({ range: zinthosHistoryRange, source: zinthosHistorySource });
+    if (userSessionToken) params.set('token', userSessionToken);
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/zinthos-history?${params.toString()}`);
+    if (!res.success) {
+      if (chartEl) chartEl.innerHTML = '<span style="color: #ef4444; font-weight: 800;">Falha ao carregar o histórico de Zinthos.</span>';
+      return;
+    }
+    renderZinthosHistory(res.data);
+  } catch (err) {
+    if (chartEl) chartEl.innerHTML = '<span style="color: #ef4444; font-weight: 800;">Erro ao buscar o histórico de Zinthos.</span>';
+  } finally {
+    if (loadingEl) loadingEl.classList.add('hidden');
+  }
+}
+
+function setZinthosHistoryRange(range) {
+  zinthosHistoryRange = range;
+  document.querySelectorAll('[data-zh-range]').forEach((btn) => {
+    btn.style.background = btn.dataset.zhRange === range ? '#f59e0b' : '';
+    btn.style.color = btn.dataset.zhRange === range ? '#fff' : '';
+  });
+  loadZinthosHistory();
+}
+
+function setZinthosHistorySource(source) {
+  zinthosHistorySource = source;
+  loadZinthosHistory();
+}
+
+function renderZinthosHistory(data) {
+  const chartEl = document.getElementById('zinthos-history-chart');
+  const statsEl = document.getElementById('zinthos-history-stats');
+  const badge = document.getElementById('zinthos-history-total-badge');
+  if (!chartEl || !data || !Array.isArray(data.days)) return;
+
+  if (badge) badge.textContent = `${Number(data.total || 0).toLocaleString('pt-BR')} Zinthos`;
+  if (statsEl) {
+    const peak = data.peak || { date: '', total: 0 };
+    const peakLabel = peak.date
+      ? `${peak.total.toLocaleString('pt-BR')} em ${peak.date.split('-').reverse().slice(0, 2).join('/')}`
+      : '--';
+    statsEl.innerHTML = `
+      <span>Total: <strong style="color: var(--text-main);">${Number(data.total || 0).toLocaleString('pt-BR')}</strong></span>
+      <span>Média/dia: <strong style="color: var(--text-main);">${Number(data.averagePerDay || 0).toLocaleString('pt-BR')}</strong></span>
+      <span>Pico: <strong style="color: var(--text-main);">${escapeHtml(peakLabel)}</strong></span>`;
+  }
+
+  const days = data.days;
+  if (days.length === 0 || Number(data.total || 0) <= 0) {
+    chartEl.innerHTML = '<span style="color: var(--text-muted);">Nenhum Zinthos coletado neste período/fonte.</span>';
+    return;
+  }
+
+  // Gráfico de barras em SVG puro: zero dependência de biblioteca de chart.
+  const W = 720, H = 220, PAD_L = 8, PAD_R = 8, PAD_T = 18, PAD_B = 26;
+  const plotW = W - PAD_L - PAD_R;
+  const plotH = H - PAD_T - PAD_B;
+  const max = Math.max(...days.map((d) => Number(d.total || 0)), 1);
+  const slot = plotW / days.length;
+  const barW = Math.max(2, Math.min(28, slot * 0.62));
+  const labelStep = Math.max(1, Math.ceil(days.length / 12));
+  const bars = days.map((d, i) => {
+    const v = Number(d.total || 0);
+    const h = Math.round((v / max) * plotH);
+    const x = Math.round(PAD_L + i * slot + (slot - barW) / 2);
+    const y = PAD_T + plotH - h;
+    const label = i % labelStep === 0
+      ? `<text x="${Math.round(PAD_L + i * slot + slot / 2)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--text-muted)">${escapeHtml(d.date.split('-').reverse().slice(0, 2).join('/'))}</text>`
+      : '';
+    const top = v > 0
+      ? `<text x="${Math.round(x + barW / 2)}" y="${Math.max(10, y - 4)}" text-anchor="middle" font-size="10" font-weight="800" fill="var(--text-main)">${v.toLocaleString('pt-BR')}</text>`
+      : '';
+    return `<rect x="${x}" y="${y}" width="${barW}" height="${h}" fill="#f59e0b" rx="2"><title>${escapeHtml(d.date)}: ${v.toLocaleString('pt-BR')} Zinthos</title></rect>${top}${label}`;
+  }).join('');
+  chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Zinthos coletados por dia">${bars}</svg>`;
+}
+
 function renderHaremSummary(data) {
   if (!data) return;
 
@@ -9562,6 +9649,9 @@ function renderHaremSummary(data) {
 
   // 0.5. Zinthos de Mineração (pool diária de roll)
   renderMiningCard(data.mining);
+
+  // 0.6. Histórico de Zinthos coletados (feedback #156)
+  loadZinthosHistory().catch(() => {});
 
   // 1. Timers de Reset
   startSummaryCountdowns(data.dailyCycle?.secondsUntilReset, data.weeklyCycle?.secondsUntilReset, data.claimCooldowns);
