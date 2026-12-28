@@ -10,6 +10,13 @@ export interface EraseResult {
   kakera: number;
 }
 
+export interface DeleteAccountResult {
+  deleted: boolean;
+  freedMarriages: number;
+  kakera: number;
+  publicId?: string;
+}
+
 export interface MoveResult {
   moved: boolean;
   replaced: boolean;
@@ -49,6 +56,45 @@ export class UserDataService {
         },
         span
       );
+      return result;
+    });
+  }
+
+  async deleteAccount(userId: string, source: 'self' | 'admin' = 'self'): Promise<DeleteAccountResult> {
+    return withBusinessSpan('user delete account', { 'waifu.user.id': userIdAttr(userId) }, async (span) => {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { id: true, publicId: true, name: true, haremName: true, kakera: true, harem: { select: { characterId: true } } },
+        });
+        if (!user) return { deleted: false, freedMarriages: 0, kakera: 0 };
+        const characterIds = user.harem.map((h) => h.characterId);
+        if (characterIds.length > 0) {
+          await tx.$executeRaw`
+            UPDATE characters
+            SET "claimCount" = GREATEST(0, "claimCount" - 1)
+            WHERE id = ANY(${characterIds})
+          `;
+        }
+        if (typeof tx.accountDeletion?.create === 'function') {
+          await tx.accountDeletion.create({
+            data: {
+              userId,
+              publicId: user.publicId,
+              name: user.name,
+              haremName: user.haremName ?? null,
+              kakera: user.kakera,
+              freedMarriages: characterIds.length,
+              characterIds: characterIds.length > 0 ? characterIds : undefined,
+              source,
+            },
+          });
+        }
+        await tx.groupAdmin.deleteMany({ where: { userId } });
+        await tx.user.delete({ where: { id: userId } });
+        return { deleted: true, freedMarriages: characterIds.length, kakera: user.kakera, publicId: user.publicId };
+      });
+      setAttrs({ 'waifu.user.deleted': result.deleted, 'waifu.user.freed_marriages': result.freedMarriages }, span);
       return result;
     });
   }

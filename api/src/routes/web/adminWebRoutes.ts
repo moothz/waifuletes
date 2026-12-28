@@ -1530,6 +1530,27 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   /**
    * Auditoria completa de atividades do usuário (casamentos, anúncios, ofertas, vendas, movimentações financeiras)
    */
+  fastify.get('/api/admin/deleted-accounts', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Lista recentes deleções de conta (próprias e do admin) para auditoria',
+      tags: ['Admin (Web)'],
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 } },
+      },
+    },
+    handler: async (request, reply) => {
+      const limit = Math.min(100, Math.max(1, Number((request.query as { limit?: number }).limit) || 50));
+      const items = await fastify.prisma.accountDeletion.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      });
+      return reply.send({ success: true, data: { items } });
+    },
+  });
+
   fastify.get('/api/admin/users/:userId/audit', {
     preHandler: requireAdminAuth,
     schema: {

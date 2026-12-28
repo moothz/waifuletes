@@ -302,6 +302,22 @@ model MythicAscension {
   @@map("mythic_ascensions")
 }
 
+model AccountDeletion {
+  id             String   @id @default(cuid())
+  userId         String
+  publicId       String
+  name           String
+  haremName      String?  @map("harem_name")
+  kakera         Int      @default(0)
+  freedMarriages Int      @default(0) @map("freed_marriages")
+  characterIds   Json?    @map("character_ids")
+  source         String   @default("self")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt(sort: Desc)])
+  @@map("account_deletions")
+}
+
 model GroupDisabledSeries {
   groupId     String
   characterId String
