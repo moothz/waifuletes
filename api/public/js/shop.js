@@ -487,12 +487,11 @@
       .map((c) => ({ id: c.id, name: c.name || 'Personagem', series: c.series || '', imageUrl: c.imageUrl || '' }));
   }
 
-  function resolveBorderPreviewModel() {
-    const candidates = borderPreviewCandidates();
+  function resolveBorderPreviewModel(candidates = borderPreviewCandidates()) {
     return candidates.find((c) => c.id === shopState.borderPreviewCharacterId) || candidates[0] || null;
   }
 
-  function renderBorderPreviewModelSelect() {
+  function renderBorderPreviewModelSelect(candidates = borderPreviewCandidates()) {
     const sel = document.getElementById('shop-border-preview-model');
     if (!sel) return;
     if (!sel.dataset.bound) {
@@ -502,7 +501,6 @@
         renderShopBorders();
       });
     }
-    const candidates = borderPreviewCandidates();
     if (!candidates.some((c) => c.id === shopState.borderPreviewCharacterId)) {
       shopState.borderPreviewCharacterId = '';
     }
@@ -514,16 +512,10 @@
 
   // Conteúdo da área visual de um card de borda: foto do modelo (ou genérica) + nome.
   function borderPreviewInnerHTML(model) {
-    if (model && model.imageUrl) {
-      return `<img class="shop-border-preview-img" src="${esc(model.imageUrl)}" alt="${esc(model.name)}" loading="lazy">`
-        + `<div class="shop-border-preview-name">${esc(model.name)}</div>`;
-    }
-    if (model) {
-      return `<img class="shop-border-preview-img" src="/media/characters/default.jpg" alt="${esc(model.name)}" loading="lazy">`
-        + `<div class="shop-border-preview-name">${esc(model.name)}</div>`;
-    }
-    return `<img class="shop-border-preview-img" src="/media/characters/default.jpg" alt="Prévia genérica" loading="lazy">`
-      + `<div class="shop-border-preview-name">Prévia genérica</div>`;
+    const src = model && model.imageUrl ? model.imageUrl : '/media/characters/default.jpg';
+    const label = model ? model.name : 'Prévia genérica';
+    return `<img class="shop-border-preview-img" src="${esc(src)}" alt="${esc(label)}" loading="lazy" onerror="this.onerror=null;this.src='/media/characters/default.jpg'">`
+      + `<div class="shop-border-preview-name">${esc(label)}</div>`;
   }
 
   function renderShopBorders() {
@@ -533,6 +525,9 @@
     const prevBtn = document.getElementById('shop-borders-btn-prev');
     const nextBtn = document.getElementById('shop-borders-btn-next');
     if (!grid) return;
+
+    const previewCandidates = borderPreviewCandidates();
+    renderBorderPreviewModelSelect(previewCandidates);
 
     const f = shopState.borderFilters;
     const allBorders = shopState.items.filter((it) => {
@@ -562,8 +557,7 @@
 
     grid.innerHTML = '';
     const isLoggedIn = Boolean(getToken());
-    renderBorderPreviewModelSelect();
-    const previewModel = resolveBorderPreviewModel();
+    const previewModel = resolveBorderPreviewModel(previewCandidates);
 
     pageItems.forEach((item) => {
       const cfg = item.config || {};

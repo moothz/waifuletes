@@ -193,4 +193,30 @@ describe('Prévia de bordas com personagem — UI (shop.js em VM)', () => {
     expect(grid.children[0]._innerHTML).toContain('shop-border-preview-img');
     expect(grid.children[0]._classes.has('equipped-border-card')).toBe(true);
   });
+
+  it('Lojinha: seletor é populado mesmo quando filtro retorna 0 bordas e está dentro da aba #shop-cat-borders', async () => {
+    const ctx = buildContext() as any;
+    ctx.haremEntryCache = haremWith(
+      { id: 'leg', name: 'Leg', series: 'S', baseRarity: 'LEGENDARY', imageUrl: '/leg.jpg' },
+    );
+    vm.runInContext(SHOP_JS, ctx);
+    await ctx.window.loadShopTab();
+
+    // Aplica filtro que não casa com borderItem (glowMode: 'none' vs 'pulse')
+    const glowSel = ctx.elementsById.get('shop-border-filter-glow');
+    glowSel.value = 'pulse';
+    glowSel.dispatchEvent({ type: 'change' });
+
+    const sel = ctx.elementsById.get('shop-border-preview-model');
+    expect(sel._innerHTML).toContain('value="leg"');
+
+    // Integração com os 3 submenus (#303): seletor de prévia vive dentro do painel de bordas
+    const html = fs.readFileSync(path.resolve(__dirname, '../public/user.html'), 'utf-8');
+    const bordersPos = html.indexOf('id="shop-cat-borders"');
+    const selectPos = html.indexOf('id="shop-border-preview-model"');
+    const gridPos = html.indexOf('id="shop-borders-grid"');
+    expect(bordersPos).toBeGreaterThan(-1);
+    expect(selectPos).toBeGreaterThan(bordersPos);
+    expect(selectPos).toBeLessThan(gridPos);
+  });
 });
