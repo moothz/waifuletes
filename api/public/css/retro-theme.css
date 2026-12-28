@@ -4161,6 +4161,26 @@ body.dark-mode .notification-mute-btn.is-muted {
   text-align: center;
 }
 
+.shop-border-preview-img {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.shop-border-preview-name {
+  flex: none;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
 .shop-badge-top-left {
   position: absolute;
   top: 8px;

@@ -16,6 +16,8 @@
       page: 1,
       pageSize: 25,
     },
+    // '' = primeiro personagem não-mítico do harém; id explícito = modelo escolhido no seletor
+    borderPreviewCharacterId: '',
   };
 
   const inventoryState = {
@@ -474,6 +476,48 @@
     }
   }
 
+  // ==================== PRÉVIA DE BORDAS COM PERSONAGEM ====================
+
+  // Modelos elegíveis: personagens não-míticos do próprio harém (deduplicados por id).
+  function borderPreviewCandidates() {
+    const seen = new Set();
+    return haremEntriesForBorders()
+      .map((e) => e?.character)
+      .filter((c) => c && !c.isMythic && c.id && !seen.has(c.id) && seen.add(c.id))
+      .map((c) => ({ id: c.id, name: c.name || 'Personagem', series: c.series || '', imageUrl: c.imageUrl || '' }));
+  }
+
+  function resolveBorderPreviewModel(candidates = borderPreviewCandidates()) {
+    return candidates.find((c) => c.id === shopState.borderPreviewCharacterId) || candidates[0] || null;
+  }
+
+  function renderBorderPreviewModelSelect(candidates = borderPreviewCandidates()) {
+    const sel = document.getElementById('shop-border-preview-model');
+    if (!sel) return;
+    if (!sel.dataset.bound) {
+      sel.dataset.bound = '1';
+      sel.addEventListener('change', () => {
+        shopState.borderPreviewCharacterId = sel.value || '';
+        renderShopBorders();
+      });
+    }
+    if (!candidates.some((c) => c.id === shopState.borderPreviewCharacterId)) {
+      shopState.borderPreviewCharacterId = '';
+    }
+    sel.innerHTML = candidates.length
+      ? candidates.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}${c.series ? ` — ${esc(c.series)}` : ''}</option>`).join('')
+      : '<option value="">Prévia genérica (sem harém)</option>';
+    sel.value = shopState.borderPreviewCharacterId || candidates[0]?.id || '';
+  }
+
+  // Conteúdo da área visual de um card de borda: foto do modelo (ou genérica) + nome.
+  function borderPreviewInnerHTML(model) {
+    const src = model && model.imageUrl ? model.imageUrl : '/media/characters/default.jpg';
+    const label = model ? model.name : 'Prévia genérica';
+    return `<img class="shop-border-preview-img" src="${esc(src)}" alt="${esc(label)}" loading="lazy" onerror="this.onerror=null;this.src='/media/characters/default.jpg'">`
+      + `<div class="shop-border-preview-name">${esc(label)}</div>`;
+  }
+
   function renderShopBorders() {
     const grid = document.getElementById('shop-borders-grid');
     const countEl = document.getElementById('shop-borders-total-count');
@@ -481,6 +525,9 @@
     const prevBtn = document.getElementById('shop-borders-btn-prev');
     const nextBtn = document.getElementById('shop-borders-btn-next');
     if (!grid) return;
+
+    const previewCandidates = borderPreviewCandidates();
+    renderBorderPreviewModelSelect(previewCandidates);
 
     const f = shopState.borderFilters;
     const allBorders = shopState.items.filter((it) => {
@@ -510,6 +557,7 @@
 
     grid.innerHTML = '';
     const isLoggedIn = Boolean(getToken());
+    const previewModel = resolveBorderPreviewModel(previewCandidates);
 
     pageItems.forEach((item) => {
       const cfg = item.config || {};
@@ -527,8 +575,7 @@
           ${isDonation ? '<span class="shop-badge-top-left shop-badge-donation">🎁 Doação</span>' : ''}
           ${item.ownedQuantity > 0 ? `<span class="shop-badge-top-right">🎒 ${item.ownedQuantity}x (${item.equippedCount} eq.)</span>` : ''}
           <div class="shop-border-demo-inner">
-            <div style="font-size:32px;">🖼️</div>
-            <div style="font-size:11px;font-weight:800;color:var(--text-muted);text-transform:uppercase;">Preview da Borda</div>
+            ${borderPreviewInnerHTML(previewModel)}
           </div>
         </div>
         <div class="card-info">
@@ -1230,6 +1277,12 @@
     }
 
     grid.innerHTML = '';
+    const targetChar = entry?.character
+      || (typeof haremEntryCache !== 'undefined' ? haremEntryCache.get(activeChooseBorderCharId)?.character : null);
+    // Míticos não usam borda comum: caem no fallback genérico.
+    const previewModel = targetChar && !targetChar.isMythic
+      ? { id: targetChar.id, name: targetChar.name || 'Personagem', series: targetChar.series || '', imageUrl: targetChar.imageUrl || '' }
+      : null;
     borders.forEach((inv) => {
       const item = inv.item;
       const isCurrent = currentBorderId === item.id;
@@ -1242,7 +1295,7 @@
       card.innerHTML = `
         <div class="shop-visual-box" style="height:105px;">
           <span class="shop-badge-top-right">${isCurrent ? '✅ Em uso aqui' : `${inv.availableCount}/${inv.quantity} livre(s)`}</span>
-          <div class="shop-border-demo-inner"><div style="font-size:24px;">🖼️</div></div>
+          <div class="shop-border-demo-inner">${borderPreviewInnerHTML(previewModel)}</div>
         </div>
         <div class="card-info">
           <div class="card-name" style="font-size:12px;">${esc(item.name)}</div>
