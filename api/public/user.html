@@ -970,13 +970,19 @@
             </div>
           </div>
 
+          <div class="retro-tabs retro-subtabs" id="shop-category-subtabs">
+            <button class="retro-tab retro-subtab active" data-subtab="shop-cat-consumables"><i class="fas fa-flask"></i> Consumíveis & Relíquias</button>
+            <button class="retro-tab retro-subtab" data-subtab="shop-cat-backgrounds"><i class="fas fa-image"></i> Planos de Fundo</button>
+            <button class="retro-tab retro-subtab" data-subtab="shop-cat-borders"><i class="fas fa-border-all"></i> Bordas de Personagem</button>
+          </div>
+
           <div id="shop-loading-state" style="text-align:center;padding:32px;color:var(--text-muted);font-weight:700;">
             Carregando vitrine da Lojinha...
           </div>
 
           <div id="shop-sections-wrapper" class="hidden">
             <!-- Seção 1: Consumíveis -->
-            <div class="shop-section-block">
+            <div class="shop-section-block subtab-content" id="shop-cat-consumables">
               <div class="retro-divider" style="margin: 8px 0 20px 0; display: flex; align-items: center; gap: 14px;">
                 <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
                 <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #10b981;">🧪 Consumíveis & Relíquias</span>
@@ -986,7 +992,7 @@
             </div>
 
             <!-- Seção 2: Planos de Fundo -->
-            <div class="shop-section-block">
+            <div class="shop-section-block subtab-content hidden" id="shop-cat-backgrounds">
               <div class="retro-divider" style="margin: 8px 0 20px 0; display: flex; align-items: center; gap: 14px;">
                 <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
                 <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #3b82f6;">🖼️ Planos de Fundo (Harém Público)</span>
@@ -997,7 +1003,7 @@
             </div>
 
             <!-- Seção 3: Bordas de Personagem -->
-            <div class="shop-section-block">
+            <div class="shop-section-block subtab-content hidden" id="shop-cat-borders">
               <div class="retro-divider" style="margin: 8px 0 20px 0; display: flex; align-items: center; gap: 14px;">
                 <div style="flex: 1; height: 3px; background: var(--border-color, #2d241e);"></div>
                 <span style="font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #a855f7;">✨ Bordas de Personagem</span>
