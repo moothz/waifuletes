@@ -7,6 +7,13 @@ import { z } from 'zod';
 dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
 dotenv.config();
 
+function envNumFallback(primary: string | undefined, legacy: string | undefined, fallback: number): number {
+  const raw = primary?.trim() || legacy?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   HOST: z.string().default('0.0.0.0'),
@@ -124,8 +131,12 @@ const envSchema = z.object({
   LLM_FALLBACK_URL: z.string().default(process.env.LLM_FALLBACK_URL || process.env.HYPERION_LLM_FALLBACK_URL || 'https://lucia.ctg.ufsm.br/v1'),
   LLM_FALLBACK_KEY: z.string().default(process.env.LLM_FALLBACK_KEY || process.env.HYPERION_LLM_FALLBACK_KEY || 'ic6YUME9beTBTVQZDRoHPbCXqWr2lT'),
   LLM_FALLBACK_MODEL: z.string().default(process.env.LLM_FALLBACK_MODEL || process.env.HYPERION_LLM_FALLBACK_MODEL || 'gemma4'),
-  LLM_TIMEOUT_MS: z.coerce.number().int().min(5000).max(180000).default(process.env.LLM_TIMEOUT_MS ? Number(process.env.LLM_TIMEOUT_MS) : process.env.HYPERION_LLM_TIMEOUT_MS ? Number(process.env.HYPERION_LLM_TIMEOUT_MS) : 60000),
-  LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(process.env.LLM_MAX_TOKENS ? Number(process.env.LLM_MAX_TOKENS) : process.env.HYPERION_LLM_MAX_TOKENS ? Number(process.env.HYPERION_LLM_MAX_TOKENS) : 4096),
+  LLM_TIMEOUT_MS: z.coerce.number().int().min(5000).max(180000).default(
+    envNumFallback(process.env.LLM_TIMEOUT_MS, process.env.HYPERION_LLM_TIMEOUT_MS, 60000)
+  ),
+  LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(
+    envNumFallback(process.env.LLM_MAX_TOKENS, process.env.HYPERION_LLM_MAX_TOKENS, 4096)
+  ),
   // Janela de cancelamento: avaliação automática de sugestões só roda após este
   // delay do envio (default 10 min), para o usuário poder cancelar antes da
   // IA auto-aprovar. 0 = imediato (comportamento antigo).

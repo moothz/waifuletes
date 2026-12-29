@@ -1207,6 +1207,7 @@ async function run(): Promise<void> {
         const changes: string[] = [];
         if (updateData.gender) changes.push(`gender: ${char.gender} -> ${updateData.gender}`);
         if (updateData.description) changes.push(`desc: "${updateData.description}"`);
+        if (updateData.personality) changes.push(`personality: "${updateData.personality}"`);
         console.log(
           `[${stats.processed}/${queue.length}] ${badge} ${char.name} (${char.series}) [${char.baseRarity}] (${elapsedMs}ms, src: ${context.sources.join('+') || 'llm'}, conf: ${output.confidence})`
         );
