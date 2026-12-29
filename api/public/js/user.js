@@ -11971,6 +11971,26 @@ function stopHaremMessageBubbles() {
 /* Harém público: ícone 💬 no card com mensagem pública; clique cicla as mensagens. */
 let _publicHaremMessages = [];
 let _publicHaremMessageIndex = new Map();
+let _publicBubbleIndex = 0;
+
+function _publicBubbleMessages() {
+  return _publicHaremMessages.filter((m) => m.text);
+}
+
+function _rotatePublicHaremMessageBubbles() {
+  _clearHaremBubbleTimers();
+  const messages = _publicBubbleMessages();
+  if (messages.length === 0) return;
+  _publicBubbleIndex = _publicBubbleIndex % messages.length;
+  const next = messages[_publicBubbleIndex];
+  _publicBubbleIndex += 1;
+  _showHaremMessageBubble({ ...next, _public: true, _onDismiss: () => _rotatePublicHaremMessageBubbles() }, 'public-harem-card');
+}
+
+function stopPublicHaremMessageBubbles() {
+  _clearHaremBubbleTimers();
+  document.querySelectorAll('.harem-message-bubble').forEach((el) => el.remove());
+}
 
 async function loadPublicMessageIcons() {
   if (userSessionData?.isAdmin || !userPublicId) return;
@@ -11994,14 +12014,20 @@ async function loadPublicMessageIcons() {
       btn.addEventListener('click', () => {
         const idx = (_publicHaremMessageIndex.get(characterId) || 0) % messages.length;
         _publicHaremMessageIndex.set(characterId, idx + 1);
-        _showHaremMessageBubble({ ...messages[idx], _public: true }, 'public-harem-card');
+        const clicked = messages[idx];
+        const flatIdx = _publicBubbleMessages().findIndex((m) => m.id === clicked.id);
+        if (flatIdx >= 0) _publicBubbleIndex = flatIdx + 1;
+        _showHaremMessageBubble({ ...clicked, _public: true, _onDismiss: () => _rotatePublicHaremMessageBubbles() }, 'public-harem-card');
       });
       card.appendChild(btn);
     }
+    _publicBubbleIndex = 0;
+    _rotatePublicHaremMessageBubbles();
   } catch (_) { /* harém público sem mensagens: nada a exibir */ }
 }
 
 window.loadPublicMessageIcons = loadPublicMessageIcons;
+window.stopPublicHaremMessageBubbles = stopPublicHaremMessageBubbles;
 
 window.loadHaremMessagesTab = loadHaremMessagesTab;
 window.showHaremMessageBubbles = showHaremMessageBubbles;

@@ -5063,7 +5063,7 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
   right: 0;
   transform: translateX(60%);
   z-index: 30;
-  width: min(280px, 80vw);
+  width: min(240px, 80vw);
   background: #fffbe6;
   color: #1f2937;
   border: 2.5px solid #111827;
@@ -5103,7 +5103,8 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 }
 .waifu-card { position: relative; }
 /* Bubble ancorada no canto superior direito precisa transbordar o card. */
-.waifu-card:has(> .harem-message-bubble) { overflow: visible; }
+.waifu-card:has(> .harem-message-bubble) { overflow: visible; z-index: 5; }
+.harem-message-bubble-text { overflow-wrap: anywhere; word-break: break-word; }
 .harem-message-item {
   border: 2px solid var(--border-retro);
   border-radius: var(--radius-retro);

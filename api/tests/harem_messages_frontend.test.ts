@@ -50,7 +50,8 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(bubbleRule).toContain('transform: translateX(60%)');
     expect(bubbleRule).not.toContain('left: 50%');
     expect(bubbleRule).not.toContain('top: -14px');
-    expect(css).toContain('.waifu-card:has(> .harem-message-bubble) { overflow: visible; }');
+    expect(css).toContain('.waifu-card:has(> .harem-message-bubble) { overflow: visible; z-index: 5; }');
+    expect(css).toContain('.harem-message-bubble-text { overflow-wrap: anywhere; word-break: break-word; }');
     expect(css).toContain('0%, 100% { transform: translateX(60%)');
   });
 
@@ -60,6 +61,15 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(iconRule).toContain('position: absolute');
     expect(iconRule).toContain('top: 40px');
     expect(iconRule).toContain('right: 6px');
+  });
+
+  it('harém público carrega bubble automático ciclando de personagem em personagem', () => {
+    expect(src).toContain('function _rotatePublicHaremMessageBubbles');
+    expect(src).toContain("_showHaremMessageBubble({ ...next, _public: true, _onDismiss: () => _rotatePublicHaremMessageBubbles() }, 'public-harem-card')");
+    expect(src).toContain('window.stopPublicHaremMessageBubbles = stopPublicHaremMessageBubbles');
+    const loader = src.slice(src.indexOf('async function loadPublicMessageIcons'), src.indexOf('window.loadPublicMessageIcons = loadPublicMessageIcons'));
+    expect(loader).toContain('_rotatePublicHaremMessageBubbles()');
+    expect(loader).toContain('_onDismiss: () => _rotatePublicHaremMessageBubbles()');
   });
 
   it('modal de sugestão tem campo de personalidade ligado ao payload', () => {
