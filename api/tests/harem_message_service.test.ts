@@ -180,6 +180,9 @@ describe('HaremMessageService V2/V3 (dossiê + TTS)', () => {
   });
 
   it('ensureAudio gera uma vez, cacheia no audioUrl e reusa', async () => {
+    process.env.KOKORO_TTS_URL = 'http://kokoro.test';
+    vi.resetModules();
+    const mod = await import('../src/services/HaremMessageService.js');
     const row: any = {
       id: 'hm-a', userId: 'u1', status: 'DONE', text: 'Te mantenho vivo.',
       audioUrl: null, character: { gender: 'FEMALE' },
@@ -191,7 +194,7 @@ describe('HaremMessageService V2/V3 (dossiê + TTS)', () => {
       },
     };
     const fetchFn = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
-    const svc = new HaremMessageService(prisma, null, { fetchFn });
+    const svc = new mod.HaremMessageService(prisma, null, { fetchFn });
     const first = await svc.ensureAudio('u1', 'hm-a');
     expect(first.startsWith('data:audio/mpeg;base64,')).toBe(true);
     const second = await svc.ensureAudio('u1', 'hm-a');
