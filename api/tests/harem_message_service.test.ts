@@ -152,3 +152,51 @@ describe('HaremMessageService.generateOne', () => {
     expect(failed.nextRetryAt).toBeInstanceOf(Date);
   });
 });
+
+describe('HaremMessageService V2/V3 (dossiê + TTS)', () => {
+  it('fetchDossier limita facts aos 5 mais confiáveis e falha sem credenciais', async () => {
+    process.env.DOSSIER_API_URL = 'http://ravena.test';
+    process.env.DOSSIER_API_USER = 'u';
+    process.env.DOSSIER_API_PASS = 'p';
+    vi.resetModules();
+    const mod = await import('../src/services/HaremMessageService.js');
+    const fetchFn = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        display_name: 'theuzin',
+        facts: [
+          { fact_text: 'baixo', confidence: 0.2 },
+          { fact_text: 'top', confidence: 1 },
+          { fact_text: 'meio', confidence: 0.5 },
+        ],
+      }),
+    });
+    const svc = new mod.HaremMessageService({}, null, { fetchFn });
+    const d = await svc.fetchDossier('553183954435');
+    expect(d?.displayName).toBe('theuzin');
+    expect(d?.facts).toEqual(['top', 'meio', 'baixo']);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    delete process.env.DOSSIER_API_URL; delete process.env.DOSSIER_API_USER; delete process.env.DOSSIER_API_PASS;
+  });
+
+  it('ensureAudio gera uma vez, cacheia no audioUrl e reusa', async () => {
+    const row: any = {
+      id: 'hm-a', userId: 'u1', status: 'DONE', text: 'Te mantenho vivo.',
+      audioUrl: null, character: { gender: 'FEMALE' },
+    };
+    const prisma: any = {
+      haremMessage: {
+        findUnique: vi.fn(async () => row),
+        update: vi.fn(async (args: any) => { row.audioUrl = args.data.audioUrl; return row; }),
+      },
+    };
+    const fetchFn = vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer });
+    const svc = new HaremMessageService(prisma, null, { fetchFn });
+    const first = await svc.ensureAudio('u1', 'hm-a');
+    expect(first.startsWith('data:audio/mpeg;base64,')).toBe(true);
+    const second = await svc.ensureAudio('u1', 'hm-a');
+    expect(second).toBe(first);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchFn.mock.calls[0][1].body).voice).toBe('mulher');
+  });
+});

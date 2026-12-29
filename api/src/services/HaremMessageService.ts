@@ -292,6 +292,62 @@ export class HaremMessageService {
     });
   }
 
+
+  /** Dossiê 360 enxuto da ravena (facts do !fatos), cacheado 10 min. Fail-open: null em qualquer erro. */
+  async fetchDossier(userId: string): Promise<{ displayName?: string; facts: string[] } | null> {
+    const cacheKey = `harem:dossier:${userId}`;
+    try {
+      if (this.redis) {
+        const cached = await this.redis.get(cacheKey).catch(() => null);
+        if (cached) return JSON.parse(cached) as { displayName?: string; facts: string[] };
+      }
+      const base = (config.DOSSIER_API_URL || config.RAVENA_API_URL || '').replace(/\/$/, '');
+      if (!base || !config.DOSSIER_API_USER || !config.DOSSIER_API_PASS) return null;
+      const fetchFn = this.options.fetchFn ?? fetch;
+      const res = await fetchFn(`${base}/api/dossies/user/${encodeURIComponent(userId)}`, {
+        headers: { Authorization: `Basic ${Buffer.from(`${config.DOSSIER_API_USER}:${config.DOSSIER_API_PASS}`).toString('base64')}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { display_name?: string; facts?: Array<{ fact_text?: string; confidence?: number }> };
+      const facts = (data.facts || [])
+        .filter((f) => f.fact_text)
+        .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
+        .slice(0, 5)
+        .map((f) => String(f.fact_text).slice(0, 160));
+      const slim = { displayName: data.display_name, facts };
+      if (this.redis) await this.redis.set(cacheKey, JSON.stringify(slim), 'EX', 600).catch(() => undefined);
+      return slim;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Gera (sob demanda, 1ª vez) e devolve o áudio Kokoro da mensagem; cacheia no audioUrl. */
+  async ensureAudio(userId: string, messageId: string): Promise<string> {
+    const row = await this.prisma.haremMessage.findUnique({
+      where: { id: messageId },
+      include: { character: { select: { gender: true } } },
+    });
+    if (!row || row.userId !== userId || row.status !== 'DONE' || !row.text) {
+      throw new DomainError('MESSAGE_NOT_FOUND', 'Mensagem não encontrada.', 404);
+    }
+    if (row.audioUrl) return row.audioUrl;
+    const voice = row.character?.gender === 'MALE' ? 'homem' : 'mulher';
+    const fetchFn = this.options.fetchFn ?? fetch;
+    const res = await fetchFn(`${config.KOKORO_TTS_URL.replace(/\/$/, '')}/v1/audio/speech`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(config.KOKORO_TTS_KEY ? { Authorization: `Bearer ${config.KOKORO_TTS_KEY}` } : {}) },
+      body: JSON.stringify({ model: 'kokoro-tts', input: row.text, voice, response_format: 'mp3' }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) throw new DomainError('TTS_FAILED', 'Não foi possível gerar o áudio agora.', 503);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const audioUrl = `data:audio/mpeg;base64,${buffer.toString('base64')}`;
+    await this.prisma.haremMessage.update({ where: { id: messageId }, data: { audioUrl } });
+    return audioUrl;
+  }
+
   async generateOne(userId: string, characterId: string, cycleDate: Date, bucket: HaremMessageBucket): Promise<void> {
     const row = await this.prisma.haremMessage.findUnique({
       where: { userId_characterId_cycleDate: { userId, characterId, cycleDate } },
@@ -314,7 +370,11 @@ export class HaremMessageService {
       const char = entry.character;
       const isSoulmate = entry.keys >= config.SOULMATE_KEYS_REQUIRED;
       const system = `Você é ${char.name} (${char.series}), raridade ${char.baseRarity}${char.isMythic ? ', versão mítica criada por um fã' : ''}. Personalidade: ${char.personality}. Escreva 1 a 2 frases curtas (máx. 280 caracteres) em português, na primeira pessoa, com a voz e os tiques da personalidade. Sem aspas, sem nome de personagem falando, sem hashtags.`;
-      const prompt = `Escreva uma mensagem curta para ${user.name || 'seu dono'} hoje. Contexto: ele tem ${user.kakera ?? 0} kakera; ${char.name} tem ${entry.keys} chaves no harém${entry.isFavorite ? ', é favorita dele' : ''}${isSoulmate ? ', é soulmate dele' : ''}.`;
+      const dossier = await this.fetchDossier(userId).catch(() => null);
+      const dossierLine = dossier?.facts.length
+        ? ` O que você sabe dele (dossiê, use com leveza, no máximo um detalhe): ${dossier.facts.join(' | ')}.`
+        : '';
+      const prompt = `Escreva uma mensagem curta para ${dossier?.displayName || user.name || 'seu dono'} hoje. Contexto: ele tem ${user.kakera ?? 0} kakera; ${char.name} tem ${entry.keys} chaves no harém${entry.isFavorite ? ', é favorita dele' : ''}${isSoulmate ? ', é soulmate dele' : ''}.${dossierLine}`;
       const { text, model } = await this.callLlm(prompt, system);
       await this.prisma.haremMessage.update({
         where: { id: row.id },

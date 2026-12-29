@@ -11598,6 +11598,7 @@ function renderHaremMessagesList(container, messages) {
           <button type="button" class="btn-retro btn-sm harem-message-reaction ${dislikeActive ? 'is-active' : ''}" data-reaction="DISLIKE" aria-pressed="${dislikeActive}">👎</button>
           ${m.seenAt ? '' : '<span class="harem-message-unseen">nova</span>'}
           ${m.isPublic ? '<span class="harem-message-public">🌐 pública</span>' : ''}
+          ${m.text ? `<button type="button" class="btn-retro btn-sm harem-message-audio" data-audio="${m.id}" title="Ouvir mensagem (TTS)">🔊 Ouvir</button>` : ''}
           <button type="button" class="btn-retro btn-sm harem-message-public-toggle ${m.isPublic ? 'is-active' : ''}" data-public="${m.isPublic ? '1' : '0'}" aria-pressed="${Boolean(m.isPublic)}" title="${m.isPublic ? 'Ocultar do harém público' : 'Exibir no harém público'}">${m.isPublic ? '🌐 Pública' : '🔒 Privada'}</button>
         </div>
       </div>`;
@@ -11635,6 +11636,21 @@ async function _sendHaremMessageReaction(messageId, reaction) {
       renderHaremMessagesList(document.getElementById('harem-messages-list'), _haremMessagesState.data);
     }
   } catch (_) { /* mantém estado local */ }
+}
+
+async function _playHaremMessageAudio(messageId) {
+  const btn = document.querySelector(`.harem-message-audio[data-audio="${CSS.escape(messageId)}"]`);
+  if (btn) btn.textContent = '⏳ Gerando...';
+  try {
+    const res = await Api.post(`${_haremMessagesApiBase()}/${encodeURIComponent(messageId)}/audio`, {
+      token: _haremMessagesToken(),
+    });
+    if (res?.success?.data?.audioUrl || res?.data?.audioUrl) {
+      const audio = new Audio(res.data.audioUrl);
+      audio.play().catch(() => undefined);
+    }
+  } catch (_) { /* sem áudio por enquanto */ }
+  if (btn) btn.textContent = '🔊 Ouvir';
 }
 
 async function _sendHaremMessagePublic(messageId, isPublic) {
@@ -11684,7 +11700,7 @@ function _showHaremMessageBubble(message, cardPrefix = 'harem-card') {
   const bubble = document.createElement('div');
   bubble.className = 'harem-message-bubble';
   bubble.dataset.messageId = message.id;
-  bubble.innerHTML = `<span class="harem-message-bubble-tail"></span><span class="harem-message-bubble-text"></span><button type="button" class="harem-message-bubble-close" aria-label="Fechar mensagem">×</button>`;
+  bubble.innerHTML = `<span class="harem-message-bubble-tail"></span><span class="harem-message-bubble-text"></span><button type="button" class="harem-message-bubble-audio" aria-label="Ouvir mensagem">🔊</button><button type="button" class="harem-message-bubble-close" aria-label="Fechar mensagem">×</button>`;
   const textEl = bubble.querySelector('.harem-message-bubble-text');
   const dismiss = () => {
     _clearHaremBubbleTimers();
@@ -11694,6 +11710,11 @@ function _showHaremMessageBubble(message, cardPrefix = 'harem-card') {
   bubble.addEventListener('click', (e) => {
     if (e.target.closest('.harem-message-bubble-close')) return;
     if (!message._public) _markHaremMessageSeen(message.id);
+    dismiss();
+  });
+  bubble.querySelector('.harem-message-bubble-audio')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!message._public) _playHaremMessageAudio(message.id);
     dismiss();
   });
   bubble.querySelector('.harem-message-bubble-close')?.addEventListener('click', () => {
@@ -11782,6 +11803,11 @@ window.stopHaremMessageBubbles = stopHaremMessageBubbles;
 if (!window.__haremMessagesDelegationBound) {
   window.__haremMessagesDelegationBound = true;
   document.addEventListener('click', (e) => {
+    const audioBtn = e.target.closest?.('.harem-message-audio');
+    if (audioBtn) {
+      _playHaremMessageAudio(audioBtn.dataset.audio);
+      return;
+    }
     const pubBtn = e.target.closest?.('.harem-message-public-toggle');
     if (pubBtn) {
       const item = pubBtn.closest('.harem-message-item');

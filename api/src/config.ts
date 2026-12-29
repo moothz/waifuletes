@@ -124,6 +124,13 @@ const envSchema = z.object({
   HYPERION_LLM_FALLBACK_MODEL: z.string().default(process.env.HYPERION_LLM_FALLBACK_MODEL || 'gemma4'),
   HYPERION_LLM_TIMEOUT_MS: z.coerce.number().int().min(5000).max(180000).default(60000),
   HYPERION_LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(4096),
+  // Dossiê 360 da ravena (V2): GET /api/dossies/user/:id (basic auth).
+  DOSSIER_API_URL: z.string().default(process.env.DOSSIER_API_URL || ''),
+  DOSSIER_API_USER: z.string().default(process.env.DOSSIER_API_USER || ''),
+  DOSSIER_API_PASS: z.string().default(process.env.DOSSIER_API_PASS || ''),
+  // TTS Kokoro (V3): POST {url}/v1/audio/speech.
+  KOKORO_TTS_URL: z.string().default(process.env.KOKORO_TTS_URL || 'http://192.168.195.212:5050'),
+  KOKORO_TTS_KEY: z.string().default(process.env.KOKORO_TTS_KEY || ''),
   // Janela de cancelamento: avaliação automática de sugestões só roda após este
   // delay do envio (default 10 min), para o usuário poder cancelar antes da
   // IA auto-aprovar. 0 = imediato (comportamento antigo).

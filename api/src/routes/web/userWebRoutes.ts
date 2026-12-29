@@ -3636,6 +3636,44 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
     },
   });
 
+  fastify.post('/api/web/user/:publicId/harem-messages/:messageId/audio', {
+    schema: {
+      description: 'Gera (sob demanda, cacheado) e devolve o áudio TTS da mensagem do harém do dono da sessão',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'messageId'],
+        properties: { publicId: { type: 'string' }, messageId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: { token: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, messageId } = request.params as { publicId: string; messageId: string };
+      const { token } = request.body as { token: string };
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' } });
+      }
+      try {
+        const audioUrl = await haremMessageService.ensureAudio(session.userId, messageId);
+        return reply.send({ success: true, data: { id: messageId, audioUrl } });
+      } catch (err: any) {
+        if (err?.code === 'MESSAGE_NOT_FOUND') {
+          return reply.status(404).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        if (err?.code === 'TTS_FAILED') {
+          return reply.status(503).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        throw err;
+      }
+    },
+  });
+
   fastify.post('/api/web/user/:publicId/harem-messages/:messageId/public', {
     schema: {
       description: 'Marca uma mensagem do harém do dono da sessão como pública (visível no harém público) ou privada',
