@@ -7,6 +7,13 @@ import { z } from 'zod';
 dotenv.config({ path: path.resolve(process.cwd(), '../.env') });
 dotenv.config();
 
+function envNumFallback(primary: string | undefined, legacy: string | undefined, fallback: number): number {
+  const raw = primary?.trim() || legacy?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   HOST: z.string().default('0.0.0.0'),
@@ -115,15 +122,21 @@ const envSchema = z.object({
     z.boolean()
   ).default(false),
 
+  // LLM principal (endpoint OpenAI-compatível). HYPERION_LLM_* segue como
+  // fallback de compatibilidade para quem já tinha o .env antigo.
   LLM_URL: z.string().default(process.env.LLM_URL || process.env.HYPERION_LLM_URL || 'http://192.168.195.212:16001/v1'),
-  // Sem valor padrão: segredos nunca ficam no código. Configure HYPERION_LLM_KEY no .env.
+  // Sem valor padrão: segredos nunca ficam no código. Configure LLM_KEY no .env.
   LLM_KEY: z.string().default(process.env.LLM_KEY || process.env.HYPERION_LLM_KEY || ''),
   LLM_MODEL: z.string().default(process.env.LLM_MODEL || process.env.HYPERION_LLM_MODEL || 'gemma4:12b-uncensored'),
   LLM_FALLBACK_URL: z.string().default(process.env.LLM_FALLBACK_URL || process.env.HYPERION_LLM_FALLBACK_URL || 'https://lucia.ctg.ufsm.br/v1'),
   LLM_FALLBACK_KEY: z.string().default(process.env.LLM_FALLBACK_KEY || process.env.HYPERION_LLM_FALLBACK_KEY || 'ic6YUME9beTBTVQZDRoHPbCXqWr2lT'),
   LLM_FALLBACK_MODEL: z.string().default(process.env.LLM_FALLBACK_MODEL || process.env.HYPERION_LLM_FALLBACK_MODEL || 'gemma4'),
-  LLM_TIMEOUT_MS: z.coerce.number().int().min(5000).max(180000).default(process.env.LLM_TIMEOUT_MS ? Number(process.env.LLM_TIMEOUT_MS) : process.env.HYPERION_LLM_TIMEOUT_MS ? Number(process.env.HYPERION_LLM_TIMEOUT_MS) : 60000),
-  LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(process.env.LLM_MAX_TOKENS ? Number(process.env.LLM_MAX_TOKENS) : process.env.HYPERION_LLM_MAX_TOKENS ? Number(process.env.HYPERION_LLM_MAX_TOKENS) : 4096),
+  LLM_TIMEOUT_MS: z.coerce.number().int().min(5000).max(180000).default(
+    envNumFallback(process.env.LLM_TIMEOUT_MS, process.env.HYPERION_LLM_TIMEOUT_MS, 60000)
+  ),
+  LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(
+    envNumFallback(process.env.LLM_MAX_TOKENS, process.env.HYPERION_LLM_MAX_TOKENS, 4096)
+  ),
   // Dossiê 360 da ravena (V2): GET /api/dossies/user/:id (basic auth).
   DOSSIER_API_URL: z.string().default(process.env.DOSSIER_API_URL || ''),
   DOSSIER_API_USER: z.string().default(process.env.DOSSIER_API_USER || ''),

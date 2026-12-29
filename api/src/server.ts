@@ -446,7 +446,7 @@ async function start() {
     }
 
     let hostingFeeScheduler: SchedulerHandle | null = null;
-let haremMessagesScheduler: ReturnType<typeof startHaremMessagesScheduler> | null = null;
+    let haremMessagesScheduler: ReturnType<typeof startHaremMessagesScheduler> | null = null;
     let rankSyncScheduler: SchedulerHandle | null = null;
 
     // Encerramento gracioso

@@ -19,9 +19,10 @@ describe('Harem messages — rotas web (issue #307)', () => {
   const userId = `test_hm_${stamp}`;
   const charId = `test_hm_char_${stamp}`;
   let messageId: string;
-  const cycleDate = new Date();
 
   beforeAll(async () => {
+    const { currentCycleDate } = await import('../src/services/HaremMessageService.js');
+    const cycleDate = currentCycleDate();
     const { buildServer } = await import('../src/server.js');
     server = await buildServer();
     await server.ready();

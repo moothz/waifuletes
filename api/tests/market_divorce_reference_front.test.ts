@@ -77,6 +77,6 @@ describe('💔 Divórcio de referência nos cards e popup (feedback #164)', () =
     expect(characterJs).toContain("document.getElementById('char-divorce-line')");
     expect(characterJs).toContain('c.divorcePrice');
     expect(characterHtml).toContain('id="char-divorce-line"');
-    expect(characterHtml).toContain('js/character.js?v=20261227-divorcio-referencia');
+    expect(characterHtml).toContain('js/character.js?v=20261230-harem-messages');
   });
 });

@@ -310,7 +310,7 @@
       });
 
       // Campos de Dados
-      ['suggest-edit-name', 'suggest-edit-series', 'suggest-edit-description', 'suggest-edit-reason', 'suggest-edit-mudae-rank'].forEach((id) => {
+      ['suggest-edit-name', 'suggest-edit-series', 'suggest-edit-description', 'suggest-edit-personality', 'suggest-edit-reason', 'suggest-edit-mudae-rank'].forEach((id) => {
         document.getElementById(id)?.addEventListener('input', () => this._updateEditInfoSubmitButtonState());
       });
 
@@ -972,6 +972,9 @@
 
       const editDesc = document.getElementById('suggest-edit-description');
       if (editDesc) editDesc.value = this._activeCharacter.description || '';
+
+      const editPers = document.getElementById('suggest-edit-personality');
+      if (editPers) editPers.value = this._activeCharacter.personality || '';
 
       const editReason = document.getElementById('suggest-edit-reason');
       if (editReason) editReason.value = '';

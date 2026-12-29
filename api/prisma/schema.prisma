@@ -853,5 +853,6 @@ model HaremMessage {
   @@index([userId, cycleDate])
   @@index([status, nextRetryAt])
   @@index([userId, characterId])
+  @@index([isPublic, cycleDate])
   @@map("harem_messages")
 }

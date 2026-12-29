@@ -170,7 +170,7 @@ export class HaremMessageService {
     if (config.LLM_URL) {
       list.push({ url: config.LLM_URL, apiKey: config.LLM_KEY || '', model: config.LLM_MODEL });
     }
-    if (config.LLM_FALLBACK_URL) {
+    if (config.LLM_FALLBACK_URL && config.LLM_FALLBACK_URL !== config.LLM_URL) {
       list.push({
         url: config.LLM_FALLBACK_URL,
         apiKey: config.LLM_FALLBACK_KEY || '',
@@ -187,7 +187,10 @@ export class HaremMessageService {
       try {
         const res = await fetchFn(`${provider.url.replace(/\/$/, '')}/chat/completions`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
+          },
           body: JSON.stringify({
             model: provider.model,
             messages: [
@@ -213,81 +216,84 @@ export class HaremMessageService {
 
   async generateForUser(userId: string, cycleDate: Date): Promise<void> {
     await withBusinessSpan('harem_message generate', { 'waifu.user.id': userIdAttr(userId) }, async () => {
-      try {
-        const [user, entries, soulmateRows, recentRows, reactionRows] = await Promise.all([
-          this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, kakera: true } }),
-          this.prisma.haremEntry.findMany({
-            where: { userId, OR: [{ isFavorite: true }, { keys: { gt: 2 } }] },
-            select: {
-              keys: true,
-              isFavorite: true,
-              character: { select: { id: true, baseRarity: true, isMythic: true, personality: true } },
-            },
-          }),
-          this.prisma.soulmate.findMany({ where: { userId }, select: { characterId: true } }),
-          this.prisma.haremMessage.findMany({
-            where: {
-              userId,
-              cycleDate: { gte: new Date(cycleDate.getTime() - 3 * 86_400_000), lt: cycleDate },
-            },
-            select: { characterId: true },
-          }),
-          this.prisma.haremMessage.findMany({
-            where: {
-              userId,
-              reaction: { not: null },
-              cycleDate: { gte: new Date(cycleDate.getTime() - 7 * 86_400_000), lt: cycleDate },
-            },
-            select: { characterId: true, reaction: true },
-          }),
-        ]);
-        if (!user) return;
+      // Idempotência por ciclo: evita gerar um segundo lote de 8 personagens
+      // caso o servidor reinicie após o lock Redis expirar no mesmo dia.
+      const existingAuto = await this.prisma.haremMessage.count({
+        where: { userId, cycleDate, promptVersion: { gt: 0 } },
+      });
+      if (existingAuto > 0) return;
+
+      const [user, entries, mythicEntries, soulmateRows, recentRows, reactionRows] = await Promise.all([
+        this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, kakera: true } }),
+        this.prisma.haremEntry.findMany({
+          where: { userId, OR: [{ isFavorite: true }, { keys: { gt: 2 } }] },
+          select: {
+            keys: true,
+            isFavorite: true,
+            character: { select: { id: true, baseRarity: true, isMythic: true, personality: true } },
+          },
+        }),
         // Míticos podem ter keys=1: entram mesmo fora do filtro acima.
-        const mythicEntries = await this.prisma.haremEntry.findMany({
+        this.prisma.haremEntry.findMany({
           where: { userId, character: { isMythic: true } },
           select: {
             keys: true,
             isFavorite: true,
             character: { select: { id: true, baseRarity: true, isMythic: true, personality: true } },
           },
+        }),
+        this.prisma.soulmate.findMany({ where: { userId }, select: { characterId: true } }),
+        this.prisma.haremMessage.findMany({
+          where: {
+            userId,
+            cycleDate: { gte: new Date(cycleDate.getTime() - 3 * 86_400_000), lt: cycleDate },
+          },
+          select: { characterId: true },
+        }),
+        this.prisma.haremMessage.findMany({
+          where: {
+            userId,
+            reaction: { not: null },
+            cycleDate: { gte: new Date(cycleDate.getTime() - 7 * 86_400_000), lt: cycleDate },
+          },
+          select: { characterId: true, reaction: true },
+        }),
+      ]);
+      if (!user) return;
+      const seen = new Set<string>();
+      const inputs: PickInput[] = [];
+      for (const entry of [...entries, ...mythicEntries]) {
+        if (seen.has(entry.character.id)) continue;
+        seen.add(entry.character.id);
+        inputs.push({
+          characterId: entry.character.id,
+          baseRarity: entry.character.baseRarity,
+          keys: entry.keys ?? 1,
+          isFavorite: entry.isFavorite,
+          isMythic: entry.character.isMythic,
+          personality: entry.character.personality,
         });
-        const seen = new Set<string>();
-        const inputs: PickInput[] = [];
-        for (const entry of [...entries, ...mythicEntries]) {
-          if (seen.has(entry.character.id)) continue;
-          seen.add(entry.character.id);
-          inputs.push({
-            characterId: entry.character.id,
-            baseRarity: entry.character.baseRarity,
-            keys: entry.keys ?? 1,
-            isFavorite: entry.isFavorite,
-            isMythic: entry.character.isMythic,
-            personality: entry.character.personality,
-          });
-        }
-        const affinity = new Map<string, number>();
-        for (const row of reactionRows) {
-          affinity.set(row.characterId, (affinity.get(row.characterId) ?? 0) + (row.reaction === 'LIKE' ? 1 : -1));
-        }
-        const picks = selectHaremMessagePicks(inputs, {
-          soulmateIds: new Set(soulmateRows.map((r) => r.characterId)),
-          recentCharacterIds: new Set(recentRows.map((r) => r.characterId)),
-          affinityByCharacter: affinity,
+      }
+      const affinity = new Map<string, number>();
+      for (const row of reactionRows) {
+        affinity.set(row.characterId, (affinity.get(row.characterId) ?? 0) + (row.reaction === 'LIKE' ? 1 : -1));
+      }
+      const picks = selectHaremMessagePicks(inputs, {
+        soulmateIds: new Set(soulmateRows.map((r) => r.characterId)),
+        recentCharacterIds: new Set(recentRows.map((r) => r.characterId)),
+        affinityByCharacter: affinity,
+      });
+      if (picks.length === 0) return;
+      for (const pick of picks) {
+        await this.prisma.haremMessage.upsert({
+          where: { userId_characterId_cycleDate: { userId, characterId: pick.characterId, cycleDate } },
+          update: {},
+          create: { userId, characterId: pick.characterId, cycleDate, bucket: pick.bucket },
         });
-        if (picks.length === 0) return;
-        for (const pick of picks) {
-          await this.prisma.haremMessage.upsert({
-            where: { userId_characterId_cycleDate: { userId, characterId: pick.characterId, cycleDate } },
-            update: {},
-            create: { userId, characterId: pick.characterId, cycleDate, bucket: pick.bucket },
-          });
-        }
-        // Geração espaçada: processa um por vez, sem concorrência entre personagens.
-        for (const pick of picks) {
-          await this.generateOne(userId, pick.characterId, cycleDate, pick.bucket);
-        }
-      } catch (err) {
-        throw err;
+      }
+      // Geração espaçada: processa um por vez, sem concorrência entre personagens.
+      for (const pick of picks) {
+        await this.generateOne(userId, pick.characterId, cycleDate, pick.bucket);
       }
     });
   }
@@ -396,9 +402,17 @@ export class HaremMessageService {
   }
 
   async retryPending(now = new Date()): Promise<number> {
+    const staleBefore = new Date(now.getTime() - 10 * 60_000);
     const due = await this.prisma.haremMessage.findMany({
-      where: { status: { in: ['FAILED', 'PENDING'] }, nextRetryAt: { not: null, lte: now } },
-      orderBy: { nextRetryAt: 'asc' },
+      where: {
+        retryCount: { lte: HAREM_MESSAGE_MAX_RETRIES },
+        OR: [
+          { status: { in: ['FAILED', 'PENDING'] }, nextRetryAt: { not: null, lte: now } },
+          // Recupera linhas travadas em PENDING (sem nextRetryAt) ou GENERATING após restart.
+          { status: { in: ['PENDING', 'GENERATING'] }, nextRetryAt: null, updatedAt: { lte: staleBefore } },
+        ],
+      },
+      orderBy: [{ nextRetryAt: 'asc' }, { updatedAt: 'asc' }],
       take: 100,
     });
     let done = 0;
@@ -421,7 +435,7 @@ export class HaremMessageService {
     for (const { userId } of users) {
       const lockKey = `haremmsg:lock:${cycleDate.toISOString()}:${userId}`;
       if (this.redis) {
-        const acquired = await this.redis.set(lockKey, '1', 'NX', 'EX', 3600).catch(() => null);
+        const acquired = await this.redis.set(lockKey, '1', 'NX', 'EX', 25 * 3600).catch(() => null);
         if (acquired === null || acquired === undefined || (acquired as any).status === 'SKIPPED') continue;
         if (acquired !== 'OK' && acquired !== true) {
           const existing = await this.redis.get(lockKey).catch(() => null);
@@ -544,7 +558,19 @@ export class HaremMessageService {
     const cycleDate = currentCycleDate();
     return this.prisma.haremMessage.upsert({
       where: { userId_characterId_cycleDate: { userId, characterId, cycleDate } },
-      update: { bucket, text, status: 'DONE', model: 'admin-manual', promptVersion: 0, generatedAt: new Date(), nextRetryAt: null, retryCount: 0 },
+      update: {
+        bucket,
+        text,
+        status: 'DONE',
+        model: 'admin-manual',
+        promptVersion: 0,
+        generatedAt: new Date(),
+        nextRetryAt: null,
+        retryCount: 0,
+        audioUrl: null,
+        seenAt: null,
+        reaction: null,
+      },
       create: { userId, characterId, cycleDate, bucket, text, status: 'DONE', model: 'admin-manual', promptVersion: 0, generatedAt: new Date() },
     });
   }

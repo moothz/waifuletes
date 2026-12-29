@@ -313,7 +313,7 @@ const CharacterPage = {
     // Personalidade
     const persEl = document.getElementById('char-personality');
     if (persEl) {
-      const cPers = (character.personality || '').trim();
+      const cPers = (c.personality || '').trim();
       if (cPers) {
         persEl.textContent = '🎭 ' + cPers;
         persEl.style.display = 'block';

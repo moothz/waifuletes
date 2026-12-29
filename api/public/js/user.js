@@ -11598,7 +11598,7 @@ function renderHaremMessagesList(container, messages) {
           <button type="button" class="btn-retro btn-sm harem-message-reaction ${dislikeActive ? 'is-active' : ''}" data-reaction="DISLIKE" aria-pressed="${dislikeActive}">👎</button>
           ${m.seenAt ? '' : '<span class="harem-message-unseen">nova</span>'}
           ${m.isPublic ? '<span class="harem-message-public">🌐 pública</span>' : ''}
-          ${m.text ? `<button type="button" class="btn-retro btn-sm harem-message-audio" data-audio="${m.id}" title="Ouvir mensagem (TTS)">🔊 Ouvir</button>` : ''}
+          ${m.text ? `<button type="button" class="btn-retro btn-sm harem-message-audio" data-audio="${escapeHtml(m.id)}" title="Ouvir mensagem (TTS)">🔊 Ouvir</button>` : ''}
           <button type="button" class="btn-retro btn-sm harem-message-public-toggle ${m.isPublic ? 'is-active' : ''}" data-public="${m.isPublic ? '1' : '0'}" aria-pressed="${Boolean(m.isPublic)}" title="${m.isPublic ? 'Ocultar do harém público' : 'Exibir no harém público'}">${m.isPublic ? '🌐 Pública' : '🔒 Privada'}</button>
         </div>
       </div>`;
@@ -11641,18 +11641,20 @@ async function _sendHaremMessageReaction(messageId, reaction) {
 async function _playHaremMessageAudio(messageId) {
   const btn = document.querySelector(`.harem-message-audio[data-audio="${CSS.escape(messageId)}"]`);
   if (btn) btn.textContent = '⏳ Gerando...';
+  let ok = false;
   try {
     const res = await Api.post(`${_haremMessagesApiBase()}/${encodeURIComponent(messageId)}/audio`, {
       token: _haremMessagesToken(),
     });
-    if (res?.success?.data?.audioUrl || res?.data?.audioUrl) {
+    if (res?.success && res?.data?.audioUrl) {
+      ok = true;
       const audio = new Audio(res.data.audioUrl);
       audio.play().catch(() => undefined);
     }
   } catch (_) { /* sem áudio por enquanto */ }
   if (btn) {
     btn.textContent = '🔊 Ouvir';
-    btn.title = 'TTS não disponível neste servidor';
+    btn.title = ok ? 'Ouvir mensagem (TTS)' : 'TTS não disponível neste servidor';
   }
 }
 
@@ -11701,9 +11703,10 @@ function _showHaremMessageBubble(message, cardPrefix = 'harem-card') {
   const card = document.getElementById(`${cardPrefix}-${message.characterId}`);
   if (!card) return;
   const bubble = document.createElement('div');
-  bubble.className = 'harem-message-bubble';
+  const showAudioBtn = !message._public;
+  bubble.className = `harem-message-bubble${showAudioBtn ? ' has-audio' : ''}`;
   bubble.dataset.messageId = message.id;
-  bubble.innerHTML = `<span class="harem-message-bubble-tail"></span><span class="harem-message-bubble-text"></span><button type="button" class="harem-message-bubble-audio" aria-label="Ouvir mensagem">🔊</button><button type="button" class="harem-message-bubble-close" aria-label="Fechar mensagem">×</button>`;
+  bubble.innerHTML = `<span class="harem-message-bubble-tail"></span><span class="harem-message-bubble-text"></span>${showAudioBtn ? '<button type="button" class="harem-message-bubble-audio" aria-label="Ouvir mensagem">🔊</button>' : ''}<button type="button" class="harem-message-bubble-close" aria-label="Fechar mensagem">×</button>`;
   const textEl = bubble.querySelector('.harem-message-bubble-text');
   const dismiss = () => {
     _clearHaremBubbleTimers();
@@ -11711,14 +11714,13 @@ function _showHaremMessageBubble(message, cardPrefix = 'harem-card') {
     if (message._onDismiss) message._onDismiss();
   };
   bubble.addEventListener('click', (e) => {
-    if (e.target.closest('.harem-message-bubble-close')) return;
+    if (e.target.closest('.harem-message-bubble-close') || e.target.closest('.harem-message-bubble-audio')) return;
     if (!message._public) _markHaremMessageSeen(message.id);
     dismiss();
   });
   bubble.querySelector('.harem-message-bubble-audio')?.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (!message._public) _playHaremMessageAudio(message.id);
-    dismiss();
+    _playHaremMessageAudio(message.id);
   });
   bubble.querySelector('.harem-message-bubble-close')?.addEventListener('click', () => {
     if (!message._public) _markHaremMessageSeen(message.id);
@@ -11790,7 +11792,7 @@ async function loadPublicMessageIcons() {
       btn.addEventListener('click', () => {
         const idx = (_publicHaremMessageIndex.get(characterId) || 0) % messages.length;
         _publicHaremMessageIndex.set(characterId, idx + 1);
-        _showHaremMessageBubble({ ...messages[idx], _public: true });
+        _showHaremMessageBubble({ ...messages[idx], _public: true }, 'public-harem-card');
       });
       card.appendChild(btn);
     }

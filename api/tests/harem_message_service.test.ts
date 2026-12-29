@@ -163,7 +163,7 @@ describe('HaremMessageService V2/V3 (dossiê + TTS)', () => {
     const fetchFn = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        display_name: 'theuzin',
+        display_name: 'JogadorTeste',
         facts: [
           { fact_text: 'baixo', confidence: 0.2 },
           { fact_text: 'top', confidence: 1 },
@@ -172,8 +172,8 @@ describe('HaremMessageService V2/V3 (dossiê + TTS)', () => {
       }),
     });
     const svc = new mod.HaremMessageService({}, null, { fetchFn });
-    const d = await svc.fetchDossier('553183954435');
-    expect(d?.displayName).toBe('theuzin');
+    const d = await svc.fetchDossier('5511999990001');
+    expect(d?.displayName).toBe('JogadorTeste');
     expect(d?.facts).toEqual(['top', 'meio', 'baixo']);
     expect(fetchFn).toHaveBeenCalledTimes(1);
     delete process.env.DOSSIER_API_URL; delete process.env.DOSSIER_API_USER; delete process.env.DOSSIER_API_PASS;

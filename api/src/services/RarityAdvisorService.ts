@@ -460,7 +460,7 @@ export class RarityAdvisorService {
         evaluation: null,
         error: {
           code: 'AI_ADVISOR_NOT_CONFIGURED',
-          message: 'Serviço de IA não configurado no servidor (HYPERION_LLM_URL / HYPERION_LLM_FALLBACK_URL).',
+          message: 'Serviço de IA não configurado no servidor (LLM_URL / LLM_FALLBACK_URL).',
           statusCode: 503,
         },
       };
