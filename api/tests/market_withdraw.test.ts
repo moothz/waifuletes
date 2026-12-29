@@ -34,16 +34,31 @@ function makeService(overrides: {
 
   const tx: any = {
     characterInvestment: {
-      findUnique: vi.fn(async () => state.investment ? { ...state.investment } : null),
-      update: vi.fn(async ({ data }: any) => {
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        if (
+          !state.investment ||
+          state.investment.id !== where.id ||
+          state.investment.shares !== where.shares ||
+          state.investment.totalZinthos !== where.totalZinthos
+        ) {
+          return { count: 0 };
+        }
         state.updated = data;
         Object.assign(state.investment, data);
-        return state.investment;
+        return { count: 1 };
       }),
-      delete: vi.fn(async ({ where }: any) => {
+      deleteMany: vi.fn(async ({ where }: any) => {
+        if (
+          !state.investment ||
+          state.investment.id !== where.id ||
+          state.investment.shares !== where.shares ||
+          state.investment.totalZinthos !== where.totalZinthos
+        ) {
+          return { count: 0 };
+        }
         state.deleted = where.id;
         state.investment = null;
-        return { id: where.id };
+        return { count: 1 };
       }),
     },
     user: {
@@ -156,5 +171,25 @@ describe('MarketInvestmentService.withdrawInvestment', () => {
     await expect(
       service.withdrawInvestment({ userId: 'user-1', characterIdOrSlug: 'makima' })
     ).rejects.toMatchObject({ code: 'CHARACTER_ALREADY_CLAIMED' });
+  });
+
+  it('conflito concorrente na atualização CAS não credita o usuário', async () => {
+    const { service, state, tx } = makeService();
+    tx.characterInvestment.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      service.withdrawInvestment({ userId: 'user-1', characterIdOrSlug: 'makima', shares: 1 })
+    ).rejects.toMatchObject({ code: 'CONCURRENT_INVESTMENT_CONFLICT' });
+    expect(state.kakera).toBe(1000);
+    expect(state.transaction).toBeNull();
+  });
+
+  it('quantidade inválida (NaN ou <= 0) lança INVALID_SHARES', async () => {
+    const { service } = makeService();
+    await expect(
+      service.withdrawInvestment({ userId: 'user-1', characterIdOrSlug: 'makima', shares: Number.NaN })
+    ).rejects.toMatchObject({ code: 'INVALID_SHARES' });
+    await expect(
+      service.withdrawInvestment({ userId: 'user-1', characterIdOrSlug: 'makima', shares: 0 })
+    ).rejects.toMatchObject({ code: 'INVALID_SHARES' });
   });
 });

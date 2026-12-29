@@ -942,7 +942,11 @@ export class MarketInvestmentService {
     characterIdOrSlug: string;
     shares?: number;
   }) {
-    const requestedShares = Math.max(1, Math.floor(params.shares ?? 1));
+    const rawShares = params.shares ?? 1;
+    if (!Number.isFinite(rawShares) || rawShares < 1) {
+      throw new DomainError('INVALID_SHARES', 'Quantidade de cotas inválida para resgate.');
+    }
+    const requestedShares = Math.floor(rawShares);
     const maxKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
 
     const character = await this.characterService.findCharacter(params.characterIdOrSlug);
@@ -950,14 +954,20 @@ export class MarketInvestmentService {
       throw new DomainError('CHARACTER_NOT_FOUND', 'Personagem não encontrado.');
     }
 
-    const existingInvestment = await this.prisma.characterInvestment.findUnique({
-      where: {
-        characterId_userId: {
-          characterId: character.id,
-          userId: params.userId,
+    const [existingInvestment, haremEntry] = await Promise.all([
+      this.prisma.characterInvestment.findUnique({
+        where: {
+          characterId_userId: {
+            characterId: character.id,
+            userId: params.userId,
+          },
         },
-      },
-    });
+      }),
+      this.prisma.haremEntry.findFirst({
+        where: { characterId: character.id },
+        select: { id: true, userId: true, keys: true },
+      }),
+    ]);
     if (!existingInvestment || existingInvestment.shares < 1) {
       throw new DomainError('NO_INVESTMENT', 'Você não possui cotas investidas neste personagem.');
     }
@@ -971,10 +981,6 @@ export class MarketInvestmentService {
       );
     }
 
-    const haremEntry = await this.prisma.haremEntry.findFirst({
-      where: { characterId: character.id },
-      select: { id: true, userId: true, keys: true },
-    });
     const isOwner = Boolean(haremEntry && haremEntry.userId === params.userId);
     if (haremEntry && !isOwner) {
       throw new DomainError(
@@ -1015,29 +1021,35 @@ export class MarketInvestmentService {
     });
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const freshInvestment = await tx.characterInvestment.findUnique({
-        where: {
-          characterId_userId: {
-            characterId: character.id,
-            userId: params.userId,
-          },
-        },
-        select: { id: true, shares: true, totalZinthos: true, pityWeeks: true },
-      });
-      if (
-        !freshInvestment ||
-        freshInvestment.shares !== currentShares ||
-        freshInvestment.totalZinthos !== existingInvestment.totalZinthos
-      ) {
+      const casWhere = {
+        id: existingInvestment.id,
+        shares: currentShares,
+        totalZinthos: existingInvestment.totalZinthos,
+      };
+
+      const mutation =
+        remainingShares <= 0
+          ? await tx.characterInvestment.deleteMany({ where: casWhere })
+          : await tx.characterInvestment.updateMany({
+              where: casWhere,
+              data: {
+                shares: remainingShares,
+                totalZinthos: remainingTotalZinthos,
+                pityWeeks: remainingPityWeeks,
+              },
+            });
+
+      if (mutation.count !== 1) {
         throw new DomainError(
           'CONCURRENT_INVESTMENT_CONFLICT',
           'Suas cotas neste personagem foram atualizadas por outra requisição. Tente novamente.'
         );
       }
 
-      await tx.user.update({
+      const updatedUser = await tx.user.update({
         where: { id: params.userId },
         data: { kakera: { increment: refundAmount } },
+        select: { kakera: true },
       });
 
       await tx.kakeraTransaction.create({
@@ -1058,25 +1070,7 @@ export class MarketInvestmentService {
         },
       });
 
-      if (remainingShares <= 0) {
-        await tx.characterInvestment.delete({ where: { id: freshInvestment.id } });
-      } else {
-        await tx.characterInvestment.update({
-          where: { id: freshInvestment.id },
-          data: {
-            shares: remainingShares,
-            totalZinthos: remainingTotalZinthos,
-            pityWeeks: remainingPityWeeks,
-          },
-        });
-      }
-
-      return { refundAmount, investedRemoved, remainingShares };
-    });
-
-    const updatedUser = await this.prisma.user.findUnique({
-      where: { id: params.userId },
-      select: { kakera: true },
+      return { refundAmount, investedRemoved, remainingShares, newBalance: updatedUser.kakera };
     });
 
     return {
@@ -1093,7 +1087,7 @@ export class MarketInvestmentService {
       totalShares: result.remainingShares,
       remainingShares: result.remainingShares,
       isMarried: isOwner,
-      newBalance: updatedUser?.kakera ?? 0,
+      newBalance: result.newBalance ?? 0,
     };
   }
 

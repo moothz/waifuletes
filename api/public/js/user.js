@@ -9598,7 +9598,6 @@ async function confirmWithdraw() {
     });
     if (!res.success) {
       Api.showToast(res.error?.message || 'Falha ao retirar cotas.', '❌');
-      if (btn) btn.disabled = false;
       return;
     }
     if (typeof res.data.remainingKakera === 'number') {
@@ -9612,6 +9611,7 @@ async function confirmWithdraw() {
     setTimeout(() => loadUserData(), 600);
   } catch (err) {
     Api.showToast('Erro de comunicação ao retirar cotas.', '❌');
+  } finally {
     if (btn) btn.disabled = false;
   }
 }

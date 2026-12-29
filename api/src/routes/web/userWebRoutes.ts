@@ -5310,11 +5310,12 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       },
       body: {
         type: 'object',
+        additionalProperties: false,
         required: ['token', 'characterId'],
         properties: {
-          token: { type: 'string' },
-          characterId: { type: 'string' },
-          shares: { type: 'number', minimum: 1, maximum: 4, default: 1 },
+          token: { type: 'string', minLength: 1 },
+          characterId: { type: 'string', minLength: 1 },
+          shares: { type: 'integer', minimum: 1, maximum: 4, default: 1 },
         },
       },
     },
@@ -5342,16 +5343,11 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         shares,
       });
 
-      const updatedUser = await fastify.prisma.user.findUnique({
-        where: { id: session.userId },
-        select: { kakera: true },
-      });
-
       return reply.send({
         success: true,
         data: {
           ...result,
-          remainingKakera: updatedUser?.kakera ?? 0,
+          remainingKakera: result.newBalance,
         },
       });
     },

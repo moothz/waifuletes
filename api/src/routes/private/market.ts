@@ -273,11 +273,12 @@ export const privateMarketRoutes: FastifyPluginAsync = async (fastify) => {
       tags: ['Mercado (Privado)'],
       body: {
         type: 'object',
+        additionalProperties: false,
         required: ['userId', 'characterId'],
         properties: {
-          userId: { type: 'string' },
-          characterId: { type: 'string' },
-          shares: { type: 'number', minimum: 1, maximum: 4, default: 1 },
+          userId: { type: 'string', minLength: 1 },
+          characterId: { type: 'string', minLength: 1 },
+          shares: { type: 'integer', minimum: 1, maximum: 4, default: 1 },
         },
       },
     },
