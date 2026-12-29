@@ -18,6 +18,7 @@ export interface SuggestionNotifyData {
   suggestedSeries?: string | null;
   suggestedGender?: string | null;
   suggestedDescription?: string | null;
+  suggestedPersonality?: string | null;
   suggestedTags?: string[] | null;
   suggestedRank?: number | null;
   photoAction?: 'ADD' | 'DELETE' | 'REPLACE' | null;
@@ -33,6 +34,7 @@ export interface SuggestionNotifyData {
     baseRarity: string;
     gender?: string | null;
     description?: string | null;
+    personality?: string | null;
     tags?: string[] | null;
     imageUrl?: string | null;
     rank?: number | null;
@@ -242,6 +244,11 @@ export class TelegramNotificationService {
           const sugDesc = (data.suggestedDescription || '').trim();
           if (data.suggestedDescription !== undefined && data.suggestedDescription !== null && sugDesc !== curDesc) {
             changes.push(`📝 <b>Descrição:</b> <i>${this.escapeHtml(curDesc || '(vazia)')}</i> ➔ <i>${this.escapeHtml(sugDesc || '(vazia)')}</i>`);
+          }
+          const curPers = ((data.character as any).personality || '').trim();
+          const sugPers = (data.suggestedPersonality || '').trim();
+          if (data.suggestedPersonality !== undefined && data.suggestedPersonality !== null && sugPers !== curPers) {
+            changes.push(`🎭 <b>Personalidade:</b> <i>${this.escapeHtml(curPers || '(vazia)')}</i> ➔ <i>${this.escapeHtml(sugPers || '(vazia)')}</i>`);
           }
 
           if (data.suggestedRank !== undefined && data.suggestedRank !== null && data.suggestedRank !== data.character.rank) {

@@ -310,6 +310,18 @@ const CharacterPage = {
       }
     }
 
+    // Personalidade
+    const persEl = document.getElementById('char-personality');
+    if (persEl) {
+      const cPers = (c.personality || '').trim();
+      if (cPers) {
+        persEl.textContent = '🎭 ' + cPers;
+        persEl.style.display = 'block';
+      } else {
+        persEl.style.display = 'none';
+      }
+    }
+
     // Descrição
     const descEl = document.getElementById('char-description');
     if (descEl) {

@@ -137,6 +137,15 @@ const envSchema = z.object({
   LLM_MAX_TOKENS: z.coerce.number().int().min(512).max(16384).default(
     envNumFallback(process.env.LLM_MAX_TOKENS, process.env.HYPERION_LLM_MAX_TOKENS, 4096)
   ),
+  // Dossiê 360 da ravena (V2): GET /api/dossies/user/:id (basic auth).
+  DOSSIER_API_URL: z.string().default(process.env.DOSSIER_API_URL || ''),
+  DOSSIER_API_USER: z.string().default(process.env.DOSSIER_API_USER || ''),
+  DOSSIER_API_PASS: z.string().default(process.env.DOSSIER_API_PASS || ''),
+  // TTS Kokoro (V3): POST {url}/v1/audio/speech.
+  // Vazio = sem TTS (botão 🔊 responde 503 e a mensagem segue só em texto).
+  // Quem hospedar sem o Kokoro do Hyperion aponta KOKORO_TTS_URL para o próprio.
+  KOKORO_TTS_URL: z.string().default(process.env.KOKORO_TTS_URL || ''),
+  KOKORO_TTS_KEY: z.string().default(process.env.KOKORO_TTS_KEY || ''),
   // Janela de cancelamento: avaliação automática de sugestões só roda após este
   // delay do envio (default 10 min), para o usuário poder cancelar antes da
   // IA auto-aprovar. 0 = imediato (comportamento antigo).

@@ -2080,6 +2080,9 @@ async function loadAdminUsers() {
             <button class="btn-retro btn-sm" style="background: #0284c7; color: #fff; font-weight: 800; border-color: #0369a1;" data-action="audit" title="Auditoria de atividades (casamentos, anúncios, ofertas e vendas)">
               <i class="fas fa-clipboard-list"></i> Auditoria
             </button>
+            <button class="btn-retro btn-sm" style="background: #ec4899; color: #fff; font-weight: 800; border-color: #be185d;" data-action="send-message" title="Enviar mensagem manual como se o personagem tivesse enviado (teste)">
+              💬 +Msg
+            </button>
             ${u.isBlockedFromSuggestions ? `
               <button class="btn-retro btn-sm" style="background: #16a34a; color: #fff; font-weight: 700; grid-column: span 2;" data-action="unblock-suggestions" title="Usuário bloqueado de enviar sugestões. Clique para desbloquear.">
                 <i class="fas fa-unlock"></i> Desbloq.
@@ -2102,6 +2105,7 @@ async function loadAdminUsers() {
         'mythic-slots': () => openAdminMythicSlotsModal(u.id, u.name, Number(u.mythicSlots || 0)),
         'grant-item': () => openGrantItemModal(u.id, u.name),
         'audit': () => openUserAuditModal(u.id, u.name),
+        'send-message': () => openAdminSendMessageModal(u.id, u.name),
         'unblock-suggestions': () => unblockUserSuggestions(u.id),
         'block-suggestions': () => openBlockSuggestionsModal(u.id, u.name),
       };
@@ -3419,6 +3423,72 @@ async function loadUserAudit() {
 }
 
 // Helpers de Modal
+const HAREM_MSG_RARITY_STYLE = {
+  LEGENDARY: { color: '#a855f7', label: 'LENDÁRIA' },
+  EPIC: { color: '#f97316', label: 'ÉPICA' },
+  RARE: { color: '#2563eb', label: 'RARA' },
+  UNCOMMON: { color: '#16a34a', label: 'INCOMUM' },
+  COMMON: { color: '#6b7280', label: 'COMUM' },
+};
+
+async function openAdminSendMessageModal(userId, userName) {
+  const nameEl = document.getElementById('admin-send-msg-user-name');
+  const idEl = document.getElementById('admin-send-msg-user-id');
+  const select = document.getElementById('admin-send-msg-character');
+  const textEl = document.getElementById('admin-send-msg-text');
+  if (nameEl) nameEl.textContent = userName;
+  if (idEl) idEl.value = userId;
+  if (textEl) textEl.value = '';
+  if (select) {
+    select.innerHTML = '<option value="">Carregando harém...</option>';
+    select.disabled = true;
+  }
+  openModal('modal-admin-send-message');
+  try {
+    const res = await Api.get(`/api/admin/users/${encodeURIComponent(userId)}/harem-message-options`, {
+      Authorization: `Bearer ${adminToken}`,
+    });
+    if (!select) return;
+    if (!res?.success || !Array.isArray(res.data) || res.data.length === 0) {
+      select.innerHTML = '<option value="">Nenhum personagem no harém</option>';
+      return;
+    }
+    select.innerHTML = res.data.map((c) => {
+      const r = HAREM_MSG_RARITY_STYLE[c.baseRarity] || HAREM_MSG_RARITY_STYLE.COMMON;
+      const badges = [
+        c.isSoulmate ? '💖 SOULMATE' : '',
+        c.isMythic ? '🔮 MÍTICA' : '',
+        c.isFavorite ? '⭐ FAVORITA' : '',
+        c.keys > 2 ? `🔑 ${c.keys} chaves` : '',
+      ].filter(Boolean).join(' · ');
+      const label = `${c.name}${badges ? ` — ${badges}` : ''} (${r.label})`;
+      return `<option value="${escapeHtml(c.characterId)}" style="color: ${r.color}; font-weight: 700;">${escapeHtml(label)}</option>`;
+    }).join('');
+    select.disabled = false;
+  } catch (_) {
+    if (select) select.innerHTML = '<option value="">Erro ao carregar harém</option>';
+  }
+}
+
+async function confirmAdminSendMessage(event) {
+  if (event) event.preventDefault();
+  const userId = document.getElementById('admin-send-msg-user-id')?.value;
+  const characterId = document.getElementById('admin-send-msg-character')?.value;
+  const text = document.getElementById('admin-send-msg-text')?.value?.trim();
+  if (!userId || !characterId) { Api.showToast('Selecione um personagem.', '❌'); return; }
+  if (!text) { Api.showToast('Digite a mensagem.', '❌'); return; }
+  try {
+    const res = await Api.post(`/api/admin/users/${encodeURIComponent(userId)}/harem-message`, { characterId, text }, {
+      Authorization: `Bearer ${adminToken}`,
+    });
+    if (!res?.success) { Api.showToast(res?.error?.message || 'Falha ao enviar mensagem.', '❌'); return; }
+    closeModal('modal-admin-send-message');
+    Api.showToast('Mensagem inserida — aparece no harém do usuário como se o personagem tivesse enviado.', '💬');
+  } catch (_) {
+    Api.showToast('Erro de comunicação ao enviar mensagem.', '❌');
+  }
+}
+
 function openModal(id) {
   const el = document.getElementById(id);
   if (el) el.classList.remove('hidden');

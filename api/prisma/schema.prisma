@@ -64,6 +64,7 @@ model User {
 
   groups        UserGroup[]
   harem         HaremEntry[]
+  haremMessages  HaremMessage[]
   soulmates     Soulmate[]
   wishlist      WishlistEntry[]
   kakeraHistory KakeraTransaction[]
@@ -146,6 +147,7 @@ model Character {
   series      String
   otherSeries String[]     @default([]) @map("other_series")
   description String?
+  personality String?
   baseRarity  Rarity       @default(COMMON)
   promotedRarityFloor Rarity? @map("promoted_rarity_floor")
   rank        Int?
@@ -170,6 +172,7 @@ model Character {
   wishlists      WishlistEntry[]
   disabledGroups GroupDisabledSeries[]
   suggestions    CharacterSuggestion[]
+  haremMessages  HaremMessage[]
   marketListings MarketListing[]
   listingModerations ListingModeration[]
   covets         CharacterCovet[]
@@ -342,6 +345,7 @@ model CharacterSuggestion {
   suggestedName   String?
   suggestedSeries String?
   suggestedDescription String?
+  suggestedPersonality String?
   suggestedGender Gender?
   suggestedTags   String[]         @default([])
   suggestedRank   Int?             @map("suggested_rank")
@@ -801,4 +805,54 @@ model ShopAuditEvent {
   @@index([userId, createdAt(sort: Desc)])
   @@index([action, createdAt(sort: Desc)])
   @@map("shop_audit_events")
+}
+
+enum HaremMessageBucket {
+  MYTHIC
+  SOULMATE
+  FAVORITE
+  RANDOM
+}
+
+enum HaremMessageStatus {
+  PENDING
+  GENERATING
+  DONE
+  FAILED
+}
+
+enum HaremMessageReaction {
+  LIKE
+  DISLIKE
+}
+
+model HaremMessage {
+  id          String              @id @default(cuid())
+  userId      String              @map("user_id")
+  characterId String              @map("character_id")
+  cycleDate   DateTime            @db.Date @map("cycle_date")
+  bucket      HaremMessageBucket
+  text        String?
+  status      HaremMessageStatus  @default(PENDING)
+  reaction    HaremMessageReaction?
+  isPublic    Boolean             @default(false) @map("is_public")
+  seenAt      DateTime?           @map("seen_at")
+  generatedAt DateTime?           @map("generated_at")
+  model       String?
+  promptVersion Int               @default(1) @map("prompt_version")
+  retryCount  Int                 @default(0) @map("retry_count")
+  nextRetryAt DateTime?           @map("next_retry_at")
+  audioUrl    String?             @map("audio_url")
+  createdAt   DateTime            @default(now()) @map("created_at")
+  updatedAt   DateTime            @updatedAt @map("updated_at")
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  character Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, characterId, cycleDate])
+  @@index([userId, cycleDate])
+  @@index([status, nextRetryAt])
+  @@index([userId, characterId])
+  @@index([isPublic, cycleDate])
+  @@map("harem_messages")
 }

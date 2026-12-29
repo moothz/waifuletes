@@ -177,6 +177,11 @@
                 <textarea id="suggest-edit-description" class="retro-textarea" rows="3" placeholder="Informações biográficas da waifu/personagem..."></textarea>
               </div>
 
+              <div class="form-group">
+                <label class="retro-label">🎭 Personalidade Sugerida (20–360 caracteres):</label>
+                <textarea id="suggest-edit-personality" class="retro-textarea" rows="3" placeholder="2 a 3 traços, voz e tiques — ex.: teatral, fala em exclamações, usa gírias de marujo..."></textarea>
+              </div>
+
               <div class="form-group" style="margin-bottom: 8px;">
                 <label class="retro-label">Justificativa da Mudança (obrigatório, mín. 5 caracteres):</label>
                 <textarea id="suggest-edit-reason" class="retro-textarea" rows="2" placeholder="Por que essas alterações devem ser aplicadas?"></textarea>
@@ -305,7 +310,7 @@
       });
 
       // Campos de Dados
-      ['suggest-edit-name', 'suggest-edit-series', 'suggest-edit-description', 'suggest-edit-reason', 'suggest-edit-mudae-rank'].forEach((id) => {
+      ['suggest-edit-name', 'suggest-edit-series', 'suggest-edit-description', 'suggest-edit-personality', 'suggest-edit-reason', 'suggest-edit-mudae-rank'].forEach((id) => {
         document.getElementById(id)?.addEventListener('input', () => this._updateEditInfoSubmitButtonState());
       });
 
@@ -587,6 +592,7 @@
       const suggestedRarity = document.getElementById('suggest-edit-rarity')?.value;
       const suggestedTags = Array.isArray(this._tagsState) ? this._tagsState : [];
       const suggestedDescription = (document.getElementById('suggest-edit-description')?.value || '').trim();
+      const suggestedPersonality = (document.getElementById('suggest-edit-personality')?.value || '').trim();
       const reason = (document.getElementById('suggest-edit-reason')?.value || '').trim();
       const suggestedRank = this._parseMudaeRank();
 
@@ -658,9 +664,11 @@
       const tagsChanged = sugTagsNorm !== curTagsNorm;
       const curDesc = (this._activeCharacter.description || '').trim();
       const descChanged = suggestedDescription !== curDesc;
+      const curPers = (this._activeCharacter.personality || '').trim();
+      const persChanged = suggestedPersonality !== curPers;
       const rankChanged = suggestedRank !== undefined && suggestedRank !== null && suggestedRank !== (this._activeCharacter.rank ?? null);
 
-      const hasAnyChange = nameChanged || seriesChanged || genderChanged || rarityChanged || tagsChanged || descChanged || rankChanged;
+      const hasAnyChange = nameChanged || seriesChanged || genderChanged || rarityChanged || tagsChanged || descChanged || persChanged || rankChanged;
       const canSubmit = hasAnyChange && isReasonValid && suggestedRank !== null;
 
       btn.disabled = !canSubmit;
@@ -965,6 +973,9 @@
       const editDesc = document.getElementById('suggest-edit-description');
       if (editDesc) editDesc.value = this._activeCharacter.description || '';
 
+      const editPers = document.getElementById('suggest-edit-personality');
+      if (editPers) editPers.value = this._activeCharacter.personality || '';
+
       const editReason = document.getElementById('suggest-edit-reason');
       if (editReason) editReason.value = '';
 
@@ -1184,6 +1195,7 @@
       const suggestedRarity = document.getElementById('suggest-edit-rarity')?.value;
       const suggestedTags = Array.isArray(this._tagsState) ? this._tagsState : [];
       const suggestedDescription = (document.getElementById('suggest-edit-description')?.value || '').trim();
+      const suggestedPersonality = (document.getElementById('suggest-edit-personality')?.value || '').trim();
       const reason = (document.getElementById('suggest-edit-reason')?.value || '').trim();
       const suggestedRank = this._parseMudaeRank();
 
@@ -1311,9 +1323,11 @@
       const tagsChanged = sugTagsNorm !== curTagsNorm;
       const curDesc = (this._activeCharacter.description || '').trim();
       const descChanged = suggestedDescription !== curDesc;
+      const curPers = (this._activeCharacter.personality || '').trim();
+      const persChanged = suggestedPersonality !== curPers;
       const rankChanged = suggestedRank !== undefined && suggestedRank !== (this._activeCharacter.rank ?? null);
 
-      if (!nameChanged && !seriesChanged && !genderChanged && !rarityChanged && !tagsChanged && !descChanged && !rankChanged) {
+      if (!nameChanged && !seriesChanged && !genderChanged && !rarityChanged && !tagsChanged && !descChanged && !persChanged && !rankChanged) {
         api?.showToast('Nenhum campo do personagem foi modificado! Altere a descrição, nome, série, tags ou rank Mudae diretamente nos campos acima em vez de colocar apenas na justificativa.', '⚠️');
         return;
       }
@@ -1337,6 +1351,7 @@
           suggestedRarity,
           suggestedTags,
           suggestedDescription,
+          ...(persChanged ? { suggestedPersonality } : {}),
           ...(rankChanged ? { suggestedRank } : {}),
           reason,
         };

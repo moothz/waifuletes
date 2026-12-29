@@ -17,6 +17,7 @@ import { transcendRequiredPhrase, transcendConfirmationMatches } from '../../uti
 import { CollectionService } from '../../services/CollectionService.js';
 import { UserLabelService } from '../../services/UserLabelService.js';
 import { UserService } from '../../services/UserService.js';
+import { HaremMessageService } from '../../services/HaremMessageService.js';
 import { CooldownService } from '../../services/CooldownService.js';
 import {
   KakeraService,
@@ -125,6 +126,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   const divorceService = new DivorceService(fastify.prisma, marketInvestmentService, fastify.redis);
   const webSessionService = new WebSessionService(fastify.redis, fastify.prisma);
   const suggestionService = new SuggestionService(fastify.prisma, fastify.redis, characterService);
+  const haremMessageService = new HaremMessageService(fastify.prisma, fastify.redis as any);
   const cooldownService = new CooldownService(fastify.redis);
   const kakeraService = new KakeraService(fastify.prisma, cooldownService);
   const marketService = new MarketService(fastify.prisma, characterService, cooldownService);
@@ -3567,6 +3569,206 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * Mensagens do harém do ciclo atual (ou histórico) do dono da sessão.
+   */
+  fastify.get('/api/web/user/:publicId/harem-messages', {
+    schema: {
+      description: 'Lista mensagens do harém (ciclo atual por padrão) do dono da sessão',
+      tags: ['Usuário (Web)'],
+      params: { type: 'object', required: ['publicId'], properties: { publicId: { type: 'string' } } },
+      querystring: {
+        type: 'object',
+        required: ['token'],
+        properties: {
+          token: { type: 'string' },
+          scope: { type: 'string', enum: ['current', 'all'] },
+          limit: { type: 'integer', minimum: 1, maximum: 100 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token, scope, limit } = request.query as { token: string; scope?: string; limit?: number };
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' } });
+      }
+      const result = await haremMessageService.listForUser(session.userId, {
+        onlyCurrentCycle: scope !== 'all',
+        limit: limit ?? 50,
+      });
+      return reply.send({ success: true, data: result });
+    },
+  });
+
+  fastify.post('/api/web/user/:publicId/harem-messages/:messageId/reaction', {
+    schema: {
+      description: 'Alterna like/dislike de uma mensagem do harém do dono da sessão',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'messageId'],
+        properties: { publicId: { type: 'string' }, messageId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token', 'reaction'],
+        additionalProperties: false,
+        properties: { token: { type: 'string' }, reaction: { type: 'string', enum: ['LIKE', 'DISLIKE'] } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, messageId } = request.params as { publicId: string; messageId: string };
+      const { token, reaction } = request.body as { token: string; reaction: 'LIKE' | 'DISLIKE' };
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' } });
+      }
+      try {
+        const updated = await haremMessageService.setReaction(session.userId, messageId, reaction);
+        return reply.send({ success: true, data: { id: updated.id, reaction: updated.reaction } });
+      } catch (err: any) {
+        if (err?.code === 'MESSAGE_NOT_FOUND') {
+          return reply.status(404).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        throw err;
+      }
+    },
+  });
+
+  fastify.post('/api/web/user/:publicId/harem-messages/:messageId/audio', {
+    schema: {
+      description: 'Gera (sob demanda, cacheado) e devolve o áudio TTS da mensagem do harém do dono da sessão',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'messageId'],
+        properties: { publicId: { type: 'string' }, messageId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: { token: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, messageId } = request.params as { publicId: string; messageId: string };
+      const { token } = request.body as { token: string };
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' } });
+      }
+      try {
+        const audioUrl = await haremMessageService.ensureAudio(session.userId, messageId);
+        return reply.send({ success: true, data: { id: messageId, audioUrl } });
+      } catch (err: any) {
+        if (err?.code === 'MESSAGE_NOT_FOUND') {
+          return reply.status(404).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        if (err?.code === 'TTS_FAILED') {
+          return reply.status(503).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        throw err;
+      }
+    },
+  });
+
+  fastify.post('/api/web/user/:publicId/harem-messages/:messageId/public', {
+    schema: {
+      description: 'Marca uma mensagem do harém do dono da sessão como pública (visível no harém público) ou privada',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'messageId'],
+        properties: { publicId: { type: 'string' }, messageId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token', 'isPublic'],
+        additionalProperties: false,
+        properties: { token: { type: 'string' }, isPublic: { type: 'boolean' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, messageId } = request.params as { publicId: string; messageId: string };
+      const { token, isPublic } = request.body as { token: string; isPublic: boolean };
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' } });
+      }
+      try {
+        const updated = await haremMessageService.setPublic(session.userId, messageId, isPublic);
+        return reply.send({ success: true, data: { id: updated.id, isPublic: updated.isPublic } });
+      } catch (err: any) {
+        if (err?.code === 'MESSAGE_NOT_FOUND') {
+          return reply.status(404).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        throw err;
+      }
+    },
+  });
+
+  /**
+   * Mensagens públicas do ciclo atual de um usuário — sem sessão (harém público).
+   */
+  fastify.get('/api/web/harem-messages/public', {
+    schema: {
+      description: 'Mensagens públicas do ciclo atual de um usuário (harém público)',
+      tags: ['Usuário (Web)'],
+      querystring: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.query as { publicId: string };
+      const userId = await haremMessageService.findUserIdByPublicId(publicId);
+      if (!userId) {
+        return reply.status(404).send({ success: false, error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' } });
+      }
+      const data = await haremMessageService.listPublicForUser(userId);
+      return reply.send({ success: true, data });
+    },
+  });
+
+  fastify.post('/api/web/user/:publicId/harem-messages/:messageId/seen', {
+    schema: {
+      description: 'Marca uma mensagem do harém do dono da sessão como vista',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'messageId'],
+        properties: { publicId: { type: 'string' }, messageId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token'],
+        additionalProperties: false,
+        properties: { token: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, messageId } = request.params as { publicId: string; messageId: string };
+      const { token } = request.body as { token: string };
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({ success: false, error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' } });
+      }
+      try {
+        const updated = await haremMessageService.markSeen(session.userId, messageId);
+        return reply.send({ success: true, data: { id: updated.id, seenAt: updated.seenAt } });
+      } catch (err: any) {
+        if (err?.code === 'MESSAGE_NOT_FOUND') {
+          return reply.status(404).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        throw err;
+      }
+    },
+  });
+
+  /**
    * Cancela uma sugestão pendente enviada pelo próprio usuário
    */
   fastify.delete('/api/web/user/:publicId/suggestions/:suggestionId', {
@@ -3628,6 +3830,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         let suggestedSeries = '';
         let suggestedGender: any = null;
         let suggestedDescription = '';
+        let suggestedPersonality = '';
         let suggestedTags: string[] = [];
         let suggestedRarity = '';
         let suggestedRank: number | undefined;
@@ -3651,6 +3854,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               suggestedGender = String(part.value).toUpperCase() as any;
             }
             if (part.fieldname === 'suggestedDescription') suggestedDescription = String(part.value);
+            if (part.fieldname === 'suggestedPersonality' || part.fieldname === 'personality') suggestedPersonality = String(part.value);
             if (part.fieldname === 'suggestedTags') {
               suggestedTags = String(part.value).split(',').map((t) => t.trim()).filter(Boolean);
             }
@@ -3808,6 +4012,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             suggestedSeries: suggestedSeries || (series ? series : undefined),
             suggestedGender: suggestedGender || undefined,
             suggestedDescription: suggestedDescription || (description ? description : undefined),
+            suggestedPersonality: suggestedPersonality || undefined,
             suggestedRarity: (suggestedRarity as Rarity) || undefined,
             suggestedTags: suggestedTags.length > 0 ? suggestedTags : undefined,
             suggestedRank,
@@ -3949,6 +4154,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         suggestedSeries,
         suggestedGender,
         suggestedDescription,
+        suggestedPersonality,
         suggestedTags,
         suggestedRarity,
         suggestedRank: rawSuggestedRank,
@@ -4106,6 +4312,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           suggestedSeries: suggestedSeries || series,
           suggestedGender: ((suggestedGender || gender) as Gender) || undefined,
           suggestedDescription: suggestedDescription || description,
+          suggestedPersonality: suggestedPersonality || undefined,
           suggestedRarity: suggestedRarity as Rarity,
           suggestedTags: Array.isArray(suggestedTags)
             ? suggestedTags
