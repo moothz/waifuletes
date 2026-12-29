@@ -5058,12 +5058,12 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 /* > .harem-message-bubble: especificidade acima de .waifu-card.soulmate-card > * (senão cai no fluxo flex) */
 .waifu-card > .harem-message-bubble {
   position: absolute;
-  /* Por cima do card, ancorada no canto superior direito: 40% dentro, 60% para fora. */
-  top: 10px;
-  right: 0;
-  transform: translateX(60%);
+  /* Canto superior direito, por cima da arte — 100% dentro do card (transbordar
+     perdia para o card vizinho no flex do grid). */
+  top: 8px;
+  right: 6px;
   z-index: 30;
-  width: min(240px, 80vw);
+  width: min(240px, calc(100% - 12px));
   background: #fffbe6;
   color: #1f2937;
   border: 2.5px solid #111827;
@@ -5098,12 +5098,10 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
   color: #111827;
 }
 @keyframes harem-bubble-float {
-  0%, 100% { transform: translateX(60%) translateY(0) rotate(-1deg); }
-  50% { transform: translateX(calc(60% + 4px)) translateY(-4px) rotate(1deg); }
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-4px) rotate(1deg); }
 }
 .waifu-card { position: relative; }
-/* Bubble ancorada no canto superior direito precisa transbordar o card. */
-.waifu-card:has(> .harem-message-bubble) { overflow: visible; z-index: 5; }
 .harem-message-bubble-text { overflow-wrap: anywhere; word-break: break-word; }
 .harem-message-item {
   border: 2px solid var(--border-retro);

@@ -41,18 +41,18 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(css).toContain('prefers-reduced-motion');
   });
 
-  it('bubble fica por cima, ancorada no superior direito com 40% dentro do card', () => {
+  it('bubble fica por cima, no canto superior direito e 100% dentro do card (sem corte pelo vizinho)', () => {
     const bubbleRule = css.slice(css.indexOf('.waifu-card > .harem-message-bubble'), css.indexOf('.harem-message-bubble-tail'));
     expect(bubbleRule).toContain('.waifu-card > .harem-message-bubble');
     expect(bubbleRule).toContain('position: absolute');
-    expect(bubbleRule).toContain('top: 10px');
-    expect(bubbleRule).toContain('right: 0');
-    expect(bubbleRule).toContain('transform: translateX(60%)');
+    expect(bubbleRule).toContain('top: 8px');
+    expect(bubbleRule).toContain('right: 6px');
+    expect(bubbleRule).toContain('width: min(240px, calc(100% - 12px))');
+    expect(bubbleRule).not.toContain('translateX(60%)');
     expect(bubbleRule).not.toContain('left: 50%');
     expect(bubbleRule).not.toContain('top: -14px');
-    expect(css).toContain('.waifu-card:has(> .harem-message-bubble) { overflow: visible; z-index: 5; }');
     expect(css).toContain('.harem-message-bubble-text { overflow-wrap: anywhere; word-break: break-word; }');
-    expect(css).toContain('0%, 100% { transform: translateX(60%)');
+    expect(css).toContain('0%, 100% { transform: translateY(0) rotate(-1deg); }');
   });
 
   it('botão de mensagem fica no superior direito, abaixo do badge de chaves', () => {
