@@ -5057,12 +5057,12 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 /* Mensagens do harém: speech bubble retro/comics flutuante */
 .harem-message-bubble {
   position: absolute;
-  top: -14px;
-  left: 50%;
-  transform: translateX(-50%);
+  /* Por cima do card, ancorada no canto superior direito: 40% dentro, 60% para fora. */
+  top: 10px;
+  right: 0;
+  transform: translateX(60%);
   z-index: 30;
-  width: min(300px, 92%);
-  max-width: 92%;
+  width: min(280px, 80vw);
   background: #fffbe6;
   color: #1f2937;
   border: 2.5px solid #111827;
@@ -5077,7 +5077,7 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 .harem-message-bubble-tail {
   position: absolute;
   bottom: -9px;
-  left: 50%;
+  left: 20px;
   width: 14px;
   height: 14px;
   background: #fffbe6;
@@ -5097,10 +5097,12 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
   color: #111827;
 }
 @keyframes harem-bubble-float {
-  0%, 100% { transform: translateX(-50%) translateY(0) rotate(-1deg); }
-  50% { transform: translateX(calc(-50% + 4px)) translateY(-4px) rotate(1deg); }
+  0%, 100% { transform: translateX(60%) translateY(0) rotate(-1deg); }
+  50% { transform: translateX(calc(60% + 4px)) translateY(-4px) rotate(1deg); }
 }
 .waifu-card { position: relative; }
+/* Bubble ancorada no canto superior direito precisa transbordar o card. */
+.waifu-card:has(> .harem-message-bubble) { overflow: visible; }
 .harem-message-item {
   border: 2px solid var(--border-retro);
   border-radius: var(--radius-retro);
@@ -5120,7 +5122,8 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 
 .harem-public-msg-icon {
   position: absolute;
-  top: 6px;
+  /* Superior direito, abaixo do badge de chaves (.badge-keys: top 8px). */
+  top: 40px;
   right: 6px;
   z-index: 20;
   width: 30px;
