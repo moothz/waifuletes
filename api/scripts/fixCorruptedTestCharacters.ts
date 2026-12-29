@@ -70,16 +70,16 @@ function parseCli(): CliOptions {
     apply: args.includes('--apply') && !args.includes('--dry-run'),
     llmUrl: (
       getArgValue(args, '--llm-url') ||
-      process.env.HYPERION_LLM_FALLBACK_URL ||
+      process.env.LLM_FALLBACK_URL ||
       'https://lucia.ctg.ufsm.br/v1'
     ).replace(/\/+$/, ''),
     llmModel:
       getArgValue(args, '--llm-model') ||
-      process.env.HYPERION_LLM_FALLBACK_MODEL ||
+      process.env.LLM_FALLBACK_MODEL ||
       'gemma4',
     llmKey:
       getArgValue(args, '--llm-key') ??
-      process.env.HYPERION_LLM_FALLBACK_KEY ??
+      process.env.LLM_FALLBACK_KEY ??
       '',
     timeoutMs: Math.max(15000, Number(getArgValue(args, '--timeout') || 90000)),
     concurrency: Math.max(1, Math.min(6, Number(getArgValue(args, '--concurrency') || 3))),

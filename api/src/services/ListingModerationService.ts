@@ -283,18 +283,18 @@ export class ListingModerationService {
 
   private providers(): LlmProvider[] {
     const list: LlmProvider[] = [];
-    if (config.HYPERION_LLM_URL) {
+    if (config.LLM_URL) {
       list.push({
-        url: config.HYPERION_LLM_URL.replace(/\/$/, ''),
-        apiKey: config.HYPERION_LLM_KEY || '',
-        model: config.HYPERION_LLM_MODEL,
+        url: config.LLM_URL.replace(/\/$/, ''),
+        apiKey: config.LLM_KEY || '',
+        model: config.LLM_MODEL,
       });
     }
-    if (config.HYPERION_LLM_FALLBACK_URL && config.HYPERION_LLM_FALLBACK_URL !== config.HYPERION_LLM_URL) {
+    if (config.LLM_FALLBACK_URL && config.LLM_FALLBACK_URL !== config.LLM_URL) {
       list.push({
-        url: config.HYPERION_LLM_FALLBACK_URL.replace(/\/$/, ''),
-        apiKey: config.HYPERION_LLM_FALLBACK_KEY || '',
-        model: config.HYPERION_LLM_FALLBACK_MODEL || config.HYPERION_LLM_MODEL,
+        url: config.LLM_FALLBACK_URL.replace(/\/$/, ''),
+        apiKey: config.LLM_FALLBACK_KEY || '',
+        model: config.LLM_FALLBACK_MODEL || config.LLM_MODEL,
       });
     }
     return list;
