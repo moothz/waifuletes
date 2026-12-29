@@ -71,14 +71,14 @@ export class RarityAdvisorService {
   private igdbTokenCache: { token: string; expiresAt: number } | null = null;
 
   constructor() {
-    this.url = config.HYPERION_LLM_URL;
-    this.apiKey = config.HYPERION_LLM_KEY;
-    this.model = config.HYPERION_LLM_MODEL;
-    this.fallbackUrl = config.HYPERION_LLM_FALLBACK_URL;
-    this.fallbackApiKey = config.HYPERION_LLM_FALLBACK_KEY;
-    this.fallbackModel = config.HYPERION_LLM_FALLBACK_MODEL;
-    this.timeoutMs = config.HYPERION_LLM_TIMEOUT_MS;
-    this.maxTokens = config.HYPERION_LLM_MAX_TOKENS;
+    this.url = config.LLM_URL;
+    this.apiKey = config.LLM_KEY;
+    this.model = config.LLM_MODEL;
+    this.fallbackUrl = config.LLM_FALLBACK_URL;
+    this.fallbackApiKey = config.LLM_FALLBACK_KEY;
+    this.fallbackModel = config.LLM_FALLBACK_MODEL;
+    this.timeoutMs = config.LLM_TIMEOUT_MS;
+    this.maxTokens = config.LLM_MAX_TOKENS;
     this.omdbApiKey = config.OMDB_API_KEY;
     this.twitchClientId = config.TWITCH_CLIENT_ID;
     this.twitchClientSecret = config.TWITCH_CLIENT_SECRET;

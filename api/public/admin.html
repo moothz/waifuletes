@@ -833,6 +833,31 @@
   </div>
 
   <!-- Modal: Conceder Item (botão +Item na aba Usuários) -->
+  <div class="modal-overlay hidden" id="modal-admin-send-message">
+    <div class="modal-box" style="max-width: 560px;">
+      <div class="modal-header">
+        <span class="modal-title">💬 Enviar Mensagem (+Msg)</span>
+        <button class="modal-close" onclick="closeModal('modal-admin-send-message')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom: 12px; font-size: 14px;">
+          Insere uma mensagem de <strong id="admin-send-msg-user-name">...</strong> como se o personagem tivesse enviado no ciclo atual (para testes).
+        </p>
+        <input type="hidden" id="admin-send-msg-user-id">
+        <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 4px;">Personagem (harém do usuário — soulmates, míticas, favoritas e raridade):</label>
+        <select id="admin-send-msg-character" class="retro-input" style="width: 100%; padding-left: 12px; margin-bottom: 12px;"></select>
+        <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 4px;">Mensagem (1 a 280 caracteres):</label>
+        <textarea id="admin-send-msg-text" class="retro-input" rows="3" maxlength="280" placeholder="Escreva a frase como se o personagem estivesse falando..." style="width: 100%; padding-left: 12px; margin-bottom: 16px; resize: vertical;"></textarea>
+        <div class="modal-footer" style="padding: 12px 0 0 0; background: transparent; display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-admin-send-message')">Cancelar</button>
+          <button type="button" class="btn-retro btn-sm" style="background: #ec4899; color: #fff; font-weight: 800; border-color: #be185d;" onclick="confirmAdminSendMessage(event)">
+            <i class="fas fa-paper-plane"></i> Enviar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay hidden" id="modal-admin-grant-item">
     <div class="modal-box" style="max-width: 560px;">
       <div class="modal-header">

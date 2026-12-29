@@ -2717,7 +2717,7 @@ export class SuggestionService {
     let result = enriched.slice(0, 10);
 
     // Se houver LLM configurado e candidatos da mesma série com nomes diferentes, pede ajuda para ranquear
-    if (config.HYPERION_LLM_URL && enriched.length > 0) {
+    if (config.LLM_URL && enriched.length > 0) {
       try {
         const listText = enriched
           .slice(0, 20)
@@ -2731,14 +2731,14 @@ ${listText}
 
 Retorne APENAS um JSON array com os IDs dos candidatos que provavelmente são o MESMO personagem (considere variações de romanização como Tojo/Toujo/Toujou, Rico/Riko, nomes em inglês/japonês, ou apelidos/títulos na mesma série). Se nenhum parecer duplicado, retorne [].`;
 
-        const llmRes = await fetch(config.HYPERION_LLM_URL, {
+        const llmRes = await fetch(config.LLM_URL, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(config.HYPERION_LLM_KEY ? { Authorization: `Bearer ${config.HYPERION_LLM_KEY}` } : {}),
+            ...(config.LLM_KEY ? { Authorization: `Bearer ${config.LLM_KEY}` } : {}),
           },
           body: JSON.stringify({
-            model: config.HYPERION_LLM_MODEL,
+            model: config.LLM_MODEL,
             messages: [{ role: 'user', content: prompt }],
             temperature: 0.1,
             max_tokens: 300,

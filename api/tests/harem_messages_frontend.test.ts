@@ -22,6 +22,19 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(html).toContain('retro-theme.css?v=20261230-harem-messages');
   });
 
+  it('admin +Msg: botão, modal, select ordenado e insert manual', () => {
+    const adminHtml = fs.readFileSync(path.join(root, 'public/admin.html'), 'utf-8');
+    const adminJs = fs.readFileSync(path.join(root, 'public/js/admin.js'), 'utf-8');
+    expect(adminJs).toContain('data-action="send-message"');
+    expect(adminJs).toContain("'send-message': () => openAdminSendMessageModal");
+    expect(adminHtml).toContain('id="modal-admin-send-message"');
+    expect(adminHtml).toContain('id="admin-send-msg-character"');
+    expect(adminHtml).toContain('id="admin-send-msg-text"');
+    expect(adminJs).toContain('/harem-message-options');
+    expect(adminJs).toContain('SOULMATE');
+    expect(adminJs).toContain('HAREM_MSG_RARITY_STYLE');
+  });
+
   it('bubble tem animação flutuante e some com prefers-reduced-motion', () => {
     expect(css).toContain('.harem-message-bubble');
     expect(css).toContain('@keyframes harem-bubble-float');

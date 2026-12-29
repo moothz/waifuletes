@@ -489,6 +489,66 @@ export class HaremMessageService {
     return this.prisma.haremMessage.update({ where: { id: messageId }, data: { seenAt: new Date() } });
   }
 
+
+  /** Opções do modal admin "+Msg": harém do usuário ordenado soulmate > mítica > favorita > raridade. */
+  async listAdminOptions(userId: string) {
+    const [entries, soulmateRows] = await Promise.all([
+      this.prisma.haremEntry.findMany({
+        where: { userId },
+        select: {
+          keys: true,
+          isFavorite: true,
+          character: { select: { id: true, name: true, series: true, baseRarity: true, isMythic: true } },
+        },
+      }),
+      this.prisma.soulmate.findMany({ where: { userId }, select: { characterId: true } }),
+    ]);
+    const soulmateIds = new Set(soulmateRows.map((r) => r.characterId));
+    const rarityRank: Record<string, number> = { LEGENDARY: 0, EPIC: 1, RARE: 2, UNCOMMON: 3, COMMON: 4 };
+    return entries
+      .map((e) => ({
+        characterId: e.character.id,
+        name: e.character.name,
+        series: e.character.series,
+        baseRarity: e.character.baseRarity,
+        isMythic: e.character.isMythic,
+        isFavorite: e.isFavorite,
+        keys: e.keys ?? 1,
+        isSoulmate: soulmateIds.has(e.character.id) || (e.keys ?? 1) >= config.SOULMATE_KEYS_REQUIRED,
+      }))
+      .sort((a, b) =>
+        Number(b.isSoulmate) - Number(a.isSoulmate) ||
+        Number(b.isMythic) - Number(a.isMythic) ||
+        Number(b.isFavorite) - Number(a.isFavorite) ||
+        (rarityRank[a.baseRarity] ?? 5) - (rarityRank[b.baseRarity] ?? 5) ||
+        b.keys - a.keys
+      );
+  }
+
+  /** Mensagem manual do admin: entra como DONE no ciclo atual, como se o personagem tivesse enviado. */
+  async insertManual(userId: string, characterId: string, text: string) {
+    const entry = await this.prisma.haremEntry.findUnique({
+      where: { userId_characterId: { userId, characterId } },
+      select: { keys: true, isFavorite: true, character: { select: { isMythic: true } } },
+    });
+    if (!entry) throw new DomainError('CHARACTER_NOT_IN_HAREM', 'Personagem não está no harém do usuário.', 404);
+    const soulmate = await this.prisma.soulmate.findUnique({ where: { userId_characterId: { userId, characterId } } });
+    const isSoulmate = Boolean(soulmate) || (entry.keys ?? 1) >= config.SOULMATE_KEYS_REQUIRED;
+    const bucket: HaremMessageBucket = entry.character.isMythic
+      ? 'MYTHIC'
+      : isSoulmate
+        ? 'SOULMATE'
+        : entry.isFavorite
+          ? 'FAVORITE'
+          : 'RANDOM';
+    const cycleDate = currentCycleDate();
+    return this.prisma.haremMessage.upsert({
+      where: { userId_characterId_cycleDate: { userId, characterId, cycleDate } },
+      update: { bucket, text, status: 'DONE', model: 'admin-manual', promptVersion: 0, generatedAt: new Date(), nextRetryAt: null, retryCount: 0 },
+      create: { userId, characterId, cycleDate, bucket, text, status: 'DONE', model: 'admin-manual', promptVersion: 0, generatedAt: new Date() },
+    });
+  }
+
   async setPublic(userId: string, messageId: string, isPublic: boolean) {
     const row = await this.prisma.haremMessage.findUnique({ where: { id: messageId } });
     if (!row || row.userId !== userId) throw new DomainError('MESSAGE_NOT_FOUND', 'Mensagem não encontrada.', 404);
