@@ -333,6 +333,7 @@ export class HaremMessageService {
       throw new DomainError('MESSAGE_NOT_FOUND', 'Mensagem não encontrada.', 404);
     }
     if (row.audioUrl) return row.audioUrl;
+    if (!config.KOKORO_TTS_URL) throw new DomainError('TTS_FAILED', 'TTS não configurado neste servidor.', 503);
     const voice = row.character?.gender === 'MALE' ? 'homem' : 'mulher';
     const fetchFn = this.options.fetchFn ?? fetch;
     const res = await fetchFn(`${config.KOKORO_TTS_URL.replace(/\/$/, '')}/v1/audio/speech`, {

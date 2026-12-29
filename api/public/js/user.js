@@ -11650,7 +11650,10 @@ async function _playHaremMessageAudio(messageId) {
       audio.play().catch(() => undefined);
     }
   } catch (_) { /* sem áudio por enquanto */ }
-  if (btn) btn.textContent = '🔊 Ouvir';
+  if (btn) {
+    btn.textContent = '🔊 Ouvir';
+    btn.title = 'TTS não disponível neste servidor';
+  }
 }
 
 async function _sendHaremMessagePublic(messageId, isPublic) {

@@ -129,7 +129,9 @@ const envSchema = z.object({
   DOSSIER_API_USER: z.string().default(process.env.DOSSIER_API_USER || ''),
   DOSSIER_API_PASS: z.string().default(process.env.DOSSIER_API_PASS || ''),
   // TTS Kokoro (V3): POST {url}/v1/audio/speech.
-  KOKORO_TTS_URL: z.string().default(process.env.KOKORO_TTS_URL || 'http://192.168.195.212:5050'),
+  // Vazio = sem TTS (botão 🔊 responde 503 e a mensagem segue só em texto).
+  // Quem hospedar sem o Kokoro do Hyperion aponta KOKORO_TTS_URL para o próprio.
+  KOKORO_TTS_URL: z.string().default(process.env.KOKORO_TTS_URL || ''),
   KOKORO_TTS_KEY: z.string().default(process.env.KOKORO_TTS_KEY || ''),
   // Janela de cancelamento: avaliação automática de sugestões só roda após este
   // delay do envio (default 10 min), para o usuário poder cancelar antes da
