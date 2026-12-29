@@ -5053,3 +5053,85 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
   color: #fef3c7 !important;
   border-color: #78350f !important;
 }
+
+/* Mensagens do harém: speech bubble retro/comics flutuante */
+.harem-message-bubble {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(300px, 92%);
+  max-width: 92%;
+  background: #fffbe6;
+  color: #1f2937;
+  border: 2.5px solid #111827;
+  border-radius: 12px;
+  padding: 8px 26px 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  box-shadow: 4px 4px 0 rgba(17, 24, 39, 0.85);
+  animation: harem-bubble-float 3.2s ease-in-out infinite;
+  cursor: pointer;
+}
+.harem-message-bubble-tail {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  background: #fffbe6;
+  border-right: 2.5px solid #111827;
+  border-bottom: 2.5px solid #111827;
+  transform: translateX(-50%) rotate(45deg);
+}
+.harem-message-bubble-close {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  color: #111827;
+}
+@keyframes harem-bubble-float {
+  0%, 100% { transform: translateX(-50%) translateY(0) rotate(-1deg); }
+  50% { transform: translateX(calc(-50% + 4px)) translateY(-4px) rotate(1deg); }
+}
+.waifu-card { position: relative; }
+.harem-message-item {
+  border: 2px solid var(--border-retro);
+  border-radius: var(--radius-retro);
+  padding: 12px;
+  margin-bottom: 10px;
+  background: var(--bg-card-subtle);
+}
+.harem-message-head { font-size: 12px; color: var(--text-muted); margin-bottom: 6px; }
+.harem-message-head strong { color: var(--text-main); }
+.harem-message-text { font-size: 14px; line-height: 1.45; }
+.harem-message-actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.harem-message-reaction.is-active { background: #ec4899; color: #fff; border-color: #be185d; }
+.harem-message-unseen { font-size: 11px; font-weight: 800; color: #ec4899; text-transform: uppercase; letter-spacing: 0.5px; }
+@media (prefers-reduced-motion: reduce) {
+  .harem-message-bubble { animation: none; }
+}
+
+.harem-public-msg-icon {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 20;
+  width: 30px;
+  height: 30px;
+  border: 2px solid #111827;
+  border-radius: 50%;
+  background: #fffbe6;
+  font-size: 15px;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(17, 24, 39, 0.85);
+}
+.harem-public-msg-icon:hover { transform: scale(1.1) rotate(-4deg); }
+.harem-message-public-toggle.is-active { background: #ec4899; color: #fff; border-color: #be185d; }
+.harem-message-public { font-size: 11px; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.5px; }

@@ -56,6 +56,6 @@ describe('Painel web mobile — slideshow off e payload leve (feedback #161)', (
   });
 
   it('user.html usa o cachebuster do user.js leve', () => {
-    expect(html).toContain('/js/user.js?v=20261227-foto-referencia-casamento');
+    expect(html).toContain('/js/user.js?v=20261230-harem-messages');
   });
 });
