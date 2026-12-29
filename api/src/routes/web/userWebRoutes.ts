@@ -29,6 +29,7 @@ import {
   WISHLIST_DAILY_MULTIPLIER_CAP,
 } from '../../services/KakeraService.js';
 import { MarryService } from '../../services/MarryService.js';
+import { UserDataService } from '../../services/UserDataService.js';
 import { RollService } from '../../services/RollService.js';
 import { ShopService } from '../../services/ShopService.js';
 import { ALLOWED_BORDER_STYLES, isDonationOnlyConfig } from '../../utils/shopCatalogSeed.js';
@@ -5999,6 +6000,86 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           usedSlots: remainingMythics,
           availableSlots,
           message: '🔮 Personagem mítico excluído com sucesso! Seu slot foi liberado para uma nova lenda.',
+        },
+      });
+    },
+  });
+
+  /**
+   * Deletar a própria conta (Configurações do Harém): divórcio de todos os
+   * casados, remoção em cascata e registro de auditoria em account_deletions.
+   * Irreversível; voltar ao jogo recria a conta do zero via ensureUser.
+   */
+  fastify.delete('/api/web/user/:publicId/account', {
+    schema: {
+      description: 'Remove a conta do próprio usuário (exige token do dono e frase de confirmação)',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+        additionalProperties: false,
+      },
+      querystring: {
+        type: 'object',
+        required: ['token', 'confirmPhrase'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          confirmPhrase: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token, confirmPhrase } = request.query as { token: string; confirmPhrase: string };
+
+      const user = await fastify.prisma.user.findUnique({
+        where: { publicId },
+        select: { id: true },
+      });
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' },
+        });
+      }
+
+      const session = await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão inválida ou expirada.' },
+        });
+      }
+      if (session.userId !== user.id) {
+        return reply.status(403).send({
+          success: false,
+          error: { code: 'FORBIDDEN', message: 'Apenas o dono pode deletar a própria conta.' },
+        });
+      }
+      if (confirmPhrase !== 'Quero deletar minha conta') {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'CONFIRM_PHRASE_MISMATCH', message: 'Frase de confirmação incorreta.' },
+        });
+      }
+
+      const userDataService = new UserDataService(fastify.prisma);
+      const result = await userDataService.deleteAccount(user.id, 'self');
+      if (!result.deleted) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' },
+        });
+      }
+      await webSessionService.invalidateUserSession(token);
+      request.log.info({ userId: user.id, freedMarriages: result.freedMarriages }, 'Conta deletada pelo próprio usuário');
+      return reply.send({
+        success: true,
+        data: {
+          freedMarriages: result.freedMarriages,
+          message: 'Conta deletada. Todos os casamentos foram desfeitos.',
         },
       });
     },

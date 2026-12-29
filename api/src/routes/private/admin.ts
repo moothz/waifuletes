@@ -8,6 +8,7 @@ import { DivorceService } from '../../services/DivorceService.js';
 import { MarryService } from '../../services/MarryService.js';
 import { HostingFeeService } from '../../services/HostingFeeService.js';
 import { MudaeRankSyncService } from '../../services/MudaeRankSyncService.js';
+import { UserDataService } from '../../services/UserDataService.js';
 import { NotificationService } from '../../services/NotificationService.js';
 import { parseManifestString } from '../../utils/manifestLoader.js';
 import { calculateDivorceRefund } from '../../utils/rarityCalculator.js';
@@ -704,49 +705,21 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
     handler: async (request, reply) => {
       const { userId } = request.params as { userId: string };
 
-      const user = await fastify.prisma.user.findUnique({
-        where: { id: userId },
-        include: {
-          harem: { select: { characterId: true } },
-        },
-      });
-
-      if (!user) {
+      const userDataService = new UserDataService(fastify.prisma);
+      const result = await userDataService.deleteAccount(userId, 'admin');
+      if (!result.deleted) {
         return reply.status(404).send({
           success: false,
           error: { code: 'USER_NOT_FOUND', message: `Usuário '${userId}' não encontrado.` },
         });
       }
 
-      const characterIds = user.harem.map((h) => h.characterId);
-
-      await fastify.prisma.$transaction(async (tx) => {
-        if (characterIds.length > 0) {
-          await tx.$executeRaw`
-            UPDATE characters
-            SET "claimCount" = GREATEST(0, "claimCount" - 1)
-            WHERE id = ANY(${characterIds})
-          `;
-        }
-
-        await tx.haremEntry.deleteMany({ where: { userId } });
-        await tx.soulmate.deleteMany({ where: { userId } });
-        await tx.wishlistEntry.deleteMany({ where: { userId } });
-        await tx.characterSuggestion.deleteMany({ where: { userId } });
-        await tx.userNotification.deleteMany({ where: { userId } });
-        await tx.userCollection.deleteMany({ where: { userId } });
-        await tx.characterInvestment.deleteMany({ where: { userId } });
-        await tx.kakeraTransaction.deleteMany({ where: { userId } });
-        await tx.userGroup.deleteMany({ where: { userId } });
-        await tx.user.delete({ where: { id: userId } });
-      });
-
       return reply.send({
         success: true,
         data: {
           userId,
-          freedCharactersCount: characterIds.length,
-          message: `Usuário '${userId}' removido com sucesso e ${characterIds.length} casamento(s) desfeito(s).`,
+          freedCharactersCount: result.freedMarriages,
+          message: `Usuário '${userId}' removido com sucesso e ${result.freedMarriages} casamento(s) desfeito(s).`,
         },
       });
     },

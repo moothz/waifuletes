@@ -10839,6 +10839,47 @@ async function confirmDeleteMythic(charId, charName) {
   }
 }
 
+const DELETE_ACCOUNT_CONFIRM_PHRASE = 'Quero deletar minha conta';
+
+async function confirmDeleteAccount() {
+  if (!userPublicId || !userSessionToken) {
+    Api.showToast('Sessão inválida. Faça login novamente.', '⚠️');
+    return;
+  }
+  const phrase = await Api.showPrompt({
+    icon: '🗑️',
+    title: 'Deletar conta',
+    message: 'Digite a frase abaixo para confirmar a deleção da sua conta:',
+    notice: 'Esta ação é permanente e desfaz todos os seus casamentos: harém, casamentos, Zinthos, rolls, coleções e inventário serão apagados. Voltar a jogar recria a conta do zero.',
+    noticeTone: 'danger',
+    inputLabel: 'Frase de confirmação',
+    placeholder: DELETE_ACCOUNT_CONFIRM_PHRASE,
+    confirmText: 'Deletar minha conta',
+    confirmClass: 'btn-danger'
+  });
+  if (phrase === null) return; // cancelou o modal
+  if ((phrase || '').trim() !== DELETE_ACCOUNT_CONFIRM_PHRASE) {
+    Api.showToast('Frase de confirmação incorreta. A conta não foi deletada.', '⚠️');
+    return;
+  }
+
+  Api.showLoading('Deletando conta...', 'Apagando sua conta e desfazendo os casamentos...');
+  try {
+    const res = await Api.delete(`/api/web/user/${encodeURIComponent(userPublicId)}/account?token=${encodeURIComponent(userSessionToken)}&confirmPhrase=${encodeURIComponent(DELETE_ACCOUNT_CONFIRM_PHRASE)}`);
+    if (!res.success) {
+      Api.showToast(res.error?.message || 'Falha ao deletar a conta.', '❌');
+      return;
+    }
+    Api.showToast('🗑️ Conta deletada. Até logo!', '✅');
+    performFullLogout();
+    window.location.href = '/';
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao deletar a conta.', '❌');
+  } finally {
+    Api.hideLoading();
+  }
+}
+
 // ========================================================
 // TRANSCENDÊNCIA: TROCAR 1 SLOT MÍTICO POR RANK LENDÁRIO
 // ========================================================

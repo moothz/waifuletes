@@ -18,7 +18,7 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(msgs).toBeGreaterThan(inv);
     expect(settings).toBeGreaterThan(msgs);
     expect(html).toContain('id="harem-messages-list"');
-    expect(html).toContain('user.js?v=20261230-harem-messages');
+    expect(html).toContain('user.js?v=20261230-deletar-conta');
     expect(html).toContain('retro-theme.css?v=20261230-harem-messages');
   });
 
