@@ -21,6 +21,7 @@ import { CharacterService } from './services/CharacterService.js';
 import { RollService } from './services/RollService.js';
 import { MudaeRankSyncService } from './services/MudaeRankSyncService.js';
 import { startHostingFeeScheduler, SchedulerHandle } from './jobs/hostingFeeScheduler.js';
+import { startHaremMessagesScheduler } from './jobs/haremMessagesScheduler.js';
 import { startRankSyncScheduler } from './jobs/rankSyncScheduler.js';
 
 declare module 'fastify' {
@@ -445,6 +446,7 @@ async function start() {
     }
 
     let hostingFeeScheduler: SchedulerHandle | null = null;
+    let haremMessagesScheduler: ReturnType<typeof startHaremMessagesScheduler> | null = null;
     let rankSyncScheduler: SchedulerHandle | null = null;
 
     // Encerramento gracioso
@@ -454,6 +456,7 @@ async function start() {
         server.log.info(`Recebido sinal ${signal}. Encerrando servidor graciosamente...`);
         hostingFeeScheduler?.stop();
         rankSyncScheduler?.stop();
+        haremMessagesScheduler?.stop();
         try {
           await server.close();
           process.exit(0);
@@ -470,6 +473,11 @@ async function start() {
 
     await server.listen({ port: config.PORT, host: config.HOST });
     hostingFeeScheduler = startHostingFeeScheduler({
+      prisma: server.prisma,
+      redis: server.redis,
+      logger: server.log,
+    });
+    haremMessagesScheduler = startHaremMessagesScheduler({
       prisma: server.prisma,
       redis: server.redis,
       logger: server.log,

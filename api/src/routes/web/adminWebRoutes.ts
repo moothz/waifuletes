@@ -5,6 +5,7 @@ import path from 'node:path';
 import { config, activeHostingRates } from '../../config.js';
 import { optimizeImageUnder1Mb, MAX_IMAGE_UPLOAD_BYTES } from '../../utils/imageOptimizer.js';
 import { WebSessionService } from '../../services/WebSessionService.js';
+import { HaremMessageService } from '../../services/HaremMessageService.js';
 import { SuggestionService } from '../../services/SuggestionService.js';
 import { CharacterService } from '../../services/CharacterService.js';
 import { CooldownService } from '../../services/CooldownService.js';
@@ -2357,6 +2358,63 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   /**
    * Realizar casamento administrativo direto com um usuário
    */
+  fastify.get('/api/admin/users/:userId/harem-message-options', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Opções do modal admin +Msg: harém do usuário ordenado por soulmate/mítica/favorita/raridade',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        properties: { userId: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { userId } = request.params as { userId: string };
+      const user = await fastify.prisma.user.findFirst({ where: { OR: [{ id: userId }, { publicId: userId }] } });
+      if (!user) return reply.status(404).send({ success: false, error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' } });
+      const data = await new HaremMessageService(fastify.prisma, fastify.redis as any).listAdminOptions(user.id);
+      return reply.send({ success: true, data });
+    },
+  });
+
+  fastify.post('/api/admin/users/:userId/harem-message', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Insere uma mensagem manual (admin) como se o personagem tivesse enviado no ciclo atual',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        required: ['userId'],
+        properties: { userId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['characterId', 'text'],
+        additionalProperties: false,
+        properties: {
+          characterId: { type: 'string', minLength: 1 },
+          text: { type: 'string', minLength: 1, maxLength: 280 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { userId } = request.params as { userId: string };
+      const { characterId, text } = request.body as { characterId: string; text: string };
+      const user = await fastify.prisma.user.findFirst({ where: { OR: [{ id: userId }, { publicId: userId }] } });
+      if (!user) return reply.status(404).send({ success: false, error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' } });
+      try {
+        const message = await new HaremMessageService(fastify.prisma, fastify.redis as any).insertManual(user.id, characterId.trim(), text.trim());
+        return reply.send({ success: true, data: { id: message.id, characterId: message.characterId, bucket: message.bucket, text: message.text } });
+      } catch (err: any) {
+        if (err?.code === 'CHARACTER_NOT_IN_HAREM') {
+          return reply.status(404).send({ success: false, error: { code: err.code, message: err.message } });
+        }
+        throw err;
+      }
+    },
+  });
+
   fastify.post('/api/admin/users/:userId/marry', {
     preHandler: requireAdminAuth,
     schema: {

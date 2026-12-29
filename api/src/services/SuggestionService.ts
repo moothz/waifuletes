@@ -681,6 +681,7 @@ export class SuggestionService {
       suggestedSeries?: string;
       suggestedGender?: Gender;
       suggestedDescription?: string;
+      suggestedPersonality?: string;
       suggestedRarity?: Rarity;
       suggestedTags?: string[];
       suggestedRank?: number | null;
@@ -700,6 +701,7 @@ export class SuggestionService {
       suggestedSeries?: string;
       suggestedGender?: Gender;
       suggestedDescription?: string;
+      suggestedPersonality?: string;
       suggestedRarity?: Rarity;
       suggestedTags?: string[];
       suggestedRank?: number | null;
@@ -727,6 +729,13 @@ export class SuggestionService {
       throw new DomainError('INVALID_RANK', 'O rank do Mudae deve ser um número inteiro positivo.', 400);
     }
 
+    if (data.suggestedPersonality !== undefined && data.suggestedPersonality.trim().length > 0) {
+      const len = data.suggestedPersonality.trim().length;
+      if (len < 20 || len > 360) {
+        throw new DomainError('INVALID_PERSONALITY', 'A personalidade deve ter entre 20 e 360 caracteres (2 a 3 traços, voz e tiques).', 400);
+      }
+    }
+
     // A tag mudae-rank:* é derivada do campo rank — nunca editável pelo usuário.
     const cleanSuggestedTags = data.suggestedTags !== undefined ? stripMudaeRankTags(data.suggestedTags) : undefined;
     const curTagsNorm = [...stripMudaeRankTags(character.tags)].sort().join(',');
@@ -740,6 +749,7 @@ export class SuggestionService {
       (data.suggestedSeries && data.suggestedSeries.trim() !== character.series.trim()) ||
       (data.suggestedGender && data.suggestedGender !== character.gender) ||
       (data.suggestedDescription !== undefined && data.suggestedDescription.trim() !== (character.description || '').trim()) ||
+      (data.suggestedPersonality !== undefined && data.suggestedPersonality.trim() !== (character.personality || '').trim()) ||
       (data.suggestedRarity && data.suggestedRarity !== character.baseRarity) ||
       tagsChanged ||
       rankChanged
@@ -797,7 +807,7 @@ export class SuggestionService {
 
     const fingerprint = createHash('sha256')
       .update(
-        `edit:${user.id}:${character.id}:${data.suggestedName || ''}:${data.suggestedSeries || ''}:${data.suggestedGender || ''}:${data.suggestedRarity || ''}:${(cleanSuggestedTags || []).join(',')}:${data.suggestedRank ?? ''}:${data.suggestedDescription || ''}`
+        `edit:${user.id}:${character.id}:${data.suggestedName || ''}:${data.suggestedSeries || ''}:${data.suggestedGender || ''}:${data.suggestedRarity || ''}:${(cleanSuggestedTags || []).join(',')}:${data.suggestedRank ?? ''}:${data.suggestedDescription || ''}:${data.suggestedPersonality || ''}`
       )
       .digest('hex');
 
@@ -816,6 +826,7 @@ export class SuggestionService {
           suggestedSeries: data.suggestedSeries?.trim() || null,
           suggestedGender: data.suggestedGender || null,
           suggestedDescription: data.suggestedDescription !== undefined ? data.suggestedDescription.trim() : null,
+          suggestedPersonality: data.suggestedPersonality !== undefined ? data.suggestedPersonality.trim() : null,
           suggestedRarity: data.suggestedRarity || null,
           // Sem suggestedTags, grava as tags atuais (sem mudae-rank:*) para a aprovação não apagar nada.
           suggestedTags: cleanSuggestedTags !== undefined ? cleanSuggestedTags : stripMudaeRankTags(character.tags),
@@ -840,6 +851,7 @@ export class SuggestionService {
         suggestedSeries: data.suggestedSeries?.trim() || null,
         suggestedGender: data.suggestedGender || null,
         suggestedDescription: data.suggestedDescription !== undefined ? data.suggestedDescription.trim() : null,
+        suggestedPersonality: data.suggestedPersonality !== undefined ? data.suggestedPersonality.trim() : null,
         suggestedRarity: data.suggestedRarity || null,
         suggestedTags: cleanSuggestedTags || null,
         suggestedRank: data.suggestedRank ?? null,
@@ -853,6 +865,7 @@ export class SuggestionService {
           baseRarity: character.baseRarity,
           gender: character.gender,
           description: character.description,
+          personality: character.personality,
           tags: character.tags,
           imageUrl: this.characterService.getRandomImageUrl(character.id, character.imageUrls),
           rank: character.rank,
@@ -1124,6 +1137,7 @@ export class SuggestionService {
     suggestedSeries?: string | null;
     suggestedGender?: string | null;
     suggestedDescription?: string | null;
+    suggestedPersonality?: string | null;
     suggestedTags?: string[] | null;
     suggestedRank?: number | null;
     character?: {
@@ -1132,6 +1146,7 @@ export class SuggestionService {
       baseRarity?: string | null;
       gender?: string | null;
       description?: string | null;
+      personality?: string | null;
       tags?: string[] | null;
       rank?: number | null;
     } | null;
@@ -1159,7 +1174,11 @@ export class SuggestionService {
     const descChanged =
       s.suggestedDescription !== undefined && s.suggestedDescription !== null && sugDesc !== curDesc;
 
-    const generalChanged = nameChanged || seriesChanged || genderChanged || tagsChanged || descChanged || mudaeRankChanged;
+    const curPers = (char.personality || '').trim();
+    const sugPers = (s.suggestedPersonality || '').trim();
+    const persChanged =
+      s.suggestedPersonality !== undefined && s.suggestedPersonality !== null && sugPers !== curPers;
+    const generalChanged = nameChanged || seriesChanged || genderChanged || tagsChanged || descChanged || persChanged || mudaeRankChanged;
     return { rarityChanged, generalChanged };
   }
 
@@ -1636,6 +1655,10 @@ export class SuggestionService {
       if (suggestion.suggestedDescription !== null && suggestion.suggestedDescription !== undefined) {
         dataToUpdate.description = suggestion.suggestedDescription;
         changesSummary.push('Biografia/Descrição atualizada');
+      }
+      if (suggestion.suggestedPersonality !== null && suggestion.suggestedPersonality !== undefined) {
+        dataToUpdate.personality = suggestion.suggestedPersonality;
+        changesSummary.push('Personalidade atualizada');
       }
       const targetRarity = chosenRarity || suggestion.suggestedRarity || null;
       if (targetRarity && targetRarity !== suggestion.character.baseRarity) {
@@ -2393,6 +2416,7 @@ export class SuggestionService {
       suggestedSeries: suggestion.suggestedSeries,
       suggestedGender: suggestion.suggestedGender,
       suggestedDescription: suggestion.suggestedDescription,
+      suggestedPersonality: suggestion.suggestedPersonality,
       suggestedTags: suggestion.suggestedTags,
       suggestedRank: suggestion.suggestedRank,
       photoAction: (actionData?.action as any) || (suggestion.type === 'IMAGE' ? 'ADD' : null),
@@ -2693,7 +2717,7 @@ export class SuggestionService {
     let result = enriched.slice(0, 10);
 
     // Se houver LLM configurado e candidatos da mesma série com nomes diferentes, pede ajuda para ranquear
-    if (config.HYPERION_LLM_URL && enriched.length > 0) {
+    if (config.LLM_URL && enriched.length > 0) {
       try {
         const listText = enriched
           .slice(0, 20)
@@ -2707,14 +2731,14 @@ ${listText}
 
 Retorne APENAS um JSON array com os IDs dos candidatos que provavelmente são o MESMO personagem (considere variações de romanização como Tojo/Toujo/Toujou, Rico/Riko, nomes em inglês/japonês, ou apelidos/títulos na mesma série). Se nenhum parecer duplicado, retorne [].`;
 
-        const llmRes = await fetch(config.HYPERION_LLM_URL, {
+        const llmRes = await fetch(config.LLM_URL, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(config.HYPERION_LLM_KEY ? { Authorization: `Bearer ${config.HYPERION_LLM_KEY}` } : {}),
+            ...(config.LLM_KEY ? { Authorization: `Bearer ${config.LLM_KEY}` } : {}),
           },
           body: JSON.stringify({
-            model: config.HYPERION_LLM_MODEL,
+            model: config.LLM_MODEL,
             messages: [{ role: 'user', content: prompt }],
             temperature: 0.1,
             max_tokens: 300,

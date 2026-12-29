@@ -1,0 +1,75 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const root = path.resolve(process.cwd());
+const src = fs.readFileSync(path.join(root, 'public/js/user.js'), 'utf-8');
+const html = fs.readFileSync(path.join(root, 'public/user.html'), 'utf-8');
+const css = fs.readFileSync(path.join(root, 'public/css/retro-theme.css'), 'utf-8');
+const modal = fs.readFileSync(path.join(root, 'public/js/suggestion-modal.js'), 'utf-8');
+
+describe('Mensagens do harém — frontend (issue #307)', () => {
+  it('aba Msgs fica entre Inventário e Configurações, com cachebusters novos', () => {
+    const inv = html.indexOf('data-subtab="subtab-harem-inventory"');
+    const msgs = html.indexOf('data-subtab="subtab-harem-messages"');
+    const settings = html.indexOf('data-subtab="subtab-harem-settings"');
+    expect(inv).toBeGreaterThan(-1);
+    expect(msgs).toBeGreaterThan(inv);
+    expect(settings).toBeGreaterThan(msgs);
+    expect(html).toContain('id="harem-messages-list"');
+    expect(html).toContain('user.js?v=20261230-deletar-conta');
+    expect(html).toContain('retro-theme.css?v=20261230-harem-messages');
+  });
+
+  it('admin +Msg: botão, modal, select ordenado e insert manual', () => {
+    const adminHtml = fs.readFileSync(path.join(root, 'public/admin.html'), 'utf-8');
+    const adminJs = fs.readFileSync(path.join(root, 'public/js/admin.js'), 'utf-8');
+    expect(adminJs).toContain('data-action="send-message"');
+    expect(adminJs).toContain("'send-message': () => openAdminSendMessageModal");
+    expect(adminHtml).toContain('id="modal-admin-send-message"');
+    expect(adminHtml).toContain('id="admin-send-msg-character"');
+    expect(adminHtml).toContain('id="admin-send-msg-text"');
+    expect(adminJs).toContain('/harem-message-options');
+    expect(adminJs).toContain('SOULMATE');
+    expect(adminJs).toContain('HAREM_MSG_RARITY_STYLE');
+  });
+
+  it('bubble tem animação flutuante e some com prefers-reduced-motion', () => {
+    expect(css).toContain('.harem-message-bubble');
+    expect(css).toContain('@keyframes harem-bubble-float');
+    expect(css).toContain('prefers-reduced-motion');
+  });
+
+  it('modal de sugestão tem campo de personalidade ligado ao payload', () => {
+    expect(modal).toContain('id="suggest-edit-personality"');
+    expect(modal).toContain("...(persChanged ? { suggestedPersonality } : {})");
+  });
+
+  it('renderHaremMessagesList mostra texto e botões de like/dislike ativos', () => {
+    const fnText = src.slice(
+      src.indexOf('function renderHaremMessagesList'),
+      src.indexOf('async function loadHaremMessagesTab')
+    );
+    const els: Record<string, any> = {};
+    const getEl = (id: string) => (els[id] ??= { innerHTML: '', style: {} });
+    const ctx = vm.createContext({
+      document: { getElementById: getEl },
+      escapeHtml: (s: any) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'),
+      console,
+    });
+    vm.runInContext(
+      `${fnText}\nrenderHaremMessagesList(document.getElementById('harem-messages-list'), [
+        { id: 'm1', characterName: 'Ellen Joe', series: 'ZZZ', isMythic: false, status: 'DONE', reaction: 'LIKE', seenAt: null, text: 'Te mantenho vivo.' },
+        { id: 'm2', characterName: 'Pendente', series: 'X', isMythic: false, status: 'PENDING', reaction: null, seenAt: null, text: null },
+      ]);`,
+      ctx
+    );
+    const out = els['harem-messages-list'].innerHTML;
+    expect(out).toContain('Te mantenho vivo.');
+    expect(out).toContain('data-reaction="LIKE"');
+    expect(out).toContain('is-active');
+    expect(out).not.toContain('Pendente');
+    expect(out).toContain('nova');
+  });
+});

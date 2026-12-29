@@ -441,6 +441,8 @@ function setupEventListeners() {
         loadHaremSummary();
       } else if (targetId === 'subtab-harem-mythics') {
         loadUserMythics();
+      } else if (targetId === 'subtab-harem-messages') {
+        if (typeof window.loadHaremMessagesTab === 'function') window.loadHaremMessagesTab(true);
       } else if (targetId === 'subtab-harem-inventory') {
         if (typeof window.loadInventoryTab === 'function') window.loadInventoryTab();
       } else if (targetId === 'subtab-market-browse') {
@@ -3448,6 +3450,10 @@ function renderPrivateHarem(harem) {
   navItems.push({ target: 'private-harem-general-title', icon: '<i class="fas fa-ring"></i>', label: 'Harém Geral', count: matchingGeneral.length, kind: 'general' });
 
   updateHaremCollectionsNav(navItems, false);
+  if (typeof window.showHaremMessageBubbles === 'function') {
+    setTimeout(() => window.showHaremMessageBubbles().catch(() => undefined), 400);
+  }
+
 }
 
 async function toggleFavorite(characterId) {
@@ -3901,6 +3907,10 @@ function renderPublicHarem(harem) {
   }
 
   updateHaremCollectionsNav(navItems, true);
+  if (typeof window.loadPublicMessageIcons === 'function') {
+    setTimeout(() => window.loadPublicMessageIcons().catch(() => undefined), 300);
+  }
+
 }
 
 /* ────────────────────────────────────────────────────────────────────────── */
@@ -11595,4 +11605,265 @@ function renderUserLabels() {
       },
     });
   }
+}
+
+/* ===================== Mensagens do Harém ===================== */
+let _haremMessagesState = { data: [], unseenCount: 0, loaded: false };
+let _haremBubbleTimer = null;
+let _haremBubbleIndex = 0;
+
+function _haremMessagesApiBase() {
+  return `/api/web/user/${encodeURIComponent(userPublicId || '')}/harem-messages`;
+}
+
+function _haremMessagesToken() {
+  return userSessionToken || '';
+}
+
+function renderHaremMessagesList(container, messages) {
+  if (!container) return;
+  if (!Array.isArray(messages) || messages.length === 0) {
+    container.innerHTML = '<p style="color:var(--text-muted);font-size:13px;margin:0;">Nenhuma mensagem hoje ainda. Seus personagens favoritos, soulmates e míticos escrevem na virada do dia — desde que tenham personalidade definida.</p>';
+    return;
+  }
+  container.innerHTML = messages
+    .filter((m) => m.status === 'DONE' && m.text)
+    .map((m) => {
+      const likeActive = m.reaction === 'LIKE';
+      const dislikeActive = m.reaction === 'DISLIKE';
+      return `<div class="harem-message-item" data-message-id="${escapeHtml(m.id)}">
+        <div class="harem-message-head"><strong>${escapeHtml(m.characterName || 'Personagem')}</strong> <span>${escapeHtml(m.series || '')}</span>${m.isMythic ? ' ✨' : ''}</div>
+        <div class="harem-message-text">${escapeHtml(m.text)}</div>
+        <div class="harem-message-actions">
+          <button type="button" class="btn-retro btn-sm harem-message-reaction ${likeActive ? 'is-active' : ''}" data-reaction="LIKE" aria-pressed="${likeActive}">👍</button>
+          <button type="button" class="btn-retro btn-sm harem-message-reaction ${dislikeActive ? 'is-active' : ''}" data-reaction="DISLIKE" aria-pressed="${dislikeActive}">👎</button>
+          ${m.seenAt ? '' : '<span class="harem-message-unseen">nova</span>'}
+          ${m.isPublic ? '<span class="harem-message-public">🌐 pública</span>' : ''}
+          ${m.text ? `<button type="button" class="btn-retro btn-sm harem-message-audio" data-audio="${escapeHtml(m.id)}" title="Ouvir mensagem (TTS)">🔊 Ouvir</button>` : ''}
+          <button type="button" class="btn-retro btn-sm harem-message-public-toggle ${m.isPublic ? 'is-active' : ''}" data-public="${m.isPublic ? '1' : '0'}" aria-pressed="${Boolean(m.isPublic)}" title="${m.isPublic ? 'Ocultar do harém público' : 'Exibir no harém público'}">${m.isPublic ? '🌐 Pública' : '🔒 Privada'}</button>
+        </div>
+      </div>`;
+    }).join('') || '<p style="color:var(--text-muted);font-size:13px;margin:0;">Mensagens sendo geradas… volte em instantes.</p>';
+}
+
+async function loadHaremMessagesTab(force = false) {
+  if (_haremMessagesState.loaded && !force) return _haremMessagesState;
+  const container = document.getElementById('harem-messages-list');
+  try {
+    const res = await Api.get(`${_haremMessagesApiBase()}?token=${encodeURIComponent(_haremMessagesToken())}`);
+    if (res?.success) {
+      _haremMessagesState = { data: res.data?.data || [], unseenCount: res.data?.unseenCount || 0, loaded: true };
+      renderHaremMessagesList(container, _haremMessagesState.data);
+      _updateHaremMessagesCount();
+    }
+  } catch (_) { /* sem sessão/owner: aba fica vazia, sem erro visível */ }
+  return _haremMessagesState;
+}
+
+function _updateHaremMessagesCount() {
+  const el = document.getElementById('harem-messages-count');
+  if (el) el.textContent = String(_haremMessagesState.unseenCount || 0);
+}
+
+async function _sendHaremMessageReaction(messageId, reaction) {
+  try {
+    const res = await Api.post(`${_haremMessagesApiBase()}/${encodeURIComponent(messageId)}/reaction`, {
+      token: _haremMessagesToken(),
+      reaction,
+    });
+    if (res?.success) {
+      const item = _haremMessagesState.data.find((m) => m.id === messageId);
+      if (item) item.reaction = res.data?.reaction || null;
+      renderHaremMessagesList(document.getElementById('harem-messages-list'), _haremMessagesState.data);
+    }
+  } catch (_) { /* mantém estado local */ }
+}
+
+async function _playHaremMessageAudio(messageId) {
+  const btn = document.querySelector(`.harem-message-audio[data-audio="${CSS.escape(messageId)}"]`);
+  if (btn) btn.textContent = '⏳ Gerando...';
+  let ok = false;
+  try {
+    const res = await Api.post(`${_haremMessagesApiBase()}/${encodeURIComponent(messageId)}/audio`, {
+      token: _haremMessagesToken(),
+    });
+    if (res?.success && res?.data?.audioUrl) {
+      ok = true;
+      const audio = new Audio(res.data.audioUrl);
+      audio.play().catch(() => undefined);
+    }
+  } catch (_) { /* sem áudio por enquanto */ }
+  if (btn) {
+    btn.textContent = '🔊 Ouvir';
+    btn.title = ok ? 'Ouvir mensagem (TTS)' : 'TTS não disponível neste servidor';
+  }
+}
+
+async function _sendHaremMessagePublic(messageId, isPublic) {
+  try {
+    const res = await Api.post(`${_haremMessagesApiBase()}/${encodeURIComponent(messageId)}/public`, {
+      token: _haremMessagesToken(),
+      isPublic,
+    });
+    if (res?.success) {
+      const item = _haremMessagesState.data.find((m) => m.id === messageId);
+      if (item) {
+        item.isPublic = res.data?.isPublic;
+        renderHaremMessagesList(document.getElementById('harem-messages-list'), _haremMessagesState.data);
+      }
+    }
+  } catch (_) { /* mantém estado local */ }
+}
+
+async function _markHaremMessageSeen(messageId) {
+  try {
+    const res = await Api.post(`${_haremMessagesApiBase()}/${encodeURIComponent(messageId)}/seen`, { token: _haremMessagesToken() });
+    if (res?.success) {
+      const item = _haremMessagesState.data.find((m) => m.id === messageId);
+      if (item && !item.seenAt) {
+        item.seenAt = res.data?.seenAt || new Date().toISOString();
+        _haremMessagesState.unseenCount = Math.max(0, (_haremMessagesState.unseenCount || 0) - 1);
+        _updateHaremMessagesCount();
+      }
+    }
+  } catch (_) { /* ignora */ }
+}
+
+let _haremBubbleTypeTimer = null;
+let _haremBubbleHideTimer = null;
+
+function _clearHaremBubbleTimers() {
+  if (_haremBubbleTypeTimer) { clearInterval(_haremBubbleTypeTimer); _haremBubbleTypeTimer = null; }
+  if (_haremBubbleHideTimer) { clearTimeout(_haremBubbleHideTimer); _haremBubbleHideTimer = null; }
+}
+
+function _showHaremMessageBubble(message, cardPrefix = 'harem-card') {
+  if (!message || !message.text) return;
+  _clearHaremBubbleTimers();
+  document.querySelectorAll('.harem-message-bubble').forEach((el) => el.remove());
+  const card = document.getElementById(`${cardPrefix}-${message.characterId}`);
+  if (!card) return;
+  const bubble = document.createElement('div');
+  const showAudioBtn = !message._public;
+  bubble.className = `harem-message-bubble${showAudioBtn ? ' has-audio' : ''}`;
+  bubble.dataset.messageId = message.id;
+  bubble.innerHTML = `<span class="harem-message-bubble-tail"></span><span class="harem-message-bubble-text"></span>${showAudioBtn ? '<button type="button" class="harem-message-bubble-audio" aria-label="Ouvir mensagem">🔊</button>' : ''}<button type="button" class="harem-message-bubble-close" aria-label="Fechar mensagem">×</button>`;
+  const textEl = bubble.querySelector('.harem-message-bubble-text');
+  const dismiss = () => {
+    _clearHaremBubbleTimers();
+    bubble.remove();
+    if (message._onDismiss) message._onDismiss();
+  };
+  bubble.addEventListener('click', (e) => {
+    if (e.target.closest('.harem-message-bubble-close') || e.target.closest('.harem-message-bubble-audio')) return;
+    if (!message._public) _markHaremMessageSeen(message.id);
+    dismiss();
+  });
+  bubble.querySelector('.harem-message-bubble-audio')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    _playHaremMessageAudio(message.id);
+  });
+  bubble.querySelector('.harem-message-bubble-close')?.addEventListener('click', () => {
+    if (!message._public) _markHaremMessageSeen(message.id);
+    dismiss();
+  });
+  card.appendChild(bubble);
+  // Digitação rápida, estilo persona: ~18ms/char; depois 5s de exibição e some sozinho.
+  const fullText = String(message.text);
+  let typed = 0;
+  _haremBubbleTypeTimer = setInterval(() => {
+    typed += 2;
+    textEl.textContent = fullText.slice(0, typed);
+    if (typed >= fullText.length) {
+      clearInterval(_haremBubbleTypeTimer);
+      _haremBubbleTypeTimer = null;
+      _haremBubbleHideTimer = setTimeout(dismiss, 5000);
+    }
+  }, 18);
+}
+
+function _rotateHaremMessageBubbles() {
+  const unseen = _haremMessagesState.data.filter((m) => m.status === 'DONE' && m.text && !m.seenAt);
+  if (unseen.length === 0) {
+    document.querySelectorAll('.harem-message-bubble').forEach((el) => el.remove());
+    return;
+  }
+  _haremBubbleIndex = _haremBubbleIndex % unseen.length;
+  const next = unseen[_haremBubbleIndex];
+  _haremBubbleIndex += 1;
+  _showHaremMessageBubble({ ...next, _onDismiss: () => _rotateHaremMessageBubbles() });
+}
+
+async function showHaremMessageBubbles() {
+  _clearHaremBubbleTimers();
+  if (!userSessionData?.isAdmin) return;
+  await loadHaremMessagesTab();
+  _haremBubbleIndex = 0;
+  _rotateHaremMessageBubbles();
+}
+
+function stopHaremMessageBubbles() {
+  _clearHaremBubbleTimers();
+  document.querySelectorAll('.harem-message-bubble').forEach((el) => el.remove());
+}
+
+/* Harém público: ícone 💬 no card com mensagem pública; clique cicla as mensagens. */
+let _publicHaremMessages = [];
+let _publicHaremMessageIndex = new Map();
+
+async function loadPublicMessageIcons() {
+  if (userSessionData?.isAdmin || !userPublicId) return;
+  try {
+    const res = await Api.get(`/api/web/harem-messages/public?publicId=${encodeURIComponent(userPublicId)}`);
+    if (!res?.success) return;
+    _publicHaremMessages = Array.isArray(res.data) ? res.data : [];
+    const byCharacter = new Map();
+    for (const m of _publicHaremMessages) {
+      if (!byCharacter.has(m.characterId)) byCharacter.set(m.characterId, []);
+      byCharacter.get(m.characterId).push(m);
+    }
+    for (const [characterId, messages] of byCharacter) {
+      const card = document.getElementById(`public-harem-card-${characterId}`);
+      if (!card || card.querySelector('.harem-public-msg-icon')) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'harem-public-msg-icon';
+      btn.title = `${messages.length} mensagem(ns) pública(s) de hoje — clique para ver`;
+      btn.textContent = '💬';
+      btn.addEventListener('click', () => {
+        const idx = (_publicHaremMessageIndex.get(characterId) || 0) % messages.length;
+        _publicHaremMessageIndex.set(characterId, idx + 1);
+        _showHaremMessageBubble({ ...messages[idx], _public: true }, 'public-harem-card');
+      });
+      card.appendChild(btn);
+    }
+  } catch (_) { /* harém público sem mensagens: nada a exibir */ }
+}
+
+window.loadPublicMessageIcons = loadPublicMessageIcons;
+
+window.loadHaremMessagesTab = loadHaremMessagesTab;
+window.showHaremMessageBubbles = showHaremMessageBubbles;
+window.stopHaremMessageBubbles = stopHaremMessageBubbles;
+
+if (!window.__haremMessagesDelegationBound) {
+  window.__haremMessagesDelegationBound = true;
+  document.addEventListener('click', (e) => {
+    const audioBtn = e.target.closest?.('.harem-message-audio');
+    if (audioBtn) {
+      _playHaremMessageAudio(audioBtn.dataset.audio);
+      return;
+    }
+    const pubBtn = e.target.closest?.('.harem-message-public-toggle');
+    if (pubBtn) {
+      const item = pubBtn.closest('.harem-message-item');
+      if (item?.dataset?.messageId) _sendHaremMessagePublic(item.dataset.messageId, pubBtn.dataset.public !== '1');
+      return;
+    }
+    const btn = e.target.closest?.('.harem-message-reaction');
+    if (!btn) return;
+    const item = btn.closest('.harem-message-item');
+    const messageId = item?.dataset?.messageId;
+    if (messageId && btn.dataset.reaction) _sendHaremMessageReaction(messageId, btn.dataset.reaction);
+  });
 }
