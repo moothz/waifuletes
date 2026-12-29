@@ -9379,6 +9379,25 @@ async function openInvestModal(charId) {
       }
     }
 
+    // Seção de resgate: só aparece com cotas próprias ativas
+    const withdrawSection = document.getElementById('invest-modal-withdraw-section');
+    const withdrawSelect = document.getElementById('invest-modal-withdraw-select');
+    if (withdrawSection && withdrawSelect) {
+      if (userShares > 0) {
+        withdrawSelect.innerHTML = '';
+        for (let i = 1; i <= userShares; i++) {
+          const opt = document.createElement('option');
+          opt.value = String(i);
+          opt.textContent = `${i} cota(s) (${i * 25}%)${i === userShares ? ' — todas' : ''}`;
+          withdrawSelect.appendChild(opt);
+        }
+        withdrawSection.classList.remove('hidden');
+        updateWithdrawModalPreview();
+      } else {
+        withdrawSection.classList.add('hidden');
+      }
+    }
+
     if (loadingEl) loadingEl.classList.add('hidden');
     if (contentEl) contentEl.classList.remove('hidden');
 
@@ -9533,6 +9552,67 @@ async function confirmInvest() {
       confirmBtn.disabled = false;
       updateInvestModalTotal();
     }
+  }
+}
+
+function updateWithdrawModalPreview() {
+  if (!currentInvestQuoteData) return;
+  const select = document.getElementById('invest-modal-withdraw-select');
+  const previewEl = document.getElementById('invest-modal-withdraw-preview');
+  if (!select || !previewEl) return;
+  const shares = parseInt(select.value || '1', 10);
+  const userShares = Number(currentInvestQuoteData.userShares || 0);
+  const totalInvested = Number(currentInvestQuoteData.userInvestmentTotalZinthos || 0);
+  if (!userShares || !totalInvested) {
+    previewEl.textContent = '-';
+    return;
+  }
+  const investedRemoved = Math.floor((totalInvested * shares) / userShares);
+  const refund = Math.floor(investedRemoved * 0.5);
+  previewEl.textContent = `${refund.toLocaleString('pt-BR')} Zinthos`;
+}
+
+async function confirmWithdraw() {
+  if (!currentInvestQuoteData || !userSessionToken || !userPublicId) return;
+  const select = document.getElementById('invest-modal-withdraw-select');
+  const shares = parseInt(select?.value || '1', 10);
+  const charId = currentInvestQuoteData.character?.id;
+  const charName = currentInvestQuoteData.character?.name || 'Waifu';
+  if (!shares || shares <= 0) return;
+
+  const confirmed = await Api.showConfirm({
+    icon: '↩️',
+    title: 'Retirar cotas',
+    message: `Retirar ${shares} cota(s) de ${charName}? Você recebe 50% do valor investido proporcionalmente (mesma taxa do reembolso quando outro jogador casa).`,
+    confirmText: 'Retirar cotas',
+  });
+  if (!confirmed) return;
+
+  const btn = document.getElementById('btn-withdraw-invest');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await Api.post(`/api/web/user/${encodeURIComponent(userPublicId)}/market/withdraw`, {
+      token: userSessionToken,
+      characterId: charId,
+      shares,
+    });
+    if (!res.success) {
+      Api.showToast(res.error?.message || 'Falha ao retirar cotas.', '❌');
+      if (btn) btn.disabled = false;
+      return;
+    }
+    if (typeof res.data.remainingKakera === 'number') {
+      userSessionData.kakera = res.data.remainingKakera;
+      const zinthos = Number(userSessionData.kakera || 0).toLocaleString('pt-BR');
+      const zinthosEl = document.getElementById('user-zinthos');
+      if (zinthosEl) zinthosEl.textContent = `${zinthos} zinthos`;
+    }
+    closeModal('modal-invest');
+    Api.showToast(`↩️ ${shares} cota(s) de ${charName} retiradas: +${Number(res.data.refundAmount || 0).toLocaleString('pt-BR')} Zinthos.`, '✅');
+    setTimeout(() => loadUserData(), 600);
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao retirar cotas.', '❌');
+    if (btn) btn.disabled = false;
   }
 }
 

@@ -920,6 +920,184 @@ export class MarketInvestmentService {
   }
 
   /**
+   * Resgata 1+ cotas de um investimento ativo.
+   * Base do reembolso: valor investido proporcional (`totalZinthos * cotas / shares`).
+   * Taxa: a mesma do reembolso de competidor quando outro jogador casa —
+   * COMPETITOR_INVESTMENT_REFUND_RATE (50% volta, o resto é queimado).
+   */
+  async withdrawInvestment(params: {
+    userId: string;
+    characterIdOrSlug: string;
+    shares?: number;
+  }) {
+    return withBusinessSpan(
+      'market withdraw',
+      { 'waifu.user.id': userIdAttr(params.userId) },
+      () => this.withdrawInvestmentImpl(params)
+    );
+  }
+
+  private async withdrawInvestmentImpl(params: {
+    userId: string;
+    characterIdOrSlug: string;
+    shares?: number;
+  }) {
+    const requestedShares = Math.max(1, Math.floor(params.shares ?? 1));
+    const maxKeys = config.SOULMATE_KEYS_REQUIRED ?? 10;
+
+    const character = await this.characterService.findCharacter(params.characterIdOrSlug);
+    if (!character) {
+      throw new DomainError('CHARACTER_NOT_FOUND', 'Personagem não encontrado.');
+    }
+
+    const existingInvestment = await this.prisma.characterInvestment.findUnique({
+      where: {
+        characterId_userId: {
+          characterId: character.id,
+          userId: params.userId,
+        },
+      },
+    });
+    if (!existingInvestment || existingInvestment.shares < 1) {
+      throw new DomainError('NO_INVESTMENT', 'Você não possui cotas investidas neste personagem.');
+    }
+    if (existingInvestment.shares >= 4) {
+      throw new DomainError('ALREADY_ACQUIRED', 'Você já possui todas as 4 cotas deste personagem.');
+    }
+    if (requestedShares > existingInvestment.shares) {
+      throw new DomainError(
+        'INSUFFICIENT_SHARES',
+        `Você possui ${existingInvestment.shares} cota(s) deste personagem e tentou resgatar ${requestedShares}.`
+      );
+    }
+
+    const haremEntry = await this.prisma.haremEntry.findFirst({
+      where: { characterId: character.id },
+      select: { id: true, userId: true, keys: true },
+    });
+    const isOwner = Boolean(haremEntry && haremEntry.userId === params.userId);
+    if (haremEntry && !isOwner) {
+      throw new DomainError(
+        'CHARACTER_ALREADY_CLAIMED',
+        'Este personagem pertence a outro jogador e suas cotas já foram encerradas.'
+      );
+    }
+    if (isOwner) {
+      const soulmateRecord = await this.prisma.soulmate.findUnique({
+        where: {
+          userId_characterId: { userId: params.userId, characterId: character.id },
+        },
+        select: { id: true },
+      });
+      if ((haremEntry!.keys ?? 1) >= maxKeys || soulmateRecord) {
+        throw new DomainError(
+          'ALREADY_SOULMATE',
+          'Este personagem já é sua Alma Gêmea (Soulmate). Cotas encerradas.'
+        );
+      }
+    }
+
+    const currentShares = existingInvestment.shares;
+    const investedRemoved = Math.floor(
+      (existingInvestment.totalZinthos * requestedShares) / currentShares
+    );
+    const refundAmount = Math.floor(investedRemoved * COMPETITOR_INVESTMENT_REFUND_RATE);
+    const remainingShares = currentShares - requestedShares;
+    const remainingTotalZinthos = existingInvestment.totalZinthos - investedRemoved;
+    const remainingPityWeeks = Math.floor(
+      (existingInvestment.pityWeeks * remainingShares) / currentShares
+    );
+
+    setAttrs({
+      'waifu.market.shares_withdrawn': requestedShares,
+      'waifu.market.refund_rate': COMPETITOR_INVESTMENT_REFUND_RATE,
+      'waifu.market.is_owner': isOwner,
+    });
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const freshInvestment = await tx.characterInvestment.findUnique({
+        where: {
+          characterId_userId: {
+            characterId: character.id,
+            userId: params.userId,
+          },
+        },
+        select: { id: true, shares: true, totalZinthos: true, pityWeeks: true },
+      });
+      if (
+        !freshInvestment ||
+        freshInvestment.shares !== currentShares ||
+        freshInvestment.totalZinthos !== existingInvestment.totalZinthos
+      ) {
+        throw new DomainError(
+          'CONCURRENT_INVESTMENT_CONFLICT',
+          'Suas cotas neste personagem foram atualizadas por outra requisição. Tente novamente.'
+        );
+      }
+
+      await tx.user.update({
+        where: { id: params.userId },
+        data: { kakera: { increment: refundAmount } },
+      });
+
+      await tx.kakeraTransaction.create({
+        data: {
+          userId: params.userId,
+          amount: refundAmount,
+          reason: KakeraReason.MARKET_REFUND,
+          metadata: {
+            type: 'INVESTMENT_WITHDRAW',
+            characterId: character.id,
+            characterName: character.name,
+            sharesWithdrawn: requestedShares,
+            investedRemoved,
+            refundRate: COMPETITOR_INVESTMENT_REFUND_RATE,
+            totalInvestedBefore: existingInvestment.totalZinthos,
+            remainingShares,
+          },
+        },
+      });
+
+      if (remainingShares <= 0) {
+        await tx.characterInvestment.delete({ where: { id: freshInvestment.id } });
+      } else {
+        await tx.characterInvestment.update({
+          where: { id: freshInvestment.id },
+          data: {
+            shares: remainingShares,
+            totalZinthos: remainingTotalZinthos,
+            pityWeeks: remainingPityWeeks,
+          },
+        });
+      }
+
+      return { refundAmount, investedRemoved, remainingShares };
+    });
+
+    const updatedUser = await this.prisma.user.findUnique({
+      where: { id: params.userId },
+      select: { kakera: true },
+    });
+
+    return {
+      character: {
+        id: character.id,
+        name: character.name,
+        series: character.series,
+        baseRarity: character.baseRarity,
+      },
+      sharesWithdrawn: requestedShares,
+      investedRemoved: result.investedRemoved,
+      refundAmount: result.refundAmount,
+      refundRate: COMPETITOR_INVESTMENT_REFUND_RATE,
+      totalShares: result.remainingShares,
+      remainingShares: result.remainingShares,
+      isMarried: isOwner,
+      newBalance: updatedUser?.kakera ?? 0,
+    };
+  }
+
+  /**
    * Lista todos os investimentos ativos de um usuário
    */
   async getUserInvestments(userId: string) {
