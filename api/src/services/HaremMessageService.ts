@@ -167,14 +167,14 @@ export class HaremMessageService {
 
   private providers(): LlmProvider[] {
     const list: LlmProvider[] = [];
-    if (config.HYPERION_LLM_URL) {
-      list.push({ url: config.HYPERION_LLM_URL, apiKey: config.HYPERION_LLM_KEY || '', model: config.HYPERION_LLM_MODEL });
+    if (config.LLM_URL) {
+      list.push({ url: config.LLM_URL, apiKey: config.LLM_KEY || '', model: config.LLM_MODEL });
     }
-    if (config.HYPERION_LLM_FALLBACK_URL) {
+    if (config.LLM_FALLBACK_URL) {
       list.push({
-        url: config.HYPERION_LLM_FALLBACK_URL,
-        apiKey: config.HYPERION_LLM_FALLBACK_KEY || '',
-        model: config.HYPERION_LLM_FALLBACK_MODEL || config.HYPERION_LLM_MODEL,
+        url: config.LLM_FALLBACK_URL,
+        apiKey: config.LLM_FALLBACK_KEY || '',
+        model: config.LLM_FALLBACK_MODEL || config.LLM_MODEL,
       });
     }
     return list;
