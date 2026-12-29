@@ -5055,7 +5055,8 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 }
 
 /* Mensagens do harém: speech bubble retro/comics flutuante */
-.harem-message-bubble {
+/* > .harem-message-bubble: especificidade acima de .waifu-card.soulmate-card > * (senão cai no fluxo flex) */
+.waifu-card > .harem-message-bubble {
   position: absolute;
   /* Por cima do card, ancorada no canto superior direito: 40% dentro, 60% para fora. */
   top: 10px;
@@ -5120,7 +5121,8 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
   .harem-message-bubble { animation: none; }
 }
 
-.harem-public-msg-icon {
+/* > .harem-public-msg-icon: idem — acima de .waifu-card.soulmate-card > * / .equipped-border-card > * */
+.waifu-card > .harem-public-msg-icon {
   position: absolute;
   /* Superior direito, abaixo do badge de chaves (.badge-keys: top 8px). */
   top: 40px;

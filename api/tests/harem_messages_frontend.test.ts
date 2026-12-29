@@ -19,7 +19,7 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(settings).toBeGreaterThan(msgs);
     expect(html).toContain('id="harem-messages-list"');
     expect(html).toContain('user.js?v=20261230-zinthos-oferta-refresh');
-    expect(html).toContain('retro-theme.css?v=20261229-bubble-top-right');
+    expect(html).toContain('retro-theme.css?v=20261229-bubble-absolute');
   });
 
   it('admin +Msg: botão, modal, select ordenado e insert manual', () => {
@@ -42,7 +42,9 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
   });
 
   it('bubble fica por cima, ancorada no superior direito com 40% dentro do card', () => {
-    const bubbleRule = css.slice(css.indexOf('.harem-message-bubble {'), css.indexOf('.harem-message-bubble-tail'));
+    const bubbleRule = css.slice(css.indexOf('.waifu-card > .harem-message-bubble'), css.indexOf('.harem-message-bubble-tail'));
+    expect(bubbleRule).toContain('.waifu-card > .harem-message-bubble');
+    expect(bubbleRule).toContain('position: absolute');
     expect(bubbleRule).toContain('top: 10px');
     expect(bubbleRule).toContain('right: 0');
     expect(bubbleRule).toContain('transform: translateX(60%)');
@@ -53,7 +55,9 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
   });
 
   it('botão de mensagem fica no superior direito, abaixo do badge de chaves', () => {
-    const iconRule = css.slice(css.indexOf('.harem-public-msg-icon {'), css.indexOf('.harem-public-msg-icon:hover'));
+    const iconRule = css.slice(css.indexOf('.waifu-card > .harem-public-msg-icon'), css.indexOf('.harem-public-msg-icon:hover'));
+    expect(iconRule).toContain('.waifu-card > .harem-public-msg-icon');
+    expect(iconRule).toContain('position: absolute');
     expect(iconRule).toContain('top: 40px');
     expect(iconRule).toContain('right: 6px');
   });
