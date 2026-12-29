@@ -263,4 +263,39 @@ export const privateMarketRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.send({ success: true, data: result });
     },
   });
+
+  /**
+   * POST /market/withdraw - Resgata 1+ cotas investidas (50% do investido proporcional volta)
+   */
+  fastify.post('/market/withdraw', {
+    schema: {
+      description: 'Resgata cotas investidas de um personagem, com 50% de reembolso sobre o valor investido',
+      tags: ['Mercado (Privado)'],
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['userId', 'characterId'],
+        properties: {
+          userId: { type: 'string', minLength: 1 },
+          characterId: { type: 'string', minLength: 1 },
+          shares: { type: 'integer', minimum: 1, maximum: 4, default: 1 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { userId, characterId, shares } = request.body as {
+        userId: string;
+        characterId: string;
+        shares?: number;
+      };
+
+      const result = await marketInvestmentService.withdrawInvestment({
+        userId,
+        characterIdOrSlug: characterId,
+        shares,
+      });
+
+      return reply.send({ success: true, data: result });
+    },
+  });
 };

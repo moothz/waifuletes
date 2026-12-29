@@ -5219,6 +5219,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             percent,
           })),
           userShares: existingInvestment?.shares ?? 0,
+          userInvestmentTotalZinthos: existingInvestment?.totalZinthos ?? 0,
           userKakera: user?.kakera ?? 0,
         },
       });
@@ -5289,6 +5290,64 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             shares,
           })),
           remainingKakera: updatedUser?.kakera ?? 0,
+        },
+      });
+    },
+  });
+
+  /**
+   * Resgata cotas investidas via modal de investimento (50% do investido proporcional volta)
+   */
+  fastify.post('/api/web/user/:publicId/market/withdraw', {
+    schema: {
+      tags: ['Mercado (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: {
+          publicId: { type: 'string' },
+        },
+      },
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['token', 'characterId'],
+        properties: {
+          token: { type: 'string', minLength: 1 },
+          characterId: { type: 'string', minLength: 1 },
+          shares: { type: 'integer', minimum: 1, maximum: 4, default: 1 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token, characterId, shares = 1 } = request.body as {
+        token: string;
+        characterId: string;
+        shares?: number;
+      };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida.' },
+        });
+      }
+
+      const result = await marketInvestmentService.withdrawInvestment({
+        userId: session.userId,
+        characterIdOrSlug: characterId,
+        shares,
+      });
+
+      return reply.send({
+        success: true,
+        data: {
+          ...result,
+          remainingKakera: result.newBalance,
         },
       });
     },

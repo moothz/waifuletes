@@ -2173,6 +2173,7 @@
               <li><b>Casamento Instantâneo:</b> Se roletar este personagem com cotas ativas, <b>você se casa na hora</b> sem gastar cooldown de claim!</li>
               <li><b>Compra Imediata:</b> Ao atingir as 4 cotas (100%), o casamento ocorre imediatamente!</li>
               <li><b>Reembolso:</b> Se outro jogador casar primeiro, você recebe <b>50% dos seus Zinthos de volta</b>.</li>
+              <li><b>Resgate:</b> Você também pode retirar suas cotas quando quiser, recebendo <b>50% do valor investido</b> (mesma taxa do reembolso acima).</li>
               <li id="invest-modal-harem-surcharge-info"><b>Aumento por Chaves:</b> Cada chave acima de 1 no seu harém aumenta o preço das cotas em <b id="invest-modal-surcharge-rate">+0,5%</b>. Seu harém: <b id="invest-modal-harem-surcharge-summary">-</b>.</li>
             </ul>
           </div>
@@ -2213,6 +2214,25 @@
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-retro);">
               <span style="font-weight: 700; font-size: 13px;">Total a Pagar:</span>
               <span id="invest-modal-subtotal" style="font-weight: 800; font-size: 16px; color: #b45309;">-</span>
+            </div>
+          </div>
+
+          <!-- Retirar Cotas (resgate) -->
+          <div id="invest-modal-withdraw-section" class="hidden" style="background: var(--bg-card-subtle); border: var(--border-retro); border-radius: 6px; padding: 12px; margin-bottom: 14px;">
+            <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 6px;">
+              Retirar Cotas (reembolso de 50% do investido):
+            </label>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <select id="invest-modal-withdraw-select" class="retro-select" style="flex: 1;" onchange="updateWithdrawModalPreview()">
+                <option value="1">1 cota (25%)</option>
+              </select>
+              <button id="btn-withdraw-invest" class="btn-retro btn-sm" onclick="confirmWithdraw()" style="white-space: nowrap;">
+                <i class="fas fa-arrow-circle-left"></i> Retirar Cotas
+              </button>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border-retro);">
+              <span style="font-weight: 700; font-size: 13px;">Reembolso estimado:</span>
+              <span id="invest-modal-withdraw-preview" style="font-weight: 800; font-size: 16px; color: #047857;">-</span>
             </div>
           </div>
 
@@ -2862,7 +2882,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
   <script src="/js/suggestion-modal.js?v=20261230-harem-messages"></script>
-  <script src="/js/user.js?v=20261230-deletar-conta"></script>
+  <script src="/js/user.js?v=20261230-resgate-cotas"></script>
   <script src="/js/shop.js?v=20261227-border-preview"></script>
   <script src="/js/chat.js?v=20261227-badge-comunidade"></script>
 </body>
