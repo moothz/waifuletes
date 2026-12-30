@@ -406,6 +406,15 @@ function setupEventListeners() {
     }
   });
 
+  // Feedback #191: clicar na pill de Zinthos atualiza o saldo ao vivo (throttle 30s).
+  const zinthosPill = document.getElementById('user-zinthos');
+  if (zinthosPill) {
+    zinthosPill.addEventListener('click', () => { refreshBuyerKakera(); });
+    zinthosPill.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); refreshBuyerKakera(); }
+    });
+  }
+
   // Compartilhar Harém (Link limpo sem token com suporte a tema)
   const btnShare = document.getElementById('btn-share-public');
   if (btnShare) {
@@ -2141,6 +2150,8 @@ async function claimDailyBonus() {
       if (zinthosEl) {
         zinthosEl.innerHTML = `<i class="fas fa-coins"></i> ${Number(res.data.newBalance || 0).toLocaleString('pt-BR')} zinthos`;
       }
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
+      refreshBuyerKakera();
       shouldHideButton = true;
     } else {
       Api.showToast(res?.error?.message || 'Não foi possível resgatar o bônus diário agora.', '⏳');
@@ -8050,6 +8061,8 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
   if (shopList) shopList.innerHTML = '<div style="font-size: 12px; color: var(--text-muted); padding: 12px; text-align: center;"><i class="fas fa-spinner fa-spin"></i> Carregando itens estéticos ao vivo...</div>';
 
   openModal('modal-market-offer');
+  // Feedback #191: saldo ao vivo após abrir (sem bloquear a abertura síncrona).
+  refreshBuyerKakera({ force: true });
 
   // Feedback #135: reconcilia com my-offers sem bloquear a abertura do modal;
   // se o conjunto pendente mudou, re-renderiza só a lista de waifus.
@@ -8781,6 +8794,8 @@ async function submitMarketOffer() {
       rememberPendingOfferWaifuIds(selectedWaifuIds);
       closeModal('modal-market-offer');
       Api.showToast('Sua oferta foi enviada ao vendedor!', '🚀');
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
+      refreshBuyerKakera();
       loadMySentOffers();
     } else {
       Api.showToast(res.error?.message || 'Falha ao enviar oferta.', '❌');
@@ -8988,11 +9003,73 @@ async function executeCancelSentOffer(offerId) {
 window.promptCancelSentOffer = promptCancelSentOffer;
 
 // Funções de controle de Zinthos no modal de oferta
-function getActiveBuyerKakera() {
+function getActiveBuyerData() {
   const auth = typeof getActiveAuthUser === 'function' ? getActiveAuthUser() : { isOwner: true };
-  const buyerData = auth.isOwner ? userSessionData : (visitorSessionData || userSessionData);
-  return Number(buyerData?.kakera || 0);
+  return auth.isOwner ? userSessionData : (visitorSessionData || userSessionData);
 }
+
+function getActiveBuyerKakera() {
+  return Number(getActiveBuyerData()?.kakera || 0);
+}
+
+// Feedback #191: saldo de Zinthos ao vivo (sem botão dedicado no modal).
+// Atualiza sozinho na abertura da oferta e após ações que alteram Zinthos;
+// clicar na pill #user-zinthos também dispara, com throttle de 30s no frontend
+// (o backend já tem rate limit). Fonte: GET /api/web/user/:publicId?slim=1,
+// que devolve `kakera` sem arrastar harém/wishlist.
+let lastZinthosBalanceRefreshAt = 0;
+let zinthosBalanceRefreshInFlight = false;
+const ZINTHOS_BALANCE_REFRESH_THROTTLE_MS = 30000;
+
+function applyRefreshedBuyerKakera(kakera) {
+  const value = Number(kakera);
+  if (!Number.isFinite(value) || value < 0) return false;
+  const buyerData = getActiveBuyerData();
+  if (buyerData) buyerData.kakera = value;
+  const pill = document.getElementById('user-zinthos');
+  if (pill && !pill.classList.contains('hidden')) {
+    pill.innerHTML = `<i class="fas fa-coins"></i> ${value.toLocaleString('pt-BR')} zinthos`;
+  }
+  const balanceEl = document.getElementById('offer-user-zinthos-balance');
+  if (balanceEl) balanceEl.textContent = value.toLocaleString('pt-BR');
+  // Preserva o valor digitado; só ajusta (com aviso) se passar do novo teto.
+  const input = document.getElementById('offer-zinthos-input');
+  if (input) {
+    const maxReceivable = Math.max(0, Math.floor(value * 0.95));
+    const parsed = parseInt(input.value, 10);
+    if (Number.isFinite(parsed) && parsed > maxReceivable) {
+      input.value = String(maxReceivable);
+      if (typeof Api !== 'undefined' && typeof Api.showToast === 'function') {
+        Api.showToast(`Saldo atualizado: valor ajustado para o novo máximo de ${maxReceivable.toLocaleString('pt-BR')} Zinthos.`, '⚠️');
+      }
+    }
+  }
+  if (typeof updateOfferZinthosSpreadNote === 'function') updateOfferZinthosSpreadNote();
+  return true;
+}
+
+async function refreshBuyerKakera(options = {}) {
+  if (zinthosBalanceRefreshInFlight) return false;
+  if (!options.force && Date.now() - lastZinthosBalanceRefreshAt < ZINTHOS_BALANCE_REFRESH_THROTTLE_MS) return false;
+  const auth = typeof getActiveAuthUser === 'function' ? getActiveAuthUser() : {};
+  const token = auth.token || userSessionToken;
+  const pId = auth.publicId || userPublicId || 'token-session';
+  if (!token) return false;
+  zinthosBalanceRefreshInFlight = true;
+  try {
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(pId)}?token=${encodeURIComponent(token)}&slim=1`);
+    if (res && res.success && typeof res.data?.kakera === 'number') {
+      lastZinthosBalanceRefreshAt = Date.now();
+      return applyRefreshedBuyerKakera(res.data.kakera);
+    }
+  } catch (_) {
+    // Fail-soft: mantém o saldo exibido em erro de rede/resposta.
+  } finally {
+    zinthosBalanceRefreshInFlight = false;
+  }
+  return false;
+}
+window.refreshBuyerKakera = refreshBuyerKakera;
 
 function updateOfferZinthosSpreadNote() {
   const input = document.getElementById('offer-zinthos-input');
@@ -9525,6 +9602,8 @@ async function confirmInvest() {
     // Atualiza saldo local e na interface
     if (typeof res.data.remainingKakera === 'number') {
       userSessionData.kakera = res.data.remainingKakera;
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
+      refreshBuyerKakera();
       const zinthos = Number(userSessionData.kakera || 0).toLocaleString('pt-BR');
       const zinthosEl = document.getElementById('user-zinthos');
       if (zinthosEl) zinthosEl.textContent = `${zinthos} zinthos`;
@@ -9602,6 +9681,8 @@ async function confirmWithdraw() {
     }
     if (typeof res.data.remainingKakera === 'number') {
       userSessionData.kakera = res.data.remainingKakera;
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
+      refreshBuyerKakera();
       const zinthos = Number(userSessionData.kakera || 0).toLocaleString('pt-BR');
       const zinthosEl = document.getElementById('user-zinthos');
       if (zinthosEl) zinthosEl.textContent = `${zinthos} zinthos`;
