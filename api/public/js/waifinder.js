@@ -1089,14 +1089,16 @@ const Waifinder = {
       const img = this.formatCardImg((ch.imageUrls && ch.imageUrls[0]) || ch.imageUrl || '', ch.id);
       const cd = this.claimCooldownText(rarityKey);
       const isCurrent = this.activeRoll && this.activeRoll.character?.id === ch.id;
+      const isWishlist = Boolean(entry.isWishlist || ch.isWishlisted);
       const highlightClass = rarityKey === 'EPIC' ? ' is-epic' : rarityKey === 'LEGENDARY' ? ' is-legendary' : '';
       return `
-        <button type="button" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}${highlightClass}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
+        <button type="button" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}${highlightClass}${isWishlist ? ' is-wishlist' : ''}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
           <img class="waifinder-history-img" src="${Api.escapeHtml(img)}" alt="${Api.escapeHtml(ch.name)}" loading="lazy" draggable="false" onerror="window.handleImgError(this)">
           <span class="waifinder-history-info">
             <span class="waifinder-history-name">${Api.escapeHtml(ch.name)}</span>
             <span class="waifinder-history-meta">
               <span class="waifinder-history-rarity" style="color:${rarity.color};">${rarity.label}</span>
+              ${isWishlist ? '<span class="waifinder-history-wishlist" title="Este personagem está na sua wishlist">🌟 wishlist</span>' : ''}
               ${cd ? `<span class="waifinder-history-cd" title="Cooldown de casamento desta raridade">💍 <span class="waifinder-rarity-cd" data-rarity="${rarityKey}">${cd}</span></span>` : ''}
             </span>
           </span>
@@ -2656,8 +2658,19 @@ const Waifinder = {
         if (activeRollMatches && this.activeRoll) {
           this.activeRoll.isWishlist = true;
           this.activeRoll.character.isWishlisted = true;
-          this.saveRollHistory();
         }
+        // Propaga para todas as entradas do histórico (mesmo personagem em
+        // vários rolls pendentes) — a linha só mostra o chip se o flag
+        // persistido no roll estiver marcado.
+        let historyMarked = false;
+        for (const histEntry of this.rollHistory || []) {
+          if (histEntry?.character?.id === currentChar.id) {
+            histEntry.isWishlist = true;
+            histEntry.character.isWishlisted = true;
+            historyMarked = true;
+          }
+        }
+        if (activeRollMatches || historyMarked) this.saveRollHistory();
 
         const topWishBtn = triggerBtn || document.querySelector('.waifinder-card.card-layer-0 .btn-card-top-wishlist');
         if (topWishBtn) {
