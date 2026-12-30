@@ -8029,12 +8029,15 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
   if (divorceRefEl) {
     const divorcePrice = Number((marketListingsMap.get(listingId) || {}).divorcePrice);
     if (Number.isFinite(divorcePrice) && divorcePrice > 0) {
+      const formattedDivorce = divorcePrice.toLocaleString('pt-BR');
       divorceRefEl.dataset.divorcePrice = String(divorcePrice);
-      divorceRefEl.textContent = `💔 Valor do Divórcio: ${divorcePrice.toLocaleString('pt-BR')} Zinthos`;
-      divorceRefEl.style.display = '';
+      divorceRefEl.textContent = `💔 Valor do Divórcio: ${formattedDivorce} Zinthos`;
+      divorceRefEl.setAttribute('aria-label', `Valor do Divórcio: ${formattedDivorce} Zinthos. Clique para preencher com o valor do divórcio mais 10%`);
+      divorceRefEl.style.display = 'inline-block';
     } else {
       delete divorceRefEl.dataset.divorcePrice;
       divorceRefEl.textContent = '';
+      divorceRefEl.removeAttribute('aria-label');
       divorceRefEl.style.display = 'none';
     }
   }
