@@ -452,7 +452,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261227-historico-raridade');
+    expect(html).toContain('?v=20261230-casamento-massa');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
@@ -566,8 +566,8 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(css).toContain('.waifinder-history-row.is-legendary');
     expect(css).toContain('rgba(250, 204, 21');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
-    expect(page).toContain('/css/waifinder.css?v=20261227-historico-raridade');
-    expect(page).toContain('/js/waifinder.js?v=20261227-historico-raridade');
+    expect(page).toContain('/css/waifinder.css?v=20261230-casamento-massa');
+    expect(page).toContain('/js/waifinder.js?v=20261230-casamento-massa');
   });
 
   it('capture/apply de scroll: sem rolagem não ancora; sem rects, clampa ao scrollHeight', () => {
