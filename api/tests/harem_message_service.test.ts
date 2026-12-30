@@ -182,7 +182,9 @@ describe('HaremMessageService.generateOne', () => {
     });
     const svc = makeService(prisma, fetchFn);
     await svc.generateOne('u1', 'c1', new Date('2026-12-29T00:00:00Z'), 'FAVORITE');
-    const body = JSON.parse(fetchFn.mock.calls[0][1].body);
+    const llmCall = fetchFn.mock.calls.find(([url]: [string]) => String(url).includes('/chat/completions'));
+    expect(llmCall).toBeTruthy();
+    const body = JSON.parse(llmCall![1].body);
     expect(body.messages[0].content).toContain('Descrição (use como base de voz e traços): Cavaleira honrada e determinada.');
     expect(updates.find((u) => u.status === 'DONE')).toBeTruthy();
   });
