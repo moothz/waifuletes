@@ -189,8 +189,16 @@ export class CollectionService {
       });
 
       return collections.map((col) => {
+        // Destaques primeiro (dentro do destaque, ordem manual); depois os demais,
+        // também pela ordem manual. Sem posição manual (0) mantém a ordem do banco.
+        const sortedEntries = [...col.haremEntries].sort((a, b) => {
+          if (a.isHighlighted !== b.isHighlighted) return a.isHighlighted ? -1 : 1;
+          const oa = a.collectionOrder > 0 ? a.collectionOrder : Number.POSITIVE_INFINITY;
+          const ob = b.collectionOrder > 0 ? b.collectionOrder : Number.POSITIVE_INFINITY;
+          return oa - ob;
+        });
         const matchingEntries = activeFilters
-          ? col.haremEntries.filter((e) =>
+          ? sortedEntries.filter((e) =>
               this.matchesCollectionCharacterFilters(
                 {
                   name: e.character.name,
@@ -203,7 +211,7 @@ export class CollectionService {
                 activeFilters
               )
             )
-          : col.haremEntries;
+          : sortedEntries;
 
         const characters = matchingEntries.map((e) => ({
           id: e.character.id,
@@ -213,6 +221,8 @@ export class CollectionService {
           gender: e.character.gender,
           keys: e.keys,
           isFavorite: e.isFavorite,
+          isHighlighted: e.isHighlighted,
+          collectionOrder: e.collectionOrder,
           isLocked: e.isLocked,
           pinnedPhoto: e.pinnedPhoto || null,
           imageUrl: this.resolveCardImageUrl(e.character.id, e.character.imageUrls, e.pinnedPhoto),
@@ -452,9 +462,15 @@ export class CollectionService {
       throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
     }
 
-    await this.prisma.userCollection.delete({
-      where: { id: collection.id },
-    });
+    await this.prisma.$transaction([
+      this.prisma.haremEntry.updateMany({
+        where: { userId, collectionId: collection.id },
+        data: { collectionId: null, isHighlighted: false, collectionOrder: 0 },
+      }),
+      this.prisma.userCollection.delete({
+        where: { id: collection.id },
+      }),
+    ]);
 
     return {
       success: true,
@@ -548,7 +564,7 @@ export class CollectionService {
 
     await this.prisma.haremEntry.update({
       where: { id: haremEntry.id },
-      data: { collectionId: collection.id },
+      data: { collectionId: collection.id, isHighlighted: false, collectionOrder: 0 },
     });
 
     return {
@@ -626,7 +642,7 @@ export class CollectionService {
 
     await this.prisma.haremEntry.update({
       where: { id: haremEntry.id },
-      data: { collectionId: null },
+      data: { collectionId: null, isHighlighted: false, collectionOrder: 0 },
     });
 
     return {
@@ -772,7 +788,7 @@ export class CollectionService {
     if (matchedEntryIds.length > 0) {
       await this.prisma.haremEntry.updateMany({
         where: { id: { in: matchedEntryIds }, collectionId: null },
-        data: { collectionId },
+        data: { collectionId, isHighlighted: false, collectionOrder: 0 },
       });
     }
 
@@ -814,13 +830,108 @@ export class CollectionService {
 
         await this.prisma.haremEntry.update({
           where: { id: entry.id },
-          data: { collectionId: match.id },
+          data: { collectionId: match.id, isHighlighted: false, collectionOrder: 0 },
         });
 
         setAttrs({ 'waifu.collection.auto_assigned': true }, span);
         return { id: match.id, name: match.name };
       }
     ).catch(() => null);
+  }
+
+
+  /**
+   * Liga/desliga (ou fixa) o destaque de um personagem DENTRO da pasta.
+   * Independente do favorito global do harém: sem teto e sem efeito fora da pasta.
+   */
+  async toggleHighlight(userId: string, collectionIdOrName: string, characterId: string, isHighlighted?: boolean) {
+    return withBusinessSpan('collection highlight toggle', { 'waifu.user.id': userIdAttr(userId) }, async (span) => {
+      const identifier = (collectionIdOrName || '').trim();
+      const charId = (characterId || '').trim();
+      if (!identifier || !charId) {
+        throw new DomainError('INVALID_PARAMS', 'Informe a coleção e o ID do personagem.', 400);
+      }
+
+      const collection = await this.resolveUserCollection(userId, identifier);
+      if (!collection) {
+        throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
+      }
+
+      const entry = await this.prisma.haremEntry.findUnique({
+        where: { userId_characterId: { userId, characterId: charId } },
+        include: { character: { select: { id: true, name: true } } },
+      });
+      if (!entry) {
+        throw new DomainError('NOT_IN_HAREM', 'Você não é casado com este personagem.', 400);
+      }
+      if (entry.collectionId !== collection.id) {
+        throw new DomainError('NOT_IN_COLLECTION', `${entry.character.name} não está nesta coleção ("${collection.name}").`, 400);
+      }
+
+      const nextState = typeof isHighlighted === 'boolean' ? isHighlighted : !entry.isHighlighted;
+      const updated = await this.prisma.haremEntry.update({
+        where: { id: entry.id },
+        data: { isHighlighted: nextState },
+      });
+
+      setAttrs({ 'waifu.collection.highlighted': nextState }, span);
+      return {
+        success: true,
+        collection: { id: collection.id, name: collection.name },
+        character: { id: updated.characterId, name: entry.character.name },
+        isHighlighted: updated.isHighlighted,
+        message: nextState
+          ? `💫 ${entry.character.name} em destaque na coleção "${collection.name}"!`
+          : `${entry.character.name} saiu dos destaques da coleção "${collection.name}".`,
+      };
+    });
+  }
+
+  /**
+   * Define a ordenação manual dos personagens dentro de uma pasta (drag-and-drop).
+   * A lista deve conter exatamente os personagens atuais da pasta, sem duplicatas.
+   */
+  async reorderCollectionCharacters(userId: string, collectionIdOrName: string, orderedCharacterIds: string[]) {
+    return withBusinessSpan('collection characters reorder', { 'waifu.user.id': userIdAttr(userId) }, async (span) => {
+      const identifier = (collectionIdOrName || '').trim();
+      if (!identifier || !Array.isArray(orderedCharacterIds) || orderedCharacterIds.length === 0) {
+        throw new DomainError('INVALID_ORDER', 'Lista de ordenação inválida.', 400);
+      }
+      if (new Set(orderedCharacterIds).size !== orderedCharacterIds.length) {
+        throw new DomainError('INVALID_ORDER', 'Lista de ordenação contém personagens duplicados.', 400);
+      }
+
+      const collection = await this.resolveUserCollection(userId, identifier);
+      if (!collection) {
+        throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
+      }
+
+      const entries = await this.prisma.haremEntry.findMany({
+        where: { userId, collectionId: collection.id },
+        select: { id: true, characterId: true },
+      });
+      const entryByCharacterId = new Map(entries.map((e) => [e.characterId, e]));
+      if (entries.length !== orderedCharacterIds.length || orderedCharacterIds.some((id) => !entryByCharacterId.has(id))) {
+        throw new DomainError('INVALID_ORDER', 'A lista de ordenação deve conter exatamente os personagens da coleção.', 400);
+      }
+
+      await this.prisma.$transaction(
+        orderedCharacterIds.map((characterId, index) =>
+          this.prisma.haremEntry.update({
+            where: { id: entryByCharacterId.get(characterId)!.id },
+            data: { collectionOrder: index + 1 },
+          })
+        )
+      );
+
+      setAttrs({ 'waifu.collection.ordered_count': orderedCharacterIds.length }, span);
+      return {
+        success: true,
+        collection: { id: collection.id, name: collection.name },
+        count: orderedCharacterIds.length,
+        message: `Ordem da coleção "${collection.name}" atualizada!`,
+      };
+    });
   }
 
   /**

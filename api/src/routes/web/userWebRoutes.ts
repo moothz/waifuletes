@@ -533,6 +533,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         },
         keys: item.keys,
         isFavorite: item.isFavorite,
+        isHighlighted: Boolean(item.isHighlighted),
+        collectionOrder: Number(item.collectionOrder || 0),
         isSoulmate: Boolean(item.isSoulmate),
         claimedAt: item.claimedAt,
         marriedAt: item.marriedAt || item.claimedAt,
@@ -3172,6 +3174,98 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       return reply.send(result);
+    },
+  });
+
+
+  /**
+   * Liga/desliga o destaque de um personagem dentro de uma pasta (web)
+   */
+  fastify.post('/api/web/user/:publicId/collections/:collectionId/highlight', {
+    schema: {
+      description: 'Alterna o destaque (💫) de um personagem dentro da pasta, independente do favorito global',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'collectionId'],
+        properties: { publicId: { type: 'string' }, collectionId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token', 'characterId'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          characterId: { type: 'string' },
+          isHighlighted: { type: 'boolean' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, collectionId } = request.params as { publicId: string; collectionId: string };
+      const { token, characterId, isHighlighted } = request.body as { token: string; characterId: string; isHighlighted?: boolean };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida. Gere um novo link no WhatsApp.' },
+        });
+      }
+
+      try {
+        const result = await collectionService.toggleHighlight(session.userId, collectionId, characterId, isHighlighted);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        return reply.status(err.statusCode || 400).send({ success: false, error: { code: err.code || 'HIGHLIGHT_ERROR', message: err.message || 'Falha ao atualizar destaque.' } });
+      }
+    },
+  });
+
+  /**
+   * Define a ordenação manual dos personagens dentro de uma pasta (drag-and-drop, web)
+   */
+  fastify.put('/api/web/user/:publicId/collections/:collectionId/order', {
+    schema: {
+      description: 'Reordena os personagens de uma pasta pela lista ordenada de characterIds',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId', 'collectionId'],
+        properties: { publicId: { type: 'string' }, collectionId: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        required: ['token', 'characterIds'],
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+          characterIds: { type: 'array', items: { type: 'string' }, minItems: 1 },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId, collectionId } = request.params as { publicId: string; collectionId: string };
+      const { token, characterIds } = request.body as { token: string; characterIds: string[] };
+
+      const session = publicId === 'token-session'
+        ? await webSessionService.validateTokenOnly(token)
+        : await webSessionService.validateUserSession(publicId, token);
+      if (!session.valid || !session.userId) {
+        return reply.status(401).send({
+          success: false,
+          error: { code: 'UNAUTHORIZED', message: 'Sessão web expirada ou inválida. Gere um novo link no WhatsApp.' },
+        });
+      }
+
+      try {
+        const result = await collectionService.reorderCollectionCharacters(session.userId, collectionId, characterIds);
+        return reply.send({ success: true, data: result });
+      } catch (err: any) {
+        return reply.status(err.statusCode || 400).send({ success: false, error: { code: err.code || 'ORDER_ERROR', message: err.message || 'Falha ao atualizar a ordem da pasta.' } });
+      }
     },
   });
 

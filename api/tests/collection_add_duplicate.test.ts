@@ -49,7 +49,8 @@ describe('CollectionService.addCharacterToCollection — já na mesma coleção 
     expect(result.collection).toEqual({ id: 'col_1', name: 'Isekai' });
     expect(mockPrisma.haremEntry.update).toHaveBeenCalledWith({
       where: { id: 'entry_1' },
-      data: { collectionId: 'col_1' },
+      // Trocar de pasta reseta destaque e ordem manual da pasta anterior
+      data: { collectionId: 'col_1', isHighlighted: false, collectionOrder: 0 },
     });
   });
 
