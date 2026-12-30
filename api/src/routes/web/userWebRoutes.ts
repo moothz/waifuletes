@@ -5758,6 +5758,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           name: c.name,
           series: c.series,
           description: c.description,
+          personality: c.personality,
           gender: c.gender,
           baseRarity: c.baseRarity,
           isMythic: true,
@@ -5808,6 +5809,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           name: { type: 'string', minLength: 2, maxLength: 80 },
           series: { type: 'string', maxLength: 80 },
           description: { type: 'string', maxLength: 1000 },
+          personality: { type: 'string', maxLength: 360 },
           gender: { type: 'string', enum: ['FEMALE', 'MALE', 'OTHER'], default: 'FEMALE' },
           photos: { type: 'array', items: { type: 'string' }, maxItems: MYTHIC_MAX_PHOTOS },
           customization: {
@@ -5829,6 +5831,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         name: string;
         series?: string;
         description?: string;
+        personality?: string;
         gender?: Gender;
         photos?: string[];
         customization?: any;
@@ -5893,6 +5896,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             name: body.name.trim(),
             series: (body.series && body.series.trim()) || `Lenda de ${user.name}`,
             description: body.description?.trim() || null,
+            personality: body.personality?.trim() || null,
             gender: body.gender || 'FEMALE',
             baseRarity: 'RARE',
             isMythic: true,
@@ -5924,6 +5928,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           name: created.name,
           series: created.series,
           description: created.description,
+          personality: created.personality,
           gender: created.gender,
           isMythic: true,
           imageUrl: characterService.getRandomImageUrl(created.id, created.imageUrls),
@@ -5958,6 +5963,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           name: { type: 'string', minLength: 2, maxLength: 80 },
           series: { type: 'string', maxLength: 80 },
           description: { type: 'string', maxLength: 1000 },
+          personality: { type: 'string', maxLength: 360 },
           gender: { type: 'string', enum: ['FEMALE', 'MALE', 'OTHER'] },
           photos: { type: 'array', items: { type: 'string' }, maxItems: MYTHIC_MAX_PHOTOS },
           pinnedPhoto: { type: 'string' },
@@ -5980,6 +5986,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         name?: string;
         series?: string;
         description?: string;
+        personality?: string;
         gender?: Gender;
         photos?: string[];
         pinnedPhoto?: string;
@@ -6018,6 +6025,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       if (body.name?.trim()) dataToUpdate.name = body.name.trim();
       if (body.series !== undefined) dataToUpdate.series = body.series.trim() || character.series;
       if (body.description !== undefined) dataToUpdate.description = body.description.trim() || null;
+      if (body.personality !== undefined) dataToUpdate.personality = body.personality.trim() || null;
       if (body.gender) dataToUpdate.gender = body.gender;
       if (updatedPhotos.length > 0) dataToUpdate.imageUrls = updatedPhotos;
       if (body.customization) {
@@ -6053,6 +6061,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           name: updated.name,
           series: updated.series,
           description: updated.description,
+          personality: updated.personality,
           gender: updated.gender,
           isMythic: true,
           imageUrl: characterService.getRandomImageUrl(updated.id, updated.imageUrls),
