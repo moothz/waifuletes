@@ -179,7 +179,8 @@ describe('🔄 Feedback #191 — refresh de Zinthos da oferta', () => {
     expect(src).toContain('userSessionData.kakera = res.data.newBalance;');
     expect(src).toContain('userSessionData.kakera = res.data.remainingKakera;');
     expect(src).toContain('Sua oferta foi enviada ao vendedor!');
-    // cada site de saldo novo é seguido de refresh (4 ganchos + pill + abertura)
-    expect(src.match(/refreshBuyerKakera\(\)/g)?.length).toBeGreaterThanOrEqual(5);
+    // pill click/keydown usam throttle (2); abertura do modal + 4 ações de saldo forçam refresh (5)
+    expect(src.match(/refreshBuyerKakera\(\)/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(src.match(/refreshBuyerKakera\(\{\s*force:\s*true\s*\}\)/g)?.length).toBeGreaterThanOrEqual(5);
   });
 });

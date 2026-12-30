@@ -2150,8 +2150,8 @@ async function claimDailyBonus() {
       if (zinthosEl) {
         zinthosEl.innerHTML = `<i class="fas fa-coins"></i> ${Number(res.data.newBalance || 0).toLocaleString('pt-BR')} zinthos`;
       }
-      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
-      refreshBuyerKakera();
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos (force ignora throttle da abertura do modal).
+      refreshBuyerKakera({ force: true });
       shouldHideButton = true;
     } else {
       Api.showToast(res?.error?.message || 'Não foi possível resgatar o bônus diário agora.', '⏳');
@@ -8794,8 +8794,8 @@ async function submitMarketOffer() {
       rememberPendingOfferWaifuIds(selectedWaifuIds);
       closeModal('modal-market-offer');
       Api.showToast('Sua oferta foi enviada ao vendedor!', '🚀');
-      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
-      refreshBuyerKakera();
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos (force ignora throttle da abertura do modal).
+      refreshBuyerKakera({ force: true });
       loadMySentOffers();
     } else {
       Api.showToast(res.error?.message || 'Falha ao enviar oferta.', '❌');
@@ -9602,8 +9602,8 @@ async function confirmInvest() {
     // Atualiza saldo local e na interface
     if (typeof res.data.remainingKakera === 'number') {
       userSessionData.kakera = res.data.remainingKakera;
-      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
-      refreshBuyerKakera();
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos (force ignora throttle da abertura do modal).
+      refreshBuyerKakera({ force: true });
       const zinthos = Number(userSessionData.kakera || 0).toLocaleString('pt-BR');
       const zinthosEl = document.getElementById('user-zinthos');
       if (zinthosEl) zinthosEl.textContent = `${zinthos} zinthos`;
@@ -9681,8 +9681,8 @@ async function confirmWithdraw() {
     }
     if (typeof res.data.remainingKakera === 'number') {
       userSessionData.kakera = res.data.remainingKakera;
-      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos.
-      refreshBuyerKakera();
+      // Feedback #191: reconcilia o saldo ao vivo apos a acao que alterou Zinthos (force ignora throttle da abertura do modal).
+      refreshBuyerKakera({ force: true });
       const zinthos = Number(userSessionData.kakera || 0).toLocaleString('pt-BR');
       const zinthosEl = document.getElementById('user-zinthos');
       if (zinthosEl) zinthosEl.textContent = `${zinthos} zinthos`;
