@@ -40,6 +40,14 @@ describe('selectHaremMessagePicks', () => {
     expect(picks).toHaveLength(0);
   });
 
+  it('sem personality mas com description entra (fallback de voz)', () => {
+    const picks = selectHaremMessagePicks(
+      [{ characterId: 'd1', ...base, personality: null, description: 'Lutadora calma e leal.', isFavorite: true }],
+      opts()
+    );
+    expect(picks).toHaveLength(1);
+  });
+
   it('mítica com keys=1 entra no balde MYTHIC', () => {
     const picks = selectHaremMessagePicks([{ characterId: 'm1', ...base, isMythic: true, keys: 1 }], opts());
     expect(picks).toEqual([expect.objectContaining({ characterId: 'm1', bucket: 'MYTHIC' })]);
@@ -150,6 +158,75 @@ describe('HaremMessageService.generateOne', () => {
     const failed = updates.find((u) => u.status === 'FAILED');
     expect(failed.retryCount).toBe(1);
     expect(failed.nextRetryAt).toBeInstanceOf(Date);
+  });
+
+  it('usa description como fallback de voz quando personality é vazia/whitespace', async () => {
+    const updates: any[] = [];
+    const prisma: any = {
+      haremMessage: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'hm3', status: 'PENDING', retryCount: 0 }),
+        update: vi.fn(async (args: any) => { updates.push(args.data); return {}; }),
+      },
+      user: { findUnique: vi.fn().mockResolvedValue({ name: 'Jogador', kakera: 500 }) },
+      haremEntry: {
+        findUnique: vi.fn().mockResolvedValue({
+          keys: 4,
+          isFavorite: true,
+          character: { name: 'Saber', series: 'Fate', baseRarity: 'LEGENDARY', isMythic: false, personality: '   ', description: 'Cavaleira honrada e determinada.', tags: [] },
+        }),
+      },
+    };
+    const fetchFn = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: 'Minha espada segue ao seu lado hoje.' } }] }),
+    });
+    const svc = makeService(prisma, fetchFn);
+    await svc.generateOne('u1', 'c1', new Date('2026-12-29T00:00:00Z'), 'FAVORITE');
+    const body = JSON.parse(fetchFn.mock.calls[0][1].body);
+    expect(body.messages[0].content).toContain('Descrição (use como base de voz e traços): Cavaleira honrada e determinada.');
+    expect(updates.find((u) => u.status === 'DONE')).toBeTruthy();
+  });
+
+  it('rejeita resposta que cita kakera ou número de zínthos, mas aceita zínthos sem número', async () => {
+    const makePrisma = () => {
+      const updates: any[] = [];
+      const prisma: any = {
+        haremMessage: {
+          findUnique: vi.fn().mockResolvedValue({ id: 'hm4', status: 'PENDING', retryCount: 0 }),
+          update: vi.fn(async (args: any) => { updates.push(args.data); return {}; }),
+        },
+        user: { findUnique: vi.fn().mockResolvedValue({ name: 'Jogador', kakera: 500 }) },
+        haremEntry: {
+          findUnique: vi.fn().mockResolvedValue({
+            keys: 4,
+            isFavorite: true,
+            character: { name: 'Gilgamesh', series: 'Fate', baseRarity: 'LEGENDARY', isMythic: false, personality: 'Arrogante e obcecado por tesouros.', description: '', tags: [] },
+          }),
+        },
+      };
+      return { prisma, updates };
+    };
+
+    for (const badText of [
+      'Com 1.500 zínthos você ainda ousa se achar rico?',
+      'Guarde seu kakera, mortal insolente.',
+    ]) {
+      const { prisma, updates } = makePrisma();
+      const fetchFn = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: badText } }] }),
+      });
+      await makeService(prisma, fetchFn).generateOne('u1', 'c1', new Date('2026-12-29T00:00:00Z'), 'FAVORITE');
+      expect(updates.find((u) => u.status === 'FAILED')).toBeTruthy();
+    }
+
+    const { prisma, updates } = makePrisma();
+    const fetchFn = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: 'Seus zínthos brilham pouco perto do meu tesouro.' } }] }),
+    });
+    await makeService(prisma, fetchFn).generateOne('u1', 'c1', new Date('2026-12-29T00:00:00Z'), 'FAVORITE');
+    expect(updates.find((u) => u.status === 'DONE')).toBeTruthy();
   });
 });
 
