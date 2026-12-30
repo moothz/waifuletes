@@ -3213,6 +3213,10 @@ function createHaremCollectionAccordion({ domId, col, total, entries, filter, ha
     }
     body.append(grid, pager);
     renderGrid();
+    // Cards recém-renderizados podem ter mensagens de hoje (ícone 💬 + on-view).
+    if (typeof window.showHaremMessageBubbles === 'function') {
+      setTimeout(() => window.showHaremMessageBubbles(), 300);
+    }
   };
   details.open = filter.open.has(col.id);
   sync();
@@ -6569,6 +6573,9 @@ function activateSubTab(subtabsContainerId, subtabId, updateHash = true) {
   // carga inicial e respeita inFlight/pending.
   if (subtabId === 'subtab-harem-married') {
     scheduleOwnerHeavyRefresh();
+    if (typeof window.showHaremMessageBubbles === 'function') {
+      setTimeout(() => window.showHaremMessageBubbles().catch(() => undefined), 400);
+    }
   }
 }
 
@@ -11771,7 +11778,6 @@ function renderUserLabels() {
 /* ===================== Mensagens do Harém ===================== */
 let _haremMessagesState = { data: [], unseenCount: 0, loaded: false };
 let _haremBubbleTimer = null;
-let _haremBubbleIndex = 0;
 
 function _haremMessagesApiBase() {
   return `/api/web/user/${encodeURIComponent(userPublicId || '')}/harem-messages`;
@@ -11800,7 +11806,6 @@ function renderHaremMessagesList(container, messages) {
           <button type="button" class="btn-retro btn-sm harem-message-reaction ${dislikeActive ? 'is-active' : ''}" data-reaction="DISLIKE" aria-pressed="${dislikeActive}">👎</button>
           ${m.seenAt ? '' : '<span class="harem-message-unseen">nova</span>'}
           ${m.isPublic ? '<span class="harem-message-public">🌐 pública</span>' : ''}
-          ${m.text ? `<button type="button" class="btn-retro btn-sm harem-message-audio" data-audio="${escapeHtml(m.id)}" title="Ouvir mensagem (TTS)">🔊 Ouvir</button>` : ''}
           <button type="button" class="btn-retro btn-sm harem-message-public-toggle ${m.isPublic ? 'is-active' : ''}" data-public="${m.isPublic ? '1' : '0'}" aria-pressed="${Boolean(m.isPublic)}" title="${m.isPublic ? 'Ocultar do harém público' : 'Exibir no harém público'}">${m.isPublic ? '🌐 Pública' : '🔒 Privada'}</button>
         </div>
       </div>`;
@@ -11903,32 +11908,49 @@ function _showHaremMessageBubble(message, cardPrefix = 'harem-card') {
   _clearHaremBubbleTimers();
   document.querySelectorAll('.harem-message-bubble').forEach((el) => el.remove());
   const card = document.getElementById(`${cardPrefix}-${message.characterId}`);
-  if (!card) return;
+  // Card fora da página atual (paginação/coleção fechada): avança em vez de
+  // travar a rotação sem mostrar nada — a próxima renderização retenta.
+  if (!card) { if (message._onDismiss) message._onDismiss(); return; }
   const bubble = document.createElement('div');
-  const showAudioBtn = !message._public;
-  bubble.className = `harem-message-bubble${showAudioBtn ? ' has-audio' : ''}`;
+  bubble.className = 'harem-message-bubble';
   bubble.dataset.messageId = message.id;
-  bubble.innerHTML = `<span class="harem-message-bubble-tail"></span><span class="harem-message-bubble-text"></span>${showAudioBtn ? '<button type="button" class="harem-message-bubble-audio" aria-label="Ouvir mensagem">🔊</button>' : ''}<button type="button" class="harem-message-bubble-close" aria-label="Fechar mensagem">×</button>`;
+  bubble.innerHTML = `<span class="harem-message-bubble-tail"></span><span class="harem-message-bubble-text"></span><button type="button" class="harem-message-bubble-close" aria-label="Fechar mensagem">×</button>`;
   const textEl = bubble.querySelector('.harem-message-bubble-text');
-  const dismiss = () => {
+  let dismiss = () => {
     _clearHaremBubbleTimers();
     bubble.remove();
+    if (!message._public && !message._seenMarked) {
+      message._seenMarked = true;
+      _markHaremMessageSeen(message.id);
+    }
     if (message._onDismiss) message._onDismiss();
   };
   bubble.addEventListener('click', (e) => {
-    if (e.target.closest('.harem-message-bubble-close') || e.target.closest('.harem-message-bubble-audio')) return;
-    if (!message._public) _markHaremMessageSeen(message.id);
+    if (e.target.closest('.harem-message-bubble-close')) return;
     dismiss();
-  });
-  bubble.querySelector('.harem-message-bubble-audio')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    _playHaremMessageAudio(message.id);
   });
   bubble.querySelector('.harem-message-bubble-close')?.addEventListener('click', () => {
-    if (!message._public) _markHaremMessageSeen(message.id);
     dismiss();
   });
-  card.appendChild(bubble);
+  // Bubble no body com position:fixed — fora de qualquer contexto de
+  // empilhamento do card/grid (o banner da seção pintava por cima dele).
+  // Âncora: meio horizontal do card, base no topo do card (só o chanfro toca).
+  const positionBubble = () => {
+    const r = card.getBoundingClientRect();
+    bubble.style.left = `${r.left + r.width / 2}px`;
+    bubble.style.bottom = `${window.innerHeight - r.top}px`;
+  };
+  document.body.appendChild(bubble);
+  positionBubble();
+  const reposition = () => positionBubble();
+  window.addEventListener('scroll', reposition, { passive: true });
+  window.addEventListener('resize', reposition);
+  const _dismiss = dismiss;
+  dismiss = () => {
+    window.removeEventListener('scroll', reposition);
+    window.removeEventListener('resize', reposition);
+    _dismiss();
+  };
   // Digitação rápida, estilo persona: ~18ms/char; depois 5s de exibição e some sozinho.
   const fullText = String(message.text);
   let typed = 0;
@@ -11943,24 +11965,133 @@ function _showHaremMessageBubble(message, cardPrefix = 'harem-card') {
   }, 18);
 }
 
-function _rotateHaremMessageBubbles() {
-  const unseen = _haremMessagesState.data.filter((m) => m.status === 'DONE' && m.text && !m.seenAt);
-  if (unseen.length === 0) {
-    document.querySelectorAll('.harem-message-bubble').forEach((el) => el.remove());
-    return;
+/* Harém privado: mesmo padrão do público — ícone 💬 por card (e por coleção),
+   ciclo por personagem disparado quando o card entra na viewport; some ao
+   esgotar e só volta com o ícone. */
+let _privateByCharacter = new Map();
+let _privateBubbleNext = new Map();
+let _privateCollectionNext = new Map();
+let _privateObservedCards = new Set();
+let _privateShownOnView = new Set();
+
+function _showNextPrivateForCharacter(characterId) {
+  const messages = (_privateByCharacter.get(characterId) || []).filter((m) => m.text);
+  if (messages.length === 0) return false;
+  const idx = _privateBubbleNext.get(characterId) || 0;
+  if (idx >= messages.length) return false;
+  _privateBubbleNext.set(characterId, idx + 1);
+  _showHaremMessageBubble(
+    { ...messages[idx], _onDismiss: () => _showNextPrivateForCharacter(characterId) },
+    'harem-card'
+  );
+  return true;
+}
+
+function _showNextPrivateForCollection(key) {
+  const messages = (_privateByCharacter.get(key) || []).filter((m) => m.text);
+  if (messages.length === 0) return false;
+  const idx = _privateCollectionNext.get(key) || 0;
+  if (idx >= messages.length) return false;
+  _privateCollectionNext.set(key, idx + 1);
+  _showHaremMessageBubble(
+    { ...messages[idx], _onDismiss: () => _showNextPrivateForCollection(key) },
+    'harem-card'
+  );
+  return true;
+}
+
+function _setupPrivateMessageIcons() {
+  if (_privateByCharacter.size === 0) return;
+  // Ícones nos cards renderizados (harém geral, favoritos e coleções abertas).
+  for (const [characterId, messages] of _privateByCharacter) {
+    const card = document.getElementById(`harem-card-${characterId}`);
+    if (!card || card.querySelector('.harem-public-msg-icon')) continue;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'harem-public-msg-icon';
+    btn.title = `${messages.length} mensagem(ns) de hoje — clique para ver`;
+    btn.textContent = '💬';
+    btn.addEventListener('click', () => {
+      if ((_privateBubbleNext.get(characterId) || 0) >= messages.length) {
+        _privateBubbleNext.set(characterId, 0);
+      }
+      _showNextPrivateForCharacter(characterId);
+    });
+    card.appendChild(btn);
   }
-  _haremBubbleIndex = _haremBubbleIndex % unseen.length;
-  const next = unseen[_haremBubbleIndex];
-  _haremBubbleIndex += 1;
-  _showHaremMessageBubble({ ...next, _onDismiss: () => _rotateHaremMessageBubbles() });
+  // Ícone no header da coleção, à esquerda do badge de contagem.
+  const charToCollection = new Map();
+  for (const entry of userSessionData?.harem || []) {
+    if (entry?.character?.id && entry.collectionId) charToCollection.set(entry.character.id, entry.collectionId);
+  }
+  const byCollection = new Map();
+  for (const [characterId, messages] of _privateByCharacter) {
+    const colId = charToCollection.get(characterId);
+    if (!colId) continue;
+    if (!byCollection.has(colId)) byCollection.set(colId, []);
+    byCollection.get(colId).push(...messages.filter((m) => m.text));
+  }
+  for (const [colId, messages] of byCollection) {
+    _privateByCharacter.set(`__collection:${colId}`, messages);
+    const block = document.getElementById(`collection-block-${colId}`);
+    const summary = block?.querySelector('.harem-collection-summary');
+    const countBadge = summary?.querySelector('.harem-collection-count');
+    if (!summary || !countBadge || summary.querySelector('.harem-collection-msg-icon')) continue;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'harem-collection-msg-icon';
+    btn.title = `${messages.length} mensagem(ns) de personagens desta coleção — clique para ver`;
+    btn.textContent = '💬';
+    btn.addEventListener('click', () => {
+      const key = `__collection:${colId}`;
+      if ((_privateCollectionNext.get(key) || 0) >= messages.length) {
+        _privateCollectionNext.set(key, 0);
+      }
+      _showNextPrivateForCollection(key);
+    });
+    countBadge.insertAdjacentElement('beforebegin', btn);
+  }
+  // Disparo por visibilidade: uma vez por personagem por carregamento.
+  const showOnView = (characterId) => {
+    if (_privateShownOnView.has(characterId)) return;
+    _privateShownOnView.add(characterId);
+    _showNextPrivateForCharacter(characterId);
+  };
+  if (typeof IntersectionObserver !== 'undefined') {
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const id = entry.target.id.replace(/^harem-card-/, '');
+        io.unobserve(entry.target);
+        showOnView(id);
+      }
+    }, { rootMargin: '0px 0px 120px 0px' });
+    for (const characterId of _privateByCharacter.keys()) {
+      if (characterId.startsWith('__collection:')) continue;
+      const card = document.getElementById(`harem-card-${characterId}`);
+      if (card && !_privateObservedCards.has(card)) {
+        _privateObservedCards.add(card);
+        io.observe(card);
+      }
+    }
+  }
 }
 
 async function showHaremMessageBubbles() {
   _clearHaremBubbleTimers();
   if (!userSessionData?.isAdmin) return;
   await loadHaremMessagesTab();
-  _haremBubbleIndex = 0;
-  _rotateHaremMessageBubbles();
+  _privateByCharacter = new Map();
+  for (const m of _haremMessagesState.data) {
+    if (m.status !== 'DONE' || !m.text || !m.characterId) continue;
+    if (!_privateByCharacter.has(m.characterId)) _privateByCharacter.set(m.characterId, []);
+    _privateByCharacter.get(m.characterId).push(m);
+  }
+  // Não-vistas primeiro no ciclo de cada personagem.
+  for (const list of _privateByCharacter.values()) {
+    list.sort((a, b) => (a.seenAt ? 1 : 0) - (b.seenAt ? 1 : 0));
+  }
+  _setupPrivateMessageIcons();
 }
 
 function stopHaremMessageBubbles() {
@@ -11968,23 +12099,24 @@ function stopHaremMessageBubbles() {
   document.querySelectorAll('.harem-message-bubble').forEach((el) => el.remove());
 }
 
-/* Harém público: ícone 💬 no card com mensagem pública; clique cicla as mensagens. */
+/* Harém público: ícone 💬 no card com mensagem pública; clique cicla as mensagens
+   daquele personagem. O ciclo mostra cada mensagem uma vez e some; só o ícone
+   traz de volta (reinicia o ciclo). */
 let _publicHaremMessages = [];
-let _publicHaremMessageIndex = new Map();
-let _publicBubbleIndex = 0;
+let _publicHaremByCharacter = new Map();
+let _publicBubbleNext = new Map();
 
-function _publicBubbleMessages() {
-  return _publicHaremMessages.filter((m) => m.text);
-}
-
-function _rotatePublicHaremMessageBubbles() {
-  _clearHaremBubbleTimers();
-  const messages = _publicBubbleMessages();
-  if (messages.length === 0) return;
-  _publicBubbleIndex = _publicBubbleIndex % messages.length;
-  const next = messages[_publicBubbleIndex];
-  _publicBubbleIndex += 1;
-  _showHaremMessageBubble({ ...next, _public: true, _onDismiss: () => _rotatePublicHaremMessageBubbles() }, 'public-harem-card');
+function _showNextPublicForCharacter(characterId) {
+  const messages = (_publicHaremByCharacter.get(characterId) || []).filter((m) => m.text);
+  if (messages.length === 0) return false;
+  const idx = _publicBubbleNext.get(characterId) || 0;
+  if (idx >= messages.length) return false;
+  _publicBubbleNext.set(characterId, idx + 1);
+  _showHaremMessageBubble(
+    { ...messages[idx], _public: true, _onDismiss: () => _showNextPublicForCharacter(characterId) },
+    'public-harem-card'
+  );
+  return true;
 }
 
 function stopPublicHaremMessageBubbles() {
@@ -11998,12 +12130,13 @@ async function loadPublicMessageIcons() {
     const res = await Api.get(`/api/web/harem-messages/public?publicId=${encodeURIComponent(userPublicId)}`);
     if (!res?.success) return;
     _publicHaremMessages = Array.isArray(res.data) ? res.data : [];
-    const byCharacter = new Map();
+    _publicHaremByCharacter = new Map();
     for (const m of _publicHaremMessages) {
-      if (!byCharacter.has(m.characterId)) byCharacter.set(m.characterId, []);
-      byCharacter.get(m.characterId).push(m);
+      if (!m.text) continue;
+      if (!_publicHaremByCharacter.has(m.characterId)) _publicHaremByCharacter.set(m.characterId, []);
+      _publicHaremByCharacter.get(m.characterId).push(m);
     }
-    for (const [characterId, messages] of byCharacter) {
+    for (const [characterId, messages] of _publicHaremByCharacter) {
       const card = document.getElementById(`public-harem-card-${characterId}`);
       if (!card || card.querySelector('.harem-public-msg-icon')) continue;
       const btn = document.createElement('button');
@@ -12012,17 +12145,41 @@ async function loadPublicMessageIcons() {
       btn.title = `${messages.length} mensagem(ns) pública(s) de hoje — clique para ver`;
       btn.textContent = '💬';
       btn.addEventListener('click', () => {
-        const idx = (_publicHaremMessageIndex.get(characterId) || 0) % messages.length;
-        _publicHaremMessageIndex.set(characterId, idx + 1);
-        const clicked = messages[idx];
-        const flatIdx = _publicBubbleMessages().findIndex((m) => m.id === clicked.id);
-        if (flatIdx >= 0) _publicBubbleIndex = flatIdx + 1;
-        _showHaremMessageBubble({ ...clicked, _public: true, _onDismiss: () => _rotatePublicHaremMessageBubbles() }, 'public-harem-card');
+        if ((_publicBubbleNext.get(characterId) || 0) >= messages.length) {
+          _publicBubbleNext.set(characterId, 0);
+        }
+        _showNextPublicForCharacter(characterId);
       });
       card.appendChild(btn);
     }
-    _publicBubbleIndex = 0;
-    _rotatePublicHaremMessageBubbles();
+    // Exibe o ciclo de cada personagem quando o card entra na viewport
+    // (no load ele ainda está abaixo da dobra e some antes de rolar até lá).
+    // Uma vez por personagem por carregamento; depois disso, só o ícone 💬 traz de volta.
+    const shownOnView = new Set();
+    const showOnView = (characterId) => {
+      if (shownOnView.has(characterId)) return;
+      shownOnView.add(characterId);
+      _showNextPublicForCharacter(characterId);
+    };
+    if (typeof IntersectionObserver !== 'undefined') {
+      const io = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = entry.target.id.replace(/^public-harem-card-/, '');
+          io.unobserve(entry.target);
+          showOnView(id);
+        }
+      }, { rootMargin: '0px 0px 120px 0px' });
+      for (const characterId of _publicHaremByCharacter.keys()) {
+        const card = document.getElementById(`public-harem-card-${characterId}`);
+        if (card) io.observe(card);
+      }
+    } else {
+      const firstId = [..._publicHaremByCharacter.keys()].find(
+        (id) => document.getElementById(`public-harem-card-${id}`)
+      );
+      if (firstId) showOnView(firstId);
+    }
   } catch (_) { /* harém público sem mensagens: nada a exibir */ }
 }
 

@@ -3173,6 +3173,18 @@ body.dark-mode .harem-hosting-badge.inactive-mode {
   white-space: nowrap;
 }
 
+.harem-collection-msg-icon {
+  border: 2px solid #111827;
+  border-radius: 50%;
+  background: #fffbe6;
+  width: 26px;
+  height: 26px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 rgba(17, 24, 39, 0.85);
+}
+.harem-collection-msg-icon:hover { transform: scale(1.1) rotate(-4deg); }
 .harem-collection-count {
   background: #3b82f6;
   color: #fff;
@@ -5056,14 +5068,14 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 
 /* Mensagens do harém: speech bubble retro/comics flutuante */
 /* > .harem-message-bubble: especificidade acima de .waifu-card.soulmate-card > * (senão cai no fluxo flex) */
-.waifu-card > .harem-message-bubble {
-  position: absolute;
-  /* Canto superior direito, por cima da arte — 100% dentro do card (transbordar
-     perdia para o card vizinho no flex do grid). */
-  top: 8px;
-  right: 6px;
-  z-index: 30;
-  width: min(240px, calc(100% - 12px));
+.harem-message-bubble {
+  position: fixed !important;
+  /* Posição (left/bottom) é calculada em JS a partir do rect do card:
+     centro horizontal do card, base no topo dele — fora do card. */
+  bottom: 100%;
+  left: 50%;
+  z-index: 9999;
+  width: min(300px, 92vw);
   background: #fffbe6;
   color: #1f2937;
   border: 2.5px solid #111827;
@@ -5078,7 +5090,7 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 .harem-message-bubble-tail {
   position: absolute;
   bottom: -9px;
-  left: 20px;
+  left: 50%;
   width: 14px;
   height: 14px;
   background: #fffbe6;
@@ -5098,10 +5110,13 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
   color: #111827;
 }
 @keyframes harem-bubble-float {
-  0%, 100% { transform: translateY(0) rotate(-1deg); }
-  50% { transform: translateY(-4px) rotate(1deg); }
+  0%, 100% { transform: translateX(-50%) translateY(0) rotate(-1deg); }
+  50% { transform: translateX(-50%) translateY(-4px) rotate(1deg); }
 }
 .waifu-card { position: relative; }
+/* Bubble flutuante transborda o card: libera o overflow só quando há bubble
+   (a .card-img-wrapper já tem overflow:hidden próprio p/ a arte). */
+.waifu-card:has(> .harem-message-bubble) { overflow: visible !important; z-index: 50; }
 .harem-message-bubble-text { overflow-wrap: anywhere; word-break: break-word; }
 .harem-message-item {
   border: 2px solid var(--border-retro);
@@ -5140,10 +5155,3 @@ body.dark-mode .btn-retro.btn-donation[disabled] {
 .harem-message-public-toggle.is-active { background: #ec4899; color: #fff; border-color: #be185d; }
 .harem-message-public { font-size: 11px; font-weight: 800; color: #059669; text-transform: uppercase; letter-spacing: 0.5px; }
 
-.harem-message-bubble-audio {
-  position: absolute; top: 4px; left: 6px; z-index: 2;
-  border: none; background: none; cursor: pointer; font-size: 12px; padding: 2px;
-}
-.harem-message-bubble.has-audio {
-  padding-left: 26px;
-}
