@@ -1794,6 +1794,7 @@
                 <span style="font-size: 12px; color: var(--text-muted);">Seu Saldo: <b id="offer-user-zinthos-balance" style="color: #10b981;">0</b> Zinthos</span>
               </div>
               <div class="form-group" style="margin-bottom: 8px;">
+                <button type="button" id="offer-zinthos-divorce-ref" style="display: none; margin-bottom: 8px; padding: 0; border: none; background: none; font: inherit; font-weight: 700; font-size: 13px; color: var(--text-main); cursor: pointer; text-align: left; text-decoration: underline dotted; text-underline-offset: 3px;" title="Clique para preencher com o valor do divórcio + 10%" onclick="setOfferZinthosFromDivorce()"></button>
                 <label class="retro-label">Quantidade de Zinthos que o destinatário irá receber:</label>
                 <div style="display: flex; gap: 8px; align-items: center;">
                   <input type="number" id="offer-zinthos-input" class="retro-input" min="0" step="1" value="0" placeholder="0" oninput="window.updateOfferZinthosSpreadNote && window.updateOfferZinthosSpreadNote()">
@@ -1807,6 +1808,10 @@
                 <button type="button" class="btn-retro btn-sm" onclick="addOfferZinthos(500)">+500</button>
                 <button type="button" class="btn-retro btn-sm" onclick="addOfferZinthos(1000)">+1.000</button>
                 <button type="button" class="btn-retro btn-sm" onclick="addOfferZinthos(5000)">+5.000</button>
+                <button type="button" class="btn-retro btn-sm" onclick="addOfferZinthosPercent(10)">+10%</button>
+                <button type="button" class="btn-retro btn-sm" onclick="addOfferZinthosPercent(20)">+20%</button>
+                <button type="button" class="btn-retro btn-sm" onclick="addOfferZinthosPercent(50)">+50%</button>
+                <button type="button" class="btn-retro btn-sm" onclick="addOfferZinthosPercent(100)">+100%</button>
               </div>
             </div>
           </div>
@@ -2882,7 +2887,7 @@
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
   <script src="/js/suggestion-modal.js?v=20261230-harem-messages"></script>
-  <script src="/js/user.js?v=20261230-bubble-private"></script>
+  <script src="/js/user.js?v=20261230-divorcio-oferta"></script>
   <script src="/js/shop.js?v=20261227-border-preview"></script>
   <script src="/js/chat.js?v=20261227-badge-comunidade"></script>
 </body>

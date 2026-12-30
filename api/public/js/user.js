@@ -6939,12 +6939,6 @@ function createMyListingCard(listing) {
 
   const listingAge = formatListingAge(listing.createdAt);
   const ageHtml = listingAge ? listingAge.html : '';
-  const divorcePrice = Number(listing.divorcePrice);
-  const divorceHtml = Number.isFinite(divorcePrice) && divorcePrice > 0
-    ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;" title="Quanto o vendedor receberia ao divorciar, a 100% (sem o limite diário de divórcios dele)">
-        💔 Divórcio (referência 100%): <strong style="color: var(--text-main);">${divorcePrice.toLocaleString('pt-BR')} Zinthos</strong> · 🔑 ${keys}
-      </div>`
-    : '';
 
 
   card.innerHTML = `
@@ -6960,7 +6954,6 @@ function createMyListingCard(listing) {
       <div class="card-name">${escapeHtml(char.name)}</div>
       <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
       ${ageHtml}
-      ${divorceHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 6px 0; border: var(--border-retro);">
         <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
       </div>
@@ -7654,12 +7647,6 @@ function createMarketListingCard(listing) {
 
   const listingAge = formatListingAge(listing.createdAt);
   const ageHtml = listingAge ? listingAge.html : '';
-  const divorcePrice = Number(listing.divorcePrice);
-  const divorceHtml = Number.isFinite(divorcePrice) && divorcePrice > 0
-    ? `<div style="font-size: 12px; color: var(--text-muted); margin-top: 6px;" title="Quanto o vendedor receberia ao divorciar, a 100% (sem o limite diário de divórcios dele)">
-        💔 Divórcio (referência 100%): <strong style="color: var(--text-main);">${divorcePrice.toLocaleString('pt-BR')} Zinthos</strong> · 🔑 ${keys}
-      </div>`
-    : '';
 
 
   card.innerHTML = `
@@ -7679,7 +7666,6 @@ function createMarketListingCard(listing) {
         <i class="fas fa-user-tag"></i> Vendedor: <strong>${escapeHtml(sellerName)}</strong>
       </div>
       ${ageHtml}
-      ${divorceHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 8px 0; border: var(--border-retro); word-break: break-word;">
         <strong style="color: #f59e0b;"><i class="fas fa-search"></i> Procura:</strong> ${escapeHtml(listing.interest)}
       </div>
@@ -8036,6 +8022,24 @@ async function openOfferModal(listingId, characterName, imageUrl, interest) {
   if (zInput) zInput.value = '0';
   if (typeof updateOfferZinthosSpreadNote === 'function') {
     updateOfferZinthosSpreadNote();
+  }
+  // Divórcio de referência: label clicável na aba Zinthos (preenche com +10%).
+  // Sem preço válido (mítico/legado/anúncio fora do mapa), fica oculta.
+  const divorceRefEl = document.getElementById('offer-zinthos-divorce-ref');
+  if (divorceRefEl) {
+    const divorcePrice = Number((marketListingsMap.get(listingId) || {}).divorcePrice);
+    if (Number.isFinite(divorcePrice) && divorcePrice > 0) {
+      const formattedDivorce = divorcePrice.toLocaleString('pt-BR');
+      divorceRefEl.dataset.divorcePrice = String(divorcePrice);
+      divorceRefEl.textContent = `💔 Valor do Divórcio: ${formattedDivorce} Zinthos`;
+      divorceRefEl.setAttribute('aria-label', `Valor do Divórcio: ${formattedDivorce} Zinthos. Clique para preencher com o valor do divórcio mais 10%`);
+      divorceRefEl.style.display = 'inline-block';
+    } else {
+      delete divorceRefEl.dataset.divorcePrice;
+      divorceRefEl.textContent = '';
+      divorceRefEl.removeAttribute('aria-label');
+      divorceRefEl.style.display = 'none';
+    }
   }
   const balanceEl = document.getElementById('offer-user-zinthos-balance');
   if (balanceEl) {
@@ -9105,16 +9109,44 @@ function setOfferZinthosZero() {
 }
 window.setOfferZinthosZero = setOfferZinthosZero;
 
+function clampOfferZinthosValue(value) {
+  const maxGross = getActiveBuyerKakera();
+  const maxReceivable = Math.max(0, Math.floor(maxGross * 0.95));
+  return Math.max(0, Math.min(maxReceivable, Math.round(value)));
+}
+
 function addOfferZinthos(amount) {
   const input = document.getElementById('offer-zinthos-input');
   if (!input) return;
   const current = parseInt(input.value, 10) || 0;
-  const maxGross = getActiveBuyerKakera();
-  const maxReceivable = Math.max(0, Math.floor(maxGross * 0.95));
-  input.value = Math.max(0, Math.min(maxReceivable, current + amount));
+  input.value = clampOfferZinthosValue(current + (Number(amount) || 0));
   updateOfferZinthosSpreadNote();
 }
 window.addOfferZinthos = addOfferZinthos;
+
+// Aumenta o valor digitado na proporção pedida (10/20/50/100%); 0 permanece 0.
+function addOfferZinthosPercent(percent) {
+  const input = document.getElementById('offer-zinthos-input');
+  if (!input) return;
+  const pct = Number(percent);
+  if (!Number.isFinite(pct) || pct <= 0) return;
+  const current = parseInt(input.value, 10) || 0;
+  input.value = clampOfferZinthosValue(current * (1 + pct / 100));
+  updateOfferZinthosSpreadNote();
+}
+window.addOfferZinthosPercent = addOfferZinthosPercent;
+
+// Preenche o campo com o valor de divórcio da referência + 10%.
+function setOfferZinthosFromDivorce() {
+  const refEl = document.getElementById('offer-zinthos-divorce-ref');
+  const input = document.getElementById('offer-zinthos-input');
+  if (!input) return;
+  const divorcePrice = Number(refEl?.dataset?.divorcePrice);
+  if (!Number.isFinite(divorcePrice) || divorcePrice <= 0) return;
+  input.value = clampOfferZinthosValue(divorcePrice * 1.1);
+  updateOfferZinthosSpreadNote();
+}
+window.setOfferZinthosFromDivorce = setOfferZinthosFromDivorce;
 
 // Cobiçar personagem casado
 async function covetCharacter(characterId, btn, event) {
