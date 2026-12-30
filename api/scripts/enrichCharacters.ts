@@ -77,6 +77,7 @@ interface CliOptions {
   onlyDescription: boolean;
   onlyGender: boolean;
   onlyPersonality: boolean;
+  forcePersonality: boolean;
   includeShort: boolean;
   limit: number;
   offset: number;
@@ -121,6 +122,7 @@ Escopo e filtros:
   --id=LIST               Processa apenas IDs específicos separados por vírgula
   --only-description      Atualiza apenas descrições genéricas/vazias
   --only-personality      Preenche apenas personality (inclui míticos; sem personalidade não envia mensagens no harém)
+  --force-personality     Com --only-personality: ignora checkpoint de outros modos e processa todo personagem sem personality
   --only-gender           Atualiza apenas gênero OTHER
   --include-short         Inclui descrições curtas (< 45 chars) além do template genérico
   --limit=N               Limite máximo de personagens nesta execução (0 = sem limite)
@@ -176,6 +178,7 @@ function parseCli(): CliOptions {
   const onlyDescription = hasFlag(args, '--only-description');
   const onlyGender = hasFlag(args, '--only-gender');
   const onlyPersonality = hasFlag(args, '--only-personality');
+  const forcePersonality = hasFlag(args, '--force-personality');
 
   if ((onlyDescription ? 1 : 0) + (onlyGender ? 1 : 0) + (onlyPersonality ? 1 : 0) > 1) {
     throw new Error('Combine no máximo um de --only-description, --only-gender e --only-personality.');
@@ -210,6 +213,7 @@ function parseCli(): CliOptions {
     onlyDescription,
     onlyGender,
     onlyPersonality,
+    forcePersonality,
     includeShort: hasFlag(args, '--include-short'),
     limit: Math.max(0, Number(getArgValue(args, '--limit') || 0)),
     offset: Math.max(0, Number(getArgValue(args, '--offset') || 0)),
@@ -973,9 +977,11 @@ async function fetchCandidates(
   `);
 
   const skipStatuses = new Set<EntryStatus>(
-    opts.apply
-      ? ['updated', 'unchanged', 'skipped_low_confidence']
-      : ['updated', 'dry_run', 'unchanged', 'skipped_low_confidence']
+    opts.forcePersonality
+      ? []
+      : opts.apply
+        ? ['updated', 'unchanged', 'skipped_low_confidence']
+        : ['updated', 'dry_run', 'unchanged', 'skipped_low_confidence']
   );
 
   const filtered = opts.resume
