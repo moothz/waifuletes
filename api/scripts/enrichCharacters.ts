@@ -1052,16 +1052,27 @@ async function run(): Promise<void> {
   }
 
   if (opts.onlyPersonality) {
-    const cleaned = await prisma.character.updateMany({
-      where: { personality: { not: null }, OR: [
-        { personality: { startsWith: 'Não é possível' } },
-        { personality: { startsWith: 'Não há' } },
-        { personality: { startsWith: 'Infelizmente' } },
-        { personality: { startsWith: 'Não se sabe' } },
-      ] },
-      data: { personality: null },
-    });
-    if (cleaned.count > 0) console.log(`🧹 Limpeza prévia: ${cleaned.count} personalidade(s) meta-resposta zerada(s).`);
+    const metaWhere = {
+      personality: { not: null },
+      OR: [
+        { personality: { startsWith: 'Não é possível', mode: 'insensitive' as const } },
+        { personality: { startsWith: 'Não há', mode: 'insensitive' as const } },
+        { personality: { startsWith: 'Infelizmente', mode: 'insensitive' as const } },
+        { personality: { startsWith: 'Não foram', mode: 'insensitive' as const } },
+        { personality: { startsWith: 'Não se sabe', mode: 'insensitive' as const } },
+        { personality: { startsWith: 'Sem informações', mode: 'insensitive' as const } },
+      ],
+    };
+    if (opts.apply) {
+      const cleaned = await prisma.character.updateMany({
+        where: metaWhere,
+        data: { personality: null },
+      });
+      if (cleaned.count > 0) console.log(`🧹 Limpeza prévia: ${cleaned.count} personalidade(s) meta-resposta zerada(s).`);
+    } else {
+      const wouldClean = await prisma.character.count({ where: metaWhere });
+      if (wouldClean > 0) console.log(`🧪 [DRY-RUN] Limpeza prévia zeraria ${wouldClean} personalidade(s) meta-resposta (use --apply para gravar).`);
+    }
   }
 
   const checkpointMap = loadCheckpointMap(opts.checkpointPath);

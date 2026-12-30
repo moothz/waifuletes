@@ -85,7 +85,7 @@ function pickWeighted<T extends { characterId: string }>(
  * Seleção pura: elegíveis = favorita OU mítica OU keys > 2 (soulmate é
  * subconjunto de keys >= SOULMATE_KEYS_REQUIRED ou linha em `soulmates`).
  * Um personagem vale para um balde só: mítico > soulmate > favorita > aleatória.
- * Sem personalidade não entra; sem repetir nos últimos 3 ciclos. Aléatoria
+ * Sem personalidade nem descrição não entra; sem repetir nos últimos 3 ciclos. Aleatória
  * preenche até o teto diário.
  */
 export function selectHaremMessagePicks(
@@ -208,7 +208,7 @@ export class HaremMessageService {
         const text = cleanLlmText(String(json?.choices?.[0]?.message?.content ?? ''));
         if (text.length < 8 || text.length > 300) throw new Error('LLM text out of bounds');
         // Nunca citar saldo: nem "kakera" (use zínthos, sem número) nem números de moeda.
-        if (/\d[\d.,]*\s*(kakera|kakeras|zínthos|zinthos|zínthos)/i.test(text) || /\bkakera/i.test(text)) {
+        if (/\d[\d.,]*\s*(kakeras?|z[íi]nthos?)/i.test(text) || /\bkakera/i.test(text)) {
           throw new Error('LLM cited kakera/amount');
         }
         return { text, model: provider.model };
@@ -380,11 +380,12 @@ export class HaremMessageService {
         }),
       ]);
       if (!user || !entry) throw new Error('user/entry missing');
-      const voiceSource = (entry.character?.personality || '').trim() || (entry.character?.description || '').trim().slice(0, 240);
-      if (!user || !voiceSource) throw new Error('personality/description missing');
+      const trimmedPersonality = (entry.character?.personality || '').trim();
+      const voiceSource = trimmedPersonality || (entry.character?.description || '').trim().slice(0, 240);
+      if (!voiceSource) throw new Error('personality/description missing');
       const char = entry.character;
       const isSoulmate = entry.keys >= config.SOULMATE_KEYS_REQUIRED;
-      const system = `Você é ${char.name} (${char.series}), raridade ${char.baseRarity}${char.isMythic ? ', versão mítica criada por um fã' : ''}. ${char.personality ? `Personalidade: ${char.personality}.` : `Descrição (use como base de voz e traços): ${voiceSource}.`} Escreva UMA frase curta, preferencialmente abaixo de 200 caracteres e no máximo 300, em português, na primeira pessoa, com a voz e os tiques. Seja direto: sem enrolação, sem repetir o mesmo gancho. Só mencione riqueza se a personalidade for explicitamente obcecada por dinheiro/riqueza (ex.: reis, gananciosos, ambiciosos) — e nesse caso diga apenas "zínthos", sem número. Nunca use a palavra "kakera", nunca cite saldo, valores ou números de moeda. Sem aspas, sem nome de personagem falando, sem hashtags.`;
+      const system = `Você é ${char.name} (${char.series}), raridade ${char.baseRarity}${char.isMythic ? ', versão mítica criada por um fã' : ''}. ${trimmedPersonality ? `Personalidade: ${trimmedPersonality}.` : `Descrição (use como base de voz e traços): ${voiceSource}.`} Escreva UMA frase curta, preferencialmente abaixo de 200 caracteres e no máximo 300, em português, na primeira pessoa, com a voz e os tiques. Seja direto: sem enrolação, sem repetir o mesmo gancho. Só mencione riqueza se a personalidade for explicitamente obcecada por dinheiro/riqueza (ex.: reis, gananciosos, ambiciosos) — e nesse caso diga apenas "zínthos", sem número. Nunca use a palavra "kakera", nunca cite saldo, valores ou números de moeda. Sem aspas, sem nome de personagem falando, sem hashtags.`;
       const dossier = await this.fetchDossier(userId).catch(() => null);
       const dossierLine = dossier?.facts.length
         ? ` O que você sabe dele (dossiê, use com leveza, no máximo um detalhe): ${dossier.facts.join(' | ')}.`
