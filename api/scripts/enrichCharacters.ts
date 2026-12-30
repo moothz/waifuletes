@@ -77,6 +77,7 @@ interface CliOptions {
   onlyDescription: boolean;
   onlyGender: boolean;
   onlyPersonality: boolean;
+  forcePersonality: boolean;
   includeShort: boolean;
   limit: number;
   offset: number;
@@ -121,6 +122,7 @@ Escopo e filtros:
   --id=LIST               Processa apenas IDs específicos separados por vírgula
   --only-description      Atualiza apenas descrições genéricas/vazias
   --only-personality      Preenche apenas personality (inclui míticos; sem personalidade não envia mensagens no harém)
+  --force-personality     Com --only-personality: ignora checkpoint de outros modos e processa todo personagem sem personality
   --only-gender           Atualiza apenas gênero OTHER
   --include-short         Inclui descrições curtas (< 45 chars) além do template genérico
   --limit=N               Limite máximo de personagens nesta execução (0 = sem limite)
@@ -176,6 +178,7 @@ function parseCli(): CliOptions {
   const onlyDescription = hasFlag(args, '--only-description');
   const onlyGender = hasFlag(args, '--only-gender');
   const onlyPersonality = hasFlag(args, '--only-personality');
+  const forcePersonality = hasFlag(args, '--force-personality');
 
   if ((onlyDescription ? 1 : 0) + (onlyGender ? 1 : 0) + (onlyPersonality ? 1 : 0) > 1) {
     throw new Error('Combine no máximo um de --only-description, --only-gender e --only-personality.');
@@ -210,6 +213,7 @@ function parseCli(): CliOptions {
     onlyDescription,
     onlyGender,
     onlyPersonality,
+    forcePersonality,
     includeShort: hasFlag(args, '--include-short'),
     limit: Math.max(0, Number(getArgValue(args, '--limit') || 0)),
     offset: Math.max(0, Number(getArgValue(args, '--offset') || 0)),
@@ -673,7 +677,10 @@ function validateAndNormalizeOutput(
   let personality: string | null = null;
   if (needsPersonality && typeof parsed.personality === 'string') {
     const p = parsed.personality.replace(/\*\*/g, '').replace(/__/g, '').replace(/\s+/g, ' ').trim();
-    if (p.length > 0) {
+    // Meta-resposta do LLM ("não é possível determinar...") não é personalidade: vira null.
+    if (/^(não é possível|não há|infelizmente|não foram|não se sabe|sem informações)/i.test(p)) {
+      personality = null;
+    } else if (p.length > 0) {
       if (p.length < 20) return { ok: false, error: `Personalidade curta demais (${p.length} chars)` };
       if (p.length > 360) return { ok: false, error: `Personalidade longa demais (${p.length} chars)` };
       personality = p;
@@ -973,9 +980,11 @@ async function fetchCandidates(
   `);
 
   const skipStatuses = new Set<EntryStatus>(
-    opts.apply
-      ? ['updated', 'unchanged', 'skipped_low_confidence']
-      : ['updated', 'dry_run', 'unchanged', 'skipped_low_confidence']
+    opts.forcePersonality
+      ? []
+      : opts.apply
+        ? ['updated', 'unchanged', 'skipped_low_confidence']
+        : ['updated', 'dry_run', 'unchanged', 'skipped_low_confidence']
   );
 
   const filtered = opts.resume
@@ -1040,6 +1049,19 @@ async function run(): Promise<void> {
   } catch (err: any) {
     console.error(`❌ Não foi possível conectar ao LLM em ${opts.llmUrl}/models: ${err?.message || err}`);
     process.exit(1);
+  }
+
+  if (opts.onlyPersonality) {
+    const cleaned = await prisma.character.updateMany({
+      where: { personality: { not: null }, OR: [
+        { personality: { startsWith: 'Não é possível' } },
+        { personality: { startsWith: 'Não há' } },
+        { personality: { startsWith: 'Infelizmente' } },
+        { personality: { startsWith: 'Não se sabe' } },
+      ] },
+      data: { personality: null },
+    });
+    if (cleaned.count > 0) console.log(`🧹 Limpeza prévia: ${cleaned.count} personalidade(s) meta-resposta zerada(s).`);
   }
 
   const checkpointMap = loadCheckpointMap(opts.checkpointPath);

@@ -7,7 +7,7 @@ export const HAREM_MESSAGES_PER_DAY = 8;
 export const HAREM_MESSAGES_PROMPT_VERSION = 1;
 export const HAREM_MESSAGE_RETRY_DELAYS_MIN = [5, 15, 45];
 export const HAREM_MESSAGE_MAX_RETRIES = 3;
-export const HAREM_MESSAGE_MAX_TOKENS = 90;
+export const HAREM_MESSAGE_MAX_TOKENS = 160;
 
 const RARITY_WEIGHT: Record<Rarity, number> = {
   LEGENDARY: 5,
@@ -34,6 +34,7 @@ export interface PickInput {
   isFavorite: boolean;
   isMythic: boolean;
   personality: string | null;
+  description?: string | null;
 }
 
 /** Data (UTC midnight) do ciclo diário: vira às 07:00 UTC (04:00 BRT). */
@@ -105,7 +106,7 @@ export function selectHaremMessagePicks(
     RANDOM: [],
   };
   for (const input of inputs) {
-    if (!input.personality || !input.personality.trim()) continue;
+    if ((!input.personality || !input.personality.trim()) && (!input.description || !input.description.trim())) continue;
     if (opts.recentCharacterIds.has(input.characterId)) continue;
     let bucket: HaremMessageBucket | null = null;
     if (input.isMythic) bucket = 'MYTHIC';
@@ -205,7 +206,7 @@ export class HaremMessageService {
         if (!res.ok) throw new Error(`LLM HTTP ${res.status}`);
         const json: any = await res.json();
         const text = cleanLlmText(String(json?.choices?.[0]?.message?.content ?? ''));
-        if (text.length < 8 || text.length > 400) throw new Error('LLM text out of bounds');
+        if (text.length < 8 || text.length > 300) throw new Error('LLM text out of bounds');
         return { text, model: provider.model };
       } catch (err) {
         lastError = err;
@@ -230,7 +231,7 @@ export class HaremMessageService {
           select: {
             keys: true,
             isFavorite: true,
-            character: { select: { id: true, baseRarity: true, isMythic: true, personality: true } },
+            character: { select: { id: true, baseRarity: true, isMythic: true, personality: true, description: true } },
           },
         }),
         // Míticos podem ter keys=1: entram mesmo fora do filtro acima.
@@ -239,7 +240,7 @@ export class HaremMessageService {
           select: {
             keys: true,
             isFavorite: true,
-            character: { select: { id: true, baseRarity: true, isMythic: true, personality: true } },
+            character: { select: { id: true, baseRarity: true, isMythic: true, personality: true, description: true } },
           },
         }),
         this.prisma.soulmate.findMany({ where: { userId }, select: { characterId: true } }),
@@ -272,6 +273,7 @@ export class HaremMessageService {
           isFavorite: entry.isFavorite,
           isMythic: entry.character.isMythic,
           personality: entry.character.personality,
+          description: entry.character.description,
         });
       }
       const affinity = new Map<string, number>();
@@ -373,15 +375,16 @@ export class HaremMessageService {
           },
         }),
       ]);
-      if (!user || !entry?.character?.personality) throw new Error('personality missing');
+      const voiceSource = (entry?.character?.personality || '').trim() || (entry?.character?.description || '').trim().slice(0, 240);
+      if (!user || !voiceSource) throw new Error('personality/description missing');
       const char = entry.character;
       const isSoulmate = entry.keys >= config.SOULMATE_KEYS_REQUIRED;
-      const system = `Você é ${char.name} (${char.series}), raridade ${char.baseRarity}${char.isMythic ? ', versão mítica criada por um fã' : ''}. Personalidade: ${char.personality}. Escreva 1 a 2 frases curtas (máx. 280 caracteres) em português, na primeira pessoa, com a voz e os tiques da personalidade. Sem aspas, sem nome de personagem falando, sem hashtags.`;
+      const system = `Você é ${char.name} (${char.series}), raridade ${char.baseRarity}${char.isMythic ? ', versão mítica criada por um fã' : ''}. ${char.personality ? `Personalidade: ${char.personality}.` : `Descrição (use como base de voz e traços): ${voiceSource}.`} Escreva UMA frase curta, preferencialmente abaixo de 200 caracteres e no máximo 300, em português, na primeira pessoa, com a voz e os tiques. Seja direto: sem enrolação, sem repetir o mesmo gancho. Só mencione riqueza/dinheiro se fizer sentido para a personalidade (personagens gananciosos, ricos ou ambiciosos) — e nesse caso chame de "zínthos", nunca "kakera". Nunca cite valores de kakera/zínthos como dado bruto. Sem aspas, sem nome de personagem falando, sem hashtags.`;
       const dossier = await this.fetchDossier(userId).catch(() => null);
       const dossierLine = dossier?.facts.length
         ? ` O que você sabe dele (dossiê, use com leveza, no máximo um detalhe): ${dossier.facts.join(' | ')}.`
         : '';
-      const prompt = `Escreva uma mensagem curta para ${dossier?.displayName || user.name || 'seu dono'} hoje. Contexto: ele tem ${user.kakera ?? 0} kakera; ${char.name} tem ${entry.keys} chaves no harém${entry.isFavorite ? ', é favorita dele' : ''}${isSoulmate ? ', é soulmate dele' : ''}.${dossierLine}`;
+      const prompt = `Escreva uma frase curta para ${dossier?.displayName || user.name || 'seu dono'} hoje. Contexto (não cite números de kakera): ${char.name} tem ${entry.keys} chaves no harém${entry.isFavorite ? ', é favorita dele' : ''}${isSoulmate ? ', é soulmate dele' : ''}.${dossierLine}`;
       const { text, model } = await this.callLlm(prompt, system);
       await this.prisma.haremMessage.update({
         where: { id: row.id },

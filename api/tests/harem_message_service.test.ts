@@ -40,6 +40,14 @@ describe('selectHaremMessagePicks', () => {
     expect(picks).toHaveLength(0);
   });
 
+  it('sem personality mas com description entra (fallback de voz)', () => {
+    const picks = selectHaremMessagePicks(
+      [{ characterId: 'd1', ...base, personality: null, description: 'Lutadora calma e leal.', isFavorite: true }],
+      opts()
+    );
+    expect(picks).toHaveLength(1);
+  });
+
   it('mítica com keys=1 entra no balde MYTHIC', () => {
     const picks = selectHaremMessagePicks([{ characterId: 'm1', ...base, isMythic: true, keys: 1 }], opts());
     expect(picks).toEqual([expect.objectContaining({ characterId: 'm1', bucket: 'MYTHIC' })]);
