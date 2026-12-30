@@ -375,7 +375,8 @@ export class HaremMessageService {
           },
         }),
       ]);
-      const voiceSource = (entry?.character?.personality || '').trim() || (entry?.character?.description || '').trim().slice(0, 240);
+      if (!user || !entry) throw new Error('user/entry missing');
+      const voiceSource = (entry.character?.personality || '').trim() || (entry.character?.description || '').trim().slice(0, 240);
       if (!user || !voiceSource) throw new Error('personality/description missing');
       const char = entry.character;
       const isSoulmate = entry.keys >= config.SOULMATE_KEYS_REQUIRED;
