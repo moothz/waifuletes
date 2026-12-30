@@ -110,6 +110,8 @@ export class HaremService {
         claimedInGroup: e.claimedInGroup,
         keys: e.keys,
         isFavorite: e.isFavorite,
+        isHighlighted: e.isHighlighted,
+        collectionOrder: e.collectionOrder,
         isLocked: e.isLocked,
         note: e.note,
         collectionId: e.collectionId || null,

@@ -200,6 +200,10 @@ model HaremEntry {
   claimedInGroup String
   keys           Int             @default(1)
   isFavorite     Boolean         @default(false)
+  /// Destaque dentro da pasta atual (independente do favorito global do harém)
+  isHighlighted  Boolean         @default(false) @map("is_highlighted")
+  /// Posição manual dentro da pasta atual (0 = sem ordenação manual); reseta ao trocar de pasta
+  collectionOrder Int            @default(0) @map("collection_order")
   isLocked       Boolean         @default(false) @map("is_locked")
   note           String?
   collectionId     String?         @map("collection_id")

@@ -2063,6 +2063,7 @@ function createPrivateHaremCard(entry, options = {}) {
         ${rarityBadgeHtml}
         ${entry.keys ? `<div class="badge-keys"><span>🔑</span> <span>${entry.keys}</span></div>` : ''}
         ${entry.isFavorite ? `<div class="badge-married" style="background: #ec4899; color: white; top: 8px; right: ${entry.keys ? '56px' : '8px'};">💖</div>` : ''}
+        ${entry.isHighlighted && entry.collectionId ? `<div class="badge-highlighted" title="💫 Em destaque nesta pasta">💫</div>` : ''}
         ${unseenCovets > 0 ? `<div class="badge-covets" data-action="open-covets" title="${unseenCovets} jogador(es) interessados">👀 ${unseenCovets}</div>` : ''}
         ${unseenCovets === 0 && activeCovetsForBadge > 0 ? `<div class="badge-covets badge-covets-seen" data-action="open-covets" title="${activeCovetsForBadge} cobiçada(s) já vista(s) pelo dono">👀 ${activeCovetsForBadge}</div>` : ''}
         ${colBadgeHtml}
@@ -2103,7 +2104,79 @@ function createPrivateHaremCard(entry, options = {}) {
     initCardSlideshow(card, imgEl, char.imageUrls, Boolean(entry.pinnedPhoto));
   }
 
+  if (options.collectionContext && entry.collectionId) {
+    enableCollectionCardDrag(card, char.id, entry.collectionId);
+  }
+
   return card;
+}
+
+function enableCollectionCardDrag(card, characterId, collectionId) {
+  card.dataset.characterId = characterId;
+  card.dataset.collectionId = collectionId;
+  const wrapper = card.querySelector('.card-img-wrapper');
+  if (!wrapper) return;
+  wrapper.draggable = true;
+  wrapper.title = `${wrapper.title || ''} Arraste para reordenar na pasta`.trim();
+  wrapper.addEventListener('dragstart', (event) => {
+    event.dataTransfer.setData('text/plain', JSON.stringify({ characterId, collectionId }));
+    event.dataTransfer.effectAllowed = 'move';
+    card.classList.add('dragging');
+  });
+  wrapper.addEventListener('dragend', () => card.classList.remove('dragging'));
+  card.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    card.classList.add('drop-target');
+  });
+  card.addEventListener('dragleave', () => card.classList.remove('drop-target'));
+  card.addEventListener('drop', (event) => {
+    event.preventDefault();
+    card.classList.remove('drop-target');
+    let payload = null;
+    try { payload = JSON.parse(event.dataTransfer.getData('text/plain') || ''); } catch (_) {}
+    if (!payload || payload.collectionId !== collectionId || payload.characterId === characterId) return;
+    const dragged = card.closest('.waifu-grid')?.querySelector(`.waifu-card[data-character-id="${CSS.escape(payload.characterId)}"]`);
+    if (!dragged || dragged === card) return;
+    const rect = card.getBoundingClientRect();
+    const insertBefore = event.clientY < rect.top + rect.height / 2;
+    if (insertBefore) card.before(dragged); else card.after(dragged);
+    persistCollectionOrder(card.closest('.waifu-grid'), collectionId);
+  });
+}
+
+async function persistCollectionOrder(grid, collectionId) {
+  if (!grid) return;
+  const characterIds = [...grid.querySelectorAll('.waifu-card[data-character-id]')]
+    .map((el) => el.dataset.characterId)
+    .filter(Boolean);
+  if (!characterIds.length) return;
+  try {
+    const res = await Api.put(`/api/web/user/${encodeURIComponent(userPublicId)}/collections/${encodeURIComponent(collectionId)}/order`, {
+      token: userSessionToken,
+      characterIds,
+    });
+    if (!res?.success) {
+      Api.showToast(res?.error?.message || 'Falha ao salvar a ordem da pasta.', '❌');
+      loadUserData();
+    }
+  } catch (_) {
+    Api.showToast('Erro de comunicação ao salvar a ordem da pasta.', '❌');
+    loadUserData();
+  }
+}
+
+function insertCollectionHighlightDivider(grid) {
+  if (!grid) return;
+  grid.querySelectorAll('.collection-highlight-divider').forEach((el) => el.remove());
+  const cards = [...grid.querySelectorAll(':scope > .waifu-card')];
+  const firstNormal = cards.findIndex((c) => !c.querySelector('.badge-highlighted'));
+  if (firstNormal <= 0) return;
+  if (!cards.slice(0, firstNormal).some((c) => c.querySelector('.badge-highlighted'))) return;
+  const divider = document.createElement('hr');
+  divider.className = 'collection-highlight-divider';
+  divider.setAttribute('aria-hidden', 'true');
+  cards[firstNormal].before(divider);
 }
 
 const divorcePreviewCache = new Map();
@@ -2329,6 +2402,11 @@ function openCardOptionsModal(charId) {
     <button class="btn-retro btn-sm" style="width: 100%; border-color: #a855f7; color: #a855f7; font-weight: 800;" onclick="closeModal('modal-card-options'); openChooseBorderModal('${char.id}')">
       🖼️ Escolher Borda
     </button>
+    ${entry.collectionId ? `
+    <!-- 3c. Destaque da pasta (independente do favorito global) -->
+    <button class="btn-retro btn-sm" style="width: 100%; font-weight: 800; ${entry.isHighlighted ? 'background: #facc15; color: #422006; border-color: #ca8a04;' : 'border-color: #f59e0b; color: #f59e0b;'}" onclick="closeModal('modal-card-options'); toggleCollectionHighlight('${char.id}')">
+      💫 ${entry.isHighlighted ? 'Remover Destaque' : 'Destaque'}
+    </button>` : ''}
     <!-- 4. Investir Cotas -->
     ${!isSoulmate ? `
       <button class="btn-retro btn-sm btn-gold" style="width: 100%; font-weight: 800; border-color: #d97706; color: #92400e; background: #fef3c7;" onclick="closeModal('modal-card-options'); openInvestModal('${char.id}')">
@@ -3035,6 +3113,14 @@ function groupHaremByCollection(entries) {
     if (!groups.has(entry.collectionId)) groups.set(entry.collectionId, []);
     groups.get(entry.collectionId).push(entry);
   });
+  // Destaques primeiro (dentro do destaque, ordem manual); depois os demais,
+  // também pela ordem manual. Sem posição manual (0) mantém a ordem de entrada.
+  groups.forEach(group => group.sort((a, b) => {
+    if (Boolean(a.isHighlighted) !== Boolean(b.isHighlighted)) return a.isHighlighted ? -1 : 1;
+    const oa = Number(a.collectionOrder) > 0 ? Number(a.collectionOrder) : Number.POSITIVE_INFINITY;
+    const ob = Number(b.collectionOrder) > 0 ? Number(b.collectionOrder) : Number.POSITIVE_INFINITY;
+    return oa - ob;
+  }));
   return groups;
 }
 
@@ -3181,6 +3267,7 @@ function createHaremCollectionAccordion({ domId, col, total, entries, filter, ha
         anchor: details,
         emptyHtml: active ? haremEmptyHtml('Nenhum personagem desta pasta corresponde ao filtro local.') : emptyHtml,
       });
+      insertCollectionHighlightDivider(grid);
     };
     if (local) {
       let localSortSeq = 0;
@@ -3438,7 +3525,7 @@ function renderPrivateHarem(harem) {
     filter: haremFilterState,
     hasFilter,
     isPublic: false,
-    createCard: entry => createPrivateHaremCard(entry, { hideCollectionBadge: true }),
+    createCard: entry => createPrivateHaremCard(entry, { hideCollectionBadge: true, collectionContext: true }),
     navItems,
     badgesFor: (col) => `${col.isPrivate ? '<span class="badge-tag harem-collection-flag" title="Privada (oculta no público)"><i class="fas fa-eye-slash"></i></span>' : ''}${col.isLocked ? '<span class="badge-tag harem-collection-flag" title="Bloqueada contra divórcio e anúncios"><i class="fas fa-lock"></i></span>' : ''}`,
     buildActions: (col) => buildPrivateCollectionActions(col),
@@ -3487,6 +3574,26 @@ async function toggleFavorite(characterId) {
     Api.showToast('Erro de comunicação ao favoritar.', '❌');
   }
 }
+
+async function toggleCollectionHighlight(characterId) {
+  const entry = haremEntryCache.get(characterId);
+  if (!entry?.collectionId) return;
+  try {
+    const res = await Api.post(`/api/web/user/${encodeURIComponent(userPublicId)}/collections/${encodeURIComponent(entry.collectionId)}/highlight`, {
+      token: userSessionToken,
+      characterId,
+    });
+    if (res.success) {
+      Api.showToast(res.data?.message || 'Destaque atualizado!', '💫');
+      loadUserData();
+    } else {
+      Api.showToast(res.error?.message || 'Falha ao atualizar destaque.', '❌');
+    }
+  } catch (_) {
+    Api.showToast('Erro de comunicação ao atualizar destaque.', '❌');
+  }
+}
+window.toggleCollectionHighlight = toggleCollectionHighlight;
 
 async function toggleCharacterLock(characterId) {
   try {
@@ -3794,6 +3901,7 @@ function createPublicHaremCard(entry, precomputedListedIds = null) {
         ${rarityBadgeHtml}
         ${entry.keys ? `<div class="badge-keys"><span>🔑</span> <span>${entry.keys}</span></div>` : ''}
         ${entry.isFavorite ? `<div class="badge-married" style="background: #ec4899; color: white; top: 8px; right: ${entry.keys ? '56px' : '8px'};">💖</div>` : ''}
+        ${entry.isHighlighted && entry.collectionId ? `<div class="badge-highlighted" title="💫 Em destaque nesta pasta">💫</div>` : ''}
         <div class="badge-wishes ${isWish ? 'is-in-wishlist' : ''}" data-char-id="${char.id}" title="${wishTitle}" onclick="event.stopPropagation(); toggleWishlist('${char.id}', null, event)">
           <span>${isWish ? '⭐' : '✨'}</span> <span class="wishes-count">${char.wishlistCount || 0}</span>
         </div>
