@@ -462,9 +462,15 @@ export class CollectionService {
       throw new DomainError('COLLECTION_NOT_FOUND', 'Coleção não encontrada.', 404);
     }
 
-    await this.prisma.userCollection.delete({
-      where: { id: collection.id },
-    });
+    await this.prisma.$transaction([
+      this.prisma.haremEntry.updateMany({
+        where: { userId, collectionId: collection.id },
+        data: { collectionId: null, isHighlighted: false, collectionOrder: 0 },
+      }),
+      this.prisma.userCollection.delete({
+        where: { id: collection.id },
+      }),
+    ]);
 
     return {
       success: true,

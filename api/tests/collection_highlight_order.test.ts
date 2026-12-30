@@ -206,4 +206,28 @@ describe.skipIf(!process.env.DATABASE_URL || !API_KEY)('Destaque por pasta + ord
     expect(entry.isHighlighted).toBe(false);
     expect(entry.collectionOrder).toBe(0);
   });
+
+  it('excluir a pasta reseta destaque e ordem dos personagens que estavam nela', async () => {
+    await server.inject({
+      method: 'POST',
+      url: `/api/web/user/${publicId}/collections/${collectionId}/highlight`,
+      payload: { token, characterId: CHAR_B, isHighlighted: true },
+    });
+
+    const delRes = await server.inject({
+      method: 'DELETE',
+      url: `/user/${USER_ID}/collections/${collectionId}`,
+      headers: authHeaders(),
+    });
+    expect(delRes.statusCode).toBe(200);
+
+    const entryB = await server.prisma.haremEntry.findUnique({ where: { userId_characterId: { userId: USER_ID, characterId: CHAR_B } } });
+    const entryA = await server.prisma.haremEntry.findUnique({ where: { userId_characterId: { userId: USER_ID, characterId: CHAR_A } } });
+    expect(entryB.collectionId).toBeNull();
+    expect(entryB.isHighlighted).toBe(false);
+    expect(entryB.collectionOrder).toBe(0);
+    expect(entryA.collectionId).toBeNull();
+    expect(entryA.isHighlighted).toBe(false);
+    expect(entryA.collectionOrder).toBe(0);
+  });
 });
