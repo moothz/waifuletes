@@ -355,9 +355,16 @@ export class MarketService {
     if (!this.characterService || typeof this.characterService.getMarketPricingMetaMap !== 'function') {
       return listings.map((l) => ({ ...l, divorcePrice: null as number | null }));
     }
+    const requiredIds = listings
+      .map((l) => l.character)
+      .filter((c) => c && !c.isMythic && c.baseRarity !== 'MYTHIC' && typeof c.id === 'string')
+      .map((c) => c.id as string);
+    if (requiredIds.length === 0) {
+      return listings.map((l) => ({ ...l, divorcePrice: null as number | null }));
+    }
     let pricingMeta: Awaited<ReturnType<CharacterService['getMarketPricingMetaMap']>> | null = null;
     try {
-      pricingMeta = await this.characterService.getMarketPricingMetaMap();
+      pricingMeta = await this.characterService.getMarketPricingMetaMap({ requiredIds });
     } catch {
       pricingMeta = null;
     }

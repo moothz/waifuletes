@@ -27,6 +27,13 @@ interface PoolItem {
   gender: Gender;
 }
 
+export type SharedPoolProvider = () => ReadonlyArray<{
+  id: string;
+  baseRarity: Rarity;
+  gender: Gender;
+  isMythic?: boolean;
+}> | null;
+
 export class CatalogService {
   private inMemoryPool: Record<Rarity, PoolItem[]> = {
     LEGENDARY: [],
@@ -38,55 +45,81 @@ export class CatalogService {
   private cachedMarriedSet: Set<string> = new Set();
   private lastPoolRefresh = 0;
   private lastMarriedRefresh = 0;
-  private isLoadingPool = false;
+  private poolRefreshPromise: Promise<void> | null = null;
+  private marriedRefreshPromise: Promise<Set<string>> | null = null;
 
   constructor(
     private prisma: PrismaClient,
-    private redis?: Redis
+    private redis?: Redis,
+    private sharedPoolProvider?: SharedPoolProvider
   ) {}
 
-  /**
-   * Recarrega pool de IDs de personagens ativos por raridade
-   */
-  async refreshPoolIfNeeded(force = false): Promise<void> {
-    const now = Date.now();
-    if (!force && this.lastPoolRefresh > 0 && now - this.lastPoolRefresh < 5 * 60 * 1000) {
-      return;
-    }
-
-    if (this.isLoadingPool) return;
-    this.isLoadingPool = true;
-
-    try {
-      // Míticos ficam fora do deck do Waifinder: só aparecem no harém de quem os criou.
-      const characters = await this.prisma.character.findMany({
-        where: { isActive: true, isMythic: false },
-        select: { id: true, baseRarity: true, gender: true },
-      });
-
-      const nextPool: Record<Rarity, PoolItem[]> = {
-        LEGENDARY: [],
-        EPIC: [],
-        RARE: [],
-        UNCOMMON: [],
-        COMMON: [],
-      };
-
-      for (const char of characters) {
-        if (nextPool[char.baseRarity]) {
-          nextPool[char.baseRarity].push({ id: char.id, gender: char.gender });
-        }
+  private populateBuckets(
+    characters: ReadonlyArray<{ id: string; baseRarity: Rarity; gender: Gender; isMythic?: boolean }>
+  ): void {
+    const nextPool: Record<Rarity, PoolItem[]> = {
+      LEGENDARY: [],
+      EPIC: [],
+      RARE: [],
+      UNCOMMON: [],
+      COMMON: [],
+    };
+    for (const char of characters) {
+      if (char.isMythic) continue;
+      if (nextPool[char.baseRarity]) {
+        nextPool[char.baseRarity].push({ id: char.id, gender: char.gender });
       }
-
-      this.inMemoryPool = nextPool;
-      this.lastPoolRefresh = now;
-    } finally {
-      this.isLoadingPool = false;
     }
+    this.inMemoryPool = nextPool;
+    this.lastPoolRefresh = Date.now();
   }
 
   /**
-   * Recarrega conjunto de personagens casados (harem_entries) com cache leve de 30s
+   * Recarrega pool de IDs de personagens ativos por raridade com deduplicação single-flight
+   * e reuso opcional do pool em RAM já carregado pelo RollService.
+   */
+  async refreshPoolIfNeeded(force = false): Promise<void> {
+    const now = Date.now();
+    const isFresh = !force && this.lastPoolRefresh > 0 && now - this.lastPoolRefresh < 5 * 60 * 1000;
+    if (isFresh) return;
+
+    // Se o RollService já mantém os ~209k personagens em RAM, reutiliza sem ir ao banco
+    if (!force && this.sharedPoolProvider) {
+      const shared = this.sharedPoolProvider();
+      if (shared && shared.length > 0) {
+        this.populateBuckets(shared);
+        return;
+      }
+    }
+
+    const doRefresh = () => {
+      if (!this.poolRefreshPromise) {
+        this.poolRefreshPromise = this.prisma.character
+          .findMany({
+            where: { isActive: true, isMythic: false },
+            select: { id: true, baseRarity: true, gender: true },
+          })
+          .then((characters) => {
+            this.populateBuckets(characters);
+          })
+          .finally(() => {
+            this.poolRefreshPromise = null;
+          });
+      }
+      return this.poolRefreshPromise;
+    };
+
+    if (!force && this.lastPoolRefresh > 0) {
+      // Stale-while-revalidate: não bloqueia o carregamento do deck na expiração de 5 min
+      doRefresh().catch(() => {});
+      return;
+    }
+
+    await doRefresh();
+  }
+
+  /**
+   * Recarrega conjunto de personagens casados (harem_entries) com cache leve de 30s e single-flight
    */
   async refreshMarriedSetIfNeeded(force = false): Promise<Set<string>> {
     const now = Date.now();
@@ -94,13 +127,30 @@ export class CatalogService {
       return this.cachedMarriedSet;
     }
 
-    const marriedRecords = await this.prisma.haremEntry.findMany({
-      select: { characterId: true },
-    });
+    const doRefresh = () => {
+      if (!this.marriedRefreshPromise) {
+        this.marriedRefreshPromise = this.prisma.haremEntry
+          .findMany({
+            select: { characterId: true },
+          })
+          .then((marriedRecords) => {
+            this.cachedMarriedSet = new Set(marriedRecords.map((m) => m.characterId));
+            this.lastMarriedRefresh = Date.now();
+            return this.cachedMarriedSet;
+          })
+          .finally(() => {
+            this.marriedRefreshPromise = null;
+          });
+      }
+      return this.marriedRefreshPromise;
+    };
 
-    this.cachedMarriedSet = new Set(marriedRecords.map((m) => m.characterId));
-    this.lastMarriedRefresh = now;
-    return this.cachedMarriedSet;
+    if (!force && this.lastMarriedRefresh > 0) {
+      doRefresh().catch(() => {});
+      return this.cachedMarriedSet;
+    }
+
+    return doRefresh();
   }
 
   /**
