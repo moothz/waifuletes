@@ -164,7 +164,7 @@ describe('🔄 Feedback #191 — refresh de Zinthos da oferta', () => {
     expect(html).toContain('id="user-zinthos"');
     expect(html).toContain('role="button"');
     expect(html).toContain('Clique para atualizar seu saldo de Zinthos');
-    expect(html).toContain('/js/user.js?v=20261230-destaque-pasta');
+    expect(html).toContain('/js/user.js?v=20261231-perf-web-harem');
     const tab = html.slice(html.indexOf('id="offertab-zinthos"'), html.indexOf('id="offertab-runas"'));
     expect(tab).not.toContain('refreshOfferZinthosBalance');
     expect(tab).not.toContain('Atualizar saldo');

@@ -1307,6 +1307,52 @@ async function refreshMarriedHarem() {
   }
 }
 
+let publicHeavyRefreshInFlight = false;
+
+async function refreshPublicHaremHeavyData() {
+  if (publicHeavyRefreshInFlight || !userPublicId) return;
+  publicHeavyRefreshInFlight = true;
+  try {
+    const savedToken = userSessionToken || getCookie('waifu_session') || localStorage.getItem('waifu_session') || '';
+    const qs = savedToken ? `?token=${encodeURIComponent(savedToken)}` : '';
+    const res = await Api.get(`/api/web/user/${encodeURIComponent(userPublicId)}/public-harem${qs}`);
+    if (res?.success && Array.isArray(res.data?.data) && userSessionData && !userSessionData.isAdmin) {
+      userSessionData.harem = res.data.data;
+      if (res.data.total !== undefined) {
+        userSessionData.totalHarem = res.data.total;
+      }
+      renderPublicHarem(userSessionData.harem);
+    }
+  } catch (_) {
+    const publicGrid = document.getElementById('public-harem-grid');
+    if (publicGrid && (!Array.isArray(userSessionData?.harem) || userSessionData.harem.length === 0)) {
+      publicGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; color: var(--accent-red); font-weight: bold;">Não foi possível carregar os cards do harém. Clique em Atualizar para tentar novamente.</div>';
+    }
+  } finally {
+    publicHeavyRefreshInFlight = false;
+  }
+}
+
+function setPublicHaremLoadingPlaceholder() {
+  const publicGrid = document.getElementById('public-harem-grid');
+  if (publicGrid) {
+    publicGrid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-weight: bold;"><i class="fas fa-spinner fa-spin"></i> Carregando harém…</div>';
+  }
+}
+
+function applyMarketPendingBadgeCount(pendingCount) {
+  const count = Math.max(0, Number(pendingCount) || 0);
+  const badge = document.getElementById('market-pending-badge');
+  if (badge) {
+    if (count > 0) {
+      badge.textContent = count;
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+}
+
 async function refreshPublicHarem() {
   const btn = document.getElementById('btn-refresh-public-harem');
   if (btn) btn.disabled = true;
@@ -1334,8 +1380,8 @@ function setOwnerHeavyLoadingPlaceholders() {
 
 async function loadUserData() {
   try {
-    const qs = userSessionToken ? `token=${encodeURIComponent(userSessionToken)}&slim=1` : '';
-    const url = `/api/web/user/${encodeURIComponent(userPublicId)}${qs ? `?${qs}` : ''}`;
+    const qs = userSessionToken ? `token=${encodeURIComponent(userSessionToken)}&slim=1` : 'slim=1';
+    const url = `/api/web/user/${encodeURIComponent(userPublicId)}?${qs}`;
     const res = await Api.get(url);
 
     if (!res.success) {
@@ -1432,8 +1478,8 @@ async function loadUserData() {
         } catch (_) {}
       }
 
-      // Carrega as etiquetas do dono (badges de coleção na aba Comunidade)
-      loadUserLabels().catch(() => {});
+      // Carrega as etiquetas do dono após o primeiro paint para não competir com as requisições críticas
+      setTimeout(() => { loadUserLabels().catch(() => {}); }, 250);
 
       // Inicia contador de sessão ativa
       renderSessionTimer(userSessionData.expiresIn);
@@ -1488,13 +1534,27 @@ async function loadUserData() {
       document.getElementById('private-panel').classList.remove('hidden');
       document.getElementById('public-panel').classList.add('hidden');
 
-      loadCatalogCharacters();
       renderHostingCostBadge(userSessionData.hostingCost, false);
 
-      // Contagem da wishlist já vem no perfil slim; os cards chegam no refresh em background
+      // Contagens leves já vêm no perfil slim; abas secundárias (Sugestões, Míticos, Shopping) carregam sob demanda
       const wishlistCountEl = document.getElementById('wishlist-count');
       if (wishlistCountEl && userSessionData.totalWishlist !== undefined) {
         wishlistCountEl.textContent = userSessionData.totalWishlist;
+      }
+      if (userSessionData.userSuggestionsCount !== undefined) {
+        const suggCountEl = document.getElementById('user-suggestions-count');
+        if (suggCountEl) suggCountEl.textContent = userSessionData.userSuggestionsCount;
+      }
+      if (userSessionData.mythicSlots !== undefined) {
+        const totalSlotsBadge = document.getElementById('mythics-total-slots');
+        const totalSlotsEl = document.getElementById('mythic-slots-total');
+        if (totalSlotsBadge) totalSlotsBadge.textContent = userSessionData.mythicSlots;
+        if (totalSlotsEl) totalSlotsEl.textContent = userSessionData.mythicSlots;
+      }
+      if (userSessionData.pendingMarketOffersCount !== undefined) {
+        applyMarketPendingBadgeCount(userSessionData.pendingMarketOffersCount);
+      } else {
+        updateMarketPendingBadge();
       }
 
       if (ownerHeavyDataLoaded) {
@@ -1517,18 +1577,24 @@ async function loadUserData() {
         // Dados pesados ainda não chegaram: placeholder até o refresh em background terminar
         setOwnerHeavyLoadingPlaceholders();
       }
-      loadUserSuggestions();
-      loadUserMythics();
-      updateMarketPendingBadge();
 
-      // Navegação por Hash inicial (restauração de rota salva, favorito ou F5)
+      // Navegação por Hash inicial: carrega apenas os dados da aba efetivamente ativa (sem duplicar /characters)
       if (hasInitialCatalogSearch) {
         activateMainTab('tab-catalog', false);
         activateSubTab('catalog-subtabs', 'subtab-catalog-characters', true);
+        loadCatalogCharacters();
       } else if (window.location.hash) {
         navigateToHash(window.location.hash);
+        const activeTabEl = document.querySelector('#private-panel .retro-tabs:not(.retro-subtabs) .retro-tab.active');
+        if (!activeTabEl || activeTabEl.dataset?.tab === 'tab-catalog') {
+          const activeSub = document.querySelector('#catalog-subtabs .retro-subtab.active')?.dataset?.subtab;
+          if (activeSub !== 'subtab-catalog-suggestions' && !catalogState.loading && catalogState.total === 0) {
+            loadCatalogCharacters();
+          }
+        }
       } else {
         updateUrlHash('catalogo', 'personagens');
+        loadCatalogCharacters();
       }
     } else {
       document.getElementById('btn-session-auth')?.classList.add('hidden');
@@ -1551,51 +1617,64 @@ async function loadUserData() {
         document.getElementById('public-content-wrapper')?.classList.remove('hidden');
       }
 
-      // Se o visitante tiver sessão salva em cookie, valida e ativa seus dados
+      // Se o visitante tiver sessão salva em cookie, valida em background sem bloquear a renderização do harém visitado
       const savedPublicId = getCookie('waifu_user_public_id') || getCookie('waifu_public_id') || localStorage.getItem('waifu_user_public_id');
       const savedToken = getCookie('waifu_session') || localStorage.getItem('waifu_session');
       const headerActions = document.querySelector('.header-actions');
       if (savedPublicId && savedToken && savedPublicId !== userPublicId) {
-        try {
-          const vRes = await Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}?token=${encodeURIComponent(savedToken)}&slim=1`);
-          if (vRes?.success && vRes.data?.isAdmin) {
-            visitorSessionData = vRes.data;
-            visitorWishlistSet = new Set();
-            userCovetedSet = new Set(visitorSessionData.covetedCharacterIds || []);
-            // A wishlist do próprio visitante (indicador "Na Wishlist") vem do endpoint dedicado
-            Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}/wishlist?token=${encodeURIComponent(savedToken)}&limit=0&light=1`)
-              .then((wRes) => {
-                if (wRes?.success && Array.isArray(wRes.data?.data) && visitorSessionData) {
-                  visitorSessionData.wishlist = wRes.data.data;
-                  visitorWishlistSet = new Set(wRes.data.data.map(w => w.character?.id || w.characterId));
-                }
-              })
-              .catch(() => {});
+        Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}?token=${encodeURIComponent(savedToken)}&slim=1`)
+          .then((vRes) => {
+            if (vRes?.success && vRes.data?.isAdmin) {
+              visitorSessionData = vRes.data;
+              visitorWishlistSet = new Set();
+              userCovetedSet = new Set(visitorSessionData.covetedCharacterIds || []);
+              Api.get(`/api/web/user/${encodeURIComponent(savedPublicId)}/wishlist?token=${encodeURIComponent(savedToken)}&limit=0&light=1`)
+                .then((wRes) => {
+                  if (wRes?.success && Array.isArray(wRes.data?.data) && visitorSessionData) {
+                    visitorSessionData.wishlist = wRes.data.data;
+                    visitorWishlistSet = new Set(wRes.data.data.map(w => w.character?.id || w.characterId));
+                    if (Array.isArray(userSessionData?.harem) && userSessionData.harem.length > 0) {
+                      renderPublicHarem(userSessionData.harem);
+                    }
+                  }
+                })
+                .catch(() => {});
 
-            if (headerActions && !document.getElementById('btn-my-harem-nav')) {
-              const btnHarem = document.createElement('a');
-              btnHarem.id = 'btn-my-harem-nav';
-              btnHarem.href = `/user/${encodeURIComponent(savedPublicId)}`;
-              btnHarem.className = 'btn-retro btn-sm';
-              btnHarem.style.cssText = 'background: #22c55e; color: #ffffff; border-color: #16a34a; font-weight: 800;';
-              btnHarem.innerHTML = '<i class="fas fa-heart"></i> Meu Harém';
-              const themeBtn = document.getElementById('btn-toggle-theme');
-              if (themeBtn && themeBtn.parentElement === headerActions) {
-                headerActions.insertBefore(btnHarem, themeBtn);
-              } else {
-                headerActions.appendChild(btnHarem);
+              if (headerActions && !document.getElementById('btn-my-harem-nav')) {
+                const btnHarem = document.createElement('a');
+                btnHarem.id = 'btn-my-harem-nav';
+                btnHarem.href = `/user/${encodeURIComponent(savedPublicId)}`;
+                btnHarem.className = 'btn-retro btn-sm';
+                btnHarem.style.cssText = 'background: #22c55e; color: #ffffff; border-color: #16a34a; font-weight: 800;';
+                btnHarem.innerHTML = '<i class="fas fa-heart"></i> Meu Harém';
+                const themeBtn = document.getElementById('btn-toggle-theme');
+                if (themeBtn && themeBtn.parentElement === headerActions) {
+                  headerActions.insertBefore(btnHarem, themeBtn);
+                } else {
+                  headerActions.appendChild(btnHarem);
+                }
               }
             }
-          }
-        } catch (_) {}
+          })
+          .catch(() => {});
       }
 
       const marketUserNameEl = document.getElementById('public-market-user-name');
       if (marketUserNameEl) marketUserNameEl.textContent = userSessionData.name || 'Jogador';
 
       renderHostingCostBadge(userSessionData.hostingCost, true);
-      renderPublicHarem(harem);
       renderPublicMarketListings(userSessionData.listings || []);
+
+      if (userSessionData.slim && !Array.isArray(res.data?.harem)) {
+        if (Number(userSessionData.totalHarem || 0) === 0) {
+          renderPublicHarem([]);
+        } else {
+          setPublicHaremLoadingPlaceholder();
+          refreshPublicHaremHeavyData();
+        }
+      } else {
+        renderPublicHarem(harem);
+      }
     }
   } catch (err) {
     console.error('Erro ao carregar dados do usuário:', err);
@@ -3679,8 +3758,12 @@ function renderPrivateHarem(harem) {
     navItems.push({ target: 'private-favorites-section', icon: '<i class="fas fa-star" style="color: #facc15;"></i>', label: 'Favoritas', count: shownFavorites.length, badgeStyle: 'background: #f59e0b; color: #000;' });
   }
 
-  // 3. Míticos ficam na aba própria; a navegação rápida leva até ela
+  // 3. Míticos ficam na aba própria; a navegação rápida leva até ela e sincroniza contadores leves
   const mythicCount = harem.filter(e => isMythic(e)).length;
+  const mythicsCountBadge = document.getElementById('mythics-count');
+  const mythicSlotsUsedEl = document.getElementById('mythic-slots-used');
+  if (mythicsCountBadge) mythicsCountBadge.textContent = mythicCount;
+  if (mythicSlotsUsedEl) mythicSlotsUsedEl.textContent = mythicCount;
   if (mythicCount > 0) {
     navItems.push({ target: 'subtab-harem-mythics', subtab: 'subtab-harem-mythics', icon: '<i class="fas fa-hat-wizard"></i>', label: 'Míticos', count: mythicCount, badgeStyle: 'background: #7c3aed; color: #fff;' });
   }
@@ -3726,6 +3809,19 @@ function renderPrivateHarem(harem) {
 
 }
 
+function updateLocalHaremEntryField(characterId, updater) {
+  if (!Array.isArray(userSessionData?.harem)) return false;
+  let found = false;
+  for (const item of userSessionData.harem) {
+    if (item?.character?.id === characterId || item?.characterId === characterId) {
+      updater(item);
+      haremEntryCache.set(characterId, item);
+      found = true;
+    }
+  }
+  return found;
+}
+
 async function toggleFavorite(characterId) {
   try {
     const res = await Api.post(`/api/web/user/${userPublicId}/favorite`, {
@@ -3734,7 +3830,14 @@ async function toggleFavorite(characterId) {
     });
     if (res.success) {
       Api.showToast(res.data?.message || 'Favorito atualizado!', '💖');
-      loadUserData();
+      const updatedLocally = updateLocalHaremEntryField(characterId, (item) => {
+        item.isFavorite = typeof res.data?.isFavorite === 'boolean' ? res.data.isFavorite : !item.isFavorite;
+      });
+      if (updatedLocally && ownerHeavyDataLoaded) {
+        renderPrivateHarem(userSessionData.harem || []);
+      } else {
+        loadUserData();
+      }
     } else {
       Api.showToast(res.error?.message || 'Falha ao favoritar.', '❌');
     }
@@ -3753,7 +3856,14 @@ async function toggleCollectionHighlight(characterId) {
     });
     if (res.success) {
       Api.showToast(res.data?.message || 'Destaque atualizado!', '💫');
-      loadUserData();
+      const updatedLocally = updateLocalHaremEntryField(characterId, (item) => {
+        item.isHighlighted = typeof res.data?.isHighlighted === 'boolean' ? res.data.isHighlighted : !item.isHighlighted;
+      });
+      if (updatedLocally && ownerHeavyDataLoaded) {
+        renderPrivateHarem(userSessionData.harem || []);
+      } else {
+        loadUserData();
+      }
     } else {
       Api.showToast(res.error?.message || 'Falha ao atualizar destaque.', '❌');
     }
@@ -3772,7 +3882,14 @@ async function toggleCharacterLock(characterId) {
     if (res?.success) {
       divorcePreviewCache.delete(characterId);
       Api.showToast(res.data?.message || 'Bloqueio do personagem atualizado!', res.data?.isLocked ? '🔒' : '🔓');
-      loadUserData();
+      const updatedLocally = updateLocalHaremEntryField(characterId, (item) => {
+        item.isLocked = typeof res.data?.isLocked === 'boolean' ? res.data.isLocked : !item.isLocked;
+      });
+      if (updatedLocally && ownerHeavyDataLoaded) {
+        renderPrivateHarem(userSessionData.harem || []);
+      } else {
+        loadUserData();
+      }
     } else {
       Api.showToast(res?.error?.message || 'Falha ao atualizar bloqueio do personagem.', '❌');
     }
@@ -4131,7 +4248,10 @@ function renderPublicHarem(harem) {
     collectionsSection?.classList.add('hidden');
     sectionTitle?.classList.add('hidden');
     pagination?.classList.add('hidden');
-    if (collectionsContainer) collectionsContainer.replaceChildren();
+    if (collectionsContainer) {
+      if (typeof collectionsContainer.replaceChildren === 'function') collectionsContainer.replaceChildren();
+      else collectionsContainer.innerHTML = '';
+    }
     grid.innerHTML = '<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-weight: bold;">Este usuário ainda não possui personagens no harém.</div>';
     updateHaremCollectionsNav([], true);
     return;
@@ -7140,7 +7260,6 @@ async function confirmPublishListing() {
       loadMyListings();
       loadWishlistMarket();
       loadGlobalMarket();
-      updateMarketPendingBadge();
     } else {
       Api.showToast(res.error?.message || 'Falha ao publicar anúncio.', '❌');
     }
@@ -7160,16 +7279,7 @@ async function updateMarketPendingBadge() {
       res.data.forEach(l => {
         pendingCount += (l.offers || []).length;
       });
-
-      const badge = document.getElementById('market-pending-badge');
-      if (badge) {
-        if (pendingCount > 0) {
-          badge.textContent = pendingCount;
-          badge.classList.remove('hidden');
-        } else {
-          badge.classList.add('hidden');
-        }
-      }
+      applyMarketPendingBadgeCount(pendingCount);
     }
   } catch (e) {
     // Silencioso
@@ -7285,9 +7395,14 @@ async function loadMyListings() {
       activeMyListingsCharIds = new Set();
       if (userSessionData) userSessionData.listedCharacterIds = [];
       if (countBadge) countBadge.textContent = '0';
+      applyMarketPendingBadgeCount(0);
       grid.innerHTML = '<div style="text-align: center; padding: 24px; color: var(--text-muted); background: var(--bg-card); border: var(--border-retro); border-radius: var(--radius-retro);">Você não possui nenhum anúncio ativo no momento. Clique em "Novo Classificado" acima para selecionar uma waifu do seu harém!</div>';
       return;
     }
+
+    let pendingCount = 0;
+    res.data.forEach(l => { pendingCount += (l.offers || []).length; });
+    applyMarketPendingBadgeCount(pendingCount);
 
     activeMyListingsCharIds = new Set(res.data.map(l => l.characterId || l.character?.id).filter(Boolean));
     if (userSessionData) {
@@ -7386,7 +7501,6 @@ async function editMyListing(listingId, currentInterest = '', triggerBtn = null)
       loadMyListings();
       loadWishlistMarket();
       loadGlobalMarket();
-      updateMarketPendingBadge();
       return true;
     } else {
       Api.showToast(res.error?.message || 'Falha ao atualizar anúncio.', '❌');
@@ -7422,7 +7536,6 @@ async function cancelMyListing(listingId, triggerBtn = null, charName = null) {
       loadMyListings();
       loadWishlistMarket();
       loadGlobalMarket();
-      updateMarketPendingBadge();
       return true;
     } else {
       Api.showToast(res.error?.message || 'Falha ao cancelar anúncio.', '❌');
@@ -11698,7 +11811,8 @@ function updateHaremCollectionsNav(navItems, isPublic = false) {
   const items = Array.isArray(navItems) ? navItems : [];
   if (items.length === 0) {
     badge.classList.add('hidden');
-    listEl.replaceChildren();
+    if (typeof listEl.replaceChildren === 'function') listEl.replaceChildren();
+    else listEl.innerHTML = '';
     return;
   }
   badge.classList.remove('hidden');
