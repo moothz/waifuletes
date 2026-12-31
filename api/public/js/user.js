@@ -11116,6 +11116,7 @@ function openCreateMythicModal() {
   document.getElementById('mythic-input-name').value = '';
   document.getElementById('mythic-input-series').value = '';
   document.getElementById('mythic-input-desc').value = '';
+  document.getElementById('mythic-input-personality').value = '';
   document.getElementById('mythic-input-gender').value = 'FEMALE';
   document.getElementById('mythic-color-border').value = '#ffd700';
   document.getElementById('mythic-color-glow').value = '#c084fc';
@@ -11151,6 +11152,7 @@ function openEditMythicModal(char) {
   document.getElementById('mythic-input-name').value = char.name || '';
   document.getElementById('mythic-input-series').value = char.series || '';
   document.getElementById('mythic-input-desc').value = char.description || '';
+  document.getElementById('mythic-input-personality').value = char.personality || '';
   document.getElementById('mythic-input-gender').value = char.gender || 'FEMALE';
 
   const cust = char.mythicCustomization || {};
@@ -11354,6 +11356,7 @@ async function saveMythicCharacter() {
   const name = document.getElementById('mythic-input-name')?.value?.trim();
   const series = document.getElementById('mythic-input-series')?.value?.trim();
   const description = document.getElementById('mythic-input-desc')?.value?.trim();
+  const personality = document.getElementById('mythic-input-personality')?.value?.trim();
   const gender = document.getElementById('mythic-input-gender')?.value || 'FEMALE';
   const borderColor = document.getElementById('mythic-color-border')?.value || '#ffd700';
   const glowColor = document.getElementById('mythic-color-glow')?.value || '#c084fc';
@@ -11370,6 +11373,7 @@ async function saveMythicCharacter() {
     name,
     series: series || undefined,
     description: description || undefined,
+    personality: personality !== undefined ? personality : undefined,
     gender,
     photos: mythicPhotosState,
     customization: {

@@ -18,7 +18,7 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(msgs).toBeGreaterThan(inv);
     expect(settings).toBeGreaterThan(msgs);
     expect(html).toContain('id="harem-messages-list"');
-    expect(html).toContain('user.js?v=20261231-perf-web-harem');
+    expect(html).toContain('user.js?v=20261231-mythic-personality');
     expect(html).toContain('retro-theme.css?v=20261229-bubble-absolute');
   });
 
