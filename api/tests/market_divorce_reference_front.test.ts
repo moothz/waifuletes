@@ -97,7 +97,7 @@ describe('💔 Divórcio de referência: fora do card, no modal de oferta (issue
     for (const pct of [10, 20, 50, 100]) {
       expect(userHtml).toContain(`onclick="addOfferZinthosPercent(${pct})">${pct}%`.replace(`>${pct}%`, `>+${pct}%`));
     }
-    expect(userHtml).toContain('/js/user.js?v=20261231-mythic-personality');
+    expect(userHtml).toContain('/js/user.js?v=20261231-my-listing-preview');
     expect(userJs).toContain('offer-zinthos-divorce-ref');
     expect(userJs).toContain('Valor do Divórcio:');
     expect(userJs).toContain('function addOfferZinthosPercent(percent)');
