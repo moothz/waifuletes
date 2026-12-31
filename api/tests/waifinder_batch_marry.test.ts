@@ -220,8 +220,8 @@ describe('Waifinder — casamento em massa no histórico (feedback #195)', () =>
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
     expect(page).toContain('id="modal-waifinder-batch-marry"');
     expect(page).toContain('id="waifinder-batch-marry-modal-body"');
-    expect(page).toContain('/js/waifinder.js?v=20261230-casamento-massa');
-    expect(page).toContain('/css/waifinder.css?v=20261230-casamento-massa');
+    expect(page).toContain('/js/waifinder.js?v=20261231-casamento-massa');
+    expect(page).toContain('/css/waifinder.css?v=20261231-casamento-massa');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.waifinder-history-row.is-selected');
     expect(css).toContain('.waifinder-history-row.is-batch-disabled');

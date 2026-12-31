@@ -452,7 +452,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261230-casamento-massa');
+    expect(html).toContain('?v=20261231-casamento-massa');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
@@ -566,8 +566,79 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(css).toContain('.waifinder-history-row.is-legendary');
     expect(css).toContain('rgba(250, 204, 21');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
-    expect(page).toContain('/css/waifinder.css?v=20261230-casamento-massa');
-    expect(page).toContain('/js/waifinder.js?v=20261230-casamento-massa');
+    expect(page).toContain('/css/waifinder.css?v=20261231-casamento-massa');
+    expect(page).toContain('/js/waifinder.js?v=20261231-casamento-massa');
+  });
+
+  // feedback #197: chip "🌟 wishlist" no histórico quando o personagem está na wishlist
+  it('renderRollHistoryList marca is-wishlist via entry.isWishlist ou character.isWishlisted', () => {
+    const { W, getEl } = loadWaifinder();
+    const now = Date.now();
+    const entry = (id: string, extra: Record<string, unknown> = {}) => ({
+      character: { id, name: id, baseRarity: 'COMMON', imageUrl: '' },
+      available: true,
+      _expiresAtMs: now + 300_000,
+      ...extra,
+    });
+    W.rollHistory = [
+      entry('c-by-entry', { isWishlist: true }),
+      entry('c-by-char', { character: { id: 'c-by-char', name: 'c-by-char', baseRarity: 'COMMON', imageUrl: '', isWishlisted: true } }),
+      entry('c-plain'),
+    ];
+    W.getHistoryHideOnCd = () => false;
+    W.claimCooldownText = () => '';
+    W.formatCardImg = (u: string) => u;
+    W.activeRoll = null;
+    const deck: any = getEl('waifinder-deck');
+    deck.querySelectorAll = () => [];
+    deck.querySelector = () => null;
+
+    W.renderRollHistoryList({ animate: false });
+    const html: string = deck.innerHTML;
+    const rowFor = (id: string) => {
+      const i = html.indexOf(`data-char-id="${id}"`);
+      expect(i).toBeGreaterThan(-1);
+      const end = html.indexOf('</div>', i);
+      return html.slice(Math.max(0, i - 180), end !== -1 ? end : html.length);
+    };
+    expect(rowFor('c-by-entry')).toContain('is-wishlist');
+    expect(rowFor('c-by-entry')).toContain('waifinder-history-wishlist');
+    expect(rowFor('c-by-entry')).toContain('🌟 wishlist');
+    expect(rowFor('c-by-char')).toContain('is-wishlist');
+    expect(rowFor('c-by-char')).toContain('🌟 wishlist');
+    expect(rowFor('c-plain')).not.toContain('is-wishlist');
+    expect(rowFor('c-plain')).not.toContain('waifinder-history-wishlist');
+
+    const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
+    expect(css).toContain('.waifinder-history-wishlist');
+    const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
+    expect(page).toContain('/css/waifinder.css?v=20261231-casamento-massa');
+    expect(page).toContain('/js/waifinder.js?v=20261231-casamento-massa');
+  });
+
+  it('handleWishlist marca todas as entradas de rollHistory do mesmo personagem', async () => {
+    const { W, context } = loadWaifinder();
+    const now = Date.now();
+    const mk = (id: string) => ({
+      character: { id, name: id, baseRarity: 'COMMON', imageUrl: '' },
+      _expiresAtMs: now + 300_000,
+    });
+    W.rollHistory = [mk('c-1'), mk('c-1'), mk('c-2')];
+    W.activeRoll = null;
+    W.mode = 'ROLLING';
+    W.publicId = 'pub-123';
+    let saved = false;
+    W.saveRollHistory = () => { saved = true; };
+    context.fetch = async () => ({ json: async () => ({ success: true }) });
+
+    await W.handleWishlist({ id: 'c-1', name: 'c-1' });
+
+    expect(W.rollHistory[0].isWishlist).toBe(true);
+    expect(W.rollHistory[0].character.isWishlisted).toBe(true);
+    expect(W.rollHistory[1].isWishlist).toBe(true);
+    expect(W.rollHistory[1].character.isWishlisted).toBe(true);
+    expect(W.rollHistory[2].isWishlist).toBeUndefined();
+    expect(saved).toBe(true);
   });
 
   it('capture/apply de scroll: sem rolagem não ancora; sem rects, clampa ao scrollHeight', () => {

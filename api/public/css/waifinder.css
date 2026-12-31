@@ -1662,6 +1662,21 @@ body.dark-mode .waifinder-ready-cd-item {
 .waifinder-history-cd {
   color: var(--text-muted);
 }
+.waifinder-history-wishlist {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.25px;
+  color: #422006;
+  background: linear-gradient(135deg, #fef08a 0%, #facc15 55%, #eab308 100%);
+  border: 1px solid #000;
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.55);
+  white-space: nowrap;
+}
 .waifinder-item-row {
   cursor: default;
   flex-wrap: wrap;

@@ -25,13 +25,14 @@ export class WishlistService {
     }
     const orderBy = [{ isStarWish: 'desc' as const }, { addedAt: 'desc' as const }];
 
+    const includeFull = opts.includeImages !== false;
     const [total, entries] = await Promise.all([
       this.prisma.wishlistEntry.count({ where }),
       this.prisma.wishlistEntry.findMany({
         where,
         orderBy,
         ...(limit > 0 ? { skip: (page - 1) * limit, take: limit } : {}),
-        include: this.wishlistInclude(),
+        include: this.wishlistInclude(includeFull),
       }),
     ]);
 
@@ -40,28 +41,60 @@ export class WishlistService {
       page,
       limit: limit > 0 ? limit : total,
       totalPages: limit > 0 ? Math.max(1, Math.ceil(total / limit)) : 1,
-      data: this.mapWishlistEntries(entries, userId, opts.includeImages !== false),
+      data: this.mapWishlistEntries(entries, userId, includeFull),
     };
   }
 
-  private wishlistInclude() {
+  private wishlistInclude(includeFullCharacter = true): any {
+    const relations = {
+      _count: { select: { wishlists: true } },
+      marketListings: {
+        where: { status: ListingStatus.ACTIVE },
+        select: { id: true },
+        take: 1,
+      },
+      haremEntries: {
+        take: 1,
+        include: {
+          user: {
+            select: { id: true, name: true, publicId: true },
+          },
+        },
+      },
+    };
+
+    if (includeFullCharacter) {
+      return {
+        character: {
+          include: relations,
+        },
+      };
+    }
+
+    // Modo leve (light=1): omite textos longos em TOAST (description, personality, tags) não usados nos cards
     return {
       character: {
-        include: {
-          _count: { select: { wishlists: true } },
-          marketListings: {
-            where: { status: ListingStatus.ACTIVE },
-            select: { id: true },
-            take: 1,
-          },
-          haremEntries: {
-            take: 1,
-            include: {
-              user: {
-                select: { id: true, name: true, publicId: true },
-              },
-            },
-          },
+        select: {
+          id: true,
+          numericId: true,
+          rarityRank: true,
+          name: true,
+          series: true,
+          otherSeries: true,
+          baseRarity: true,
+          promotedRarityFloor: true,
+          rank: true,
+          gender: true,
+          imageUrls: true,
+          claimCount: true,
+          likeCount: true,
+          popularityScore: true,
+          waifuRank: true,
+          isMythic: true,
+          creatorUserId: true,
+          mythicCustomization: true,
+          isActive: true,
+          ...relations,
         },
       },
     };

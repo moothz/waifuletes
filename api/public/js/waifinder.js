@@ -1218,11 +1218,19 @@ const Waifinder = {
             continue;
           }
           const nextClaimCount = (Number(ch.claimCount) || 0) + 1;
+          const ownerObj = { name: this.userData?.name || 'Você' };
           for (const e of this.rollHistory) {
             if (String(e?.character?.id ?? '') === String(ch.id ?? '')) {
-              e.available = false; e.isOwner = true; e.marriedJustNow = true;
+              e.available = false; e.isOwner = true; e.marriedJustNow = true; e.owner = ownerObj;
               if (e.character) e.character.claimCount = nextClaimCount;
             }
+          }
+          if (this.activeRoll && String(this.activeRoll.character?.id ?? '') === String(ch.id ?? '')) {
+            this.activeRoll.available = false;
+            this.activeRoll.isOwner = true;
+            this.activeRoll.marriedJustNow = true;
+            this.activeRoll.owner = ownerObj;
+            if (this.activeRoll.character) this.activeRoll.character.claimCount = nextClaimCount;
           }
           if (data.data?.rarityCooldown) this.setClaimCooldown(data.data.rarityCooldown.rarity, data.data.rarityCooldown.cooldownSeconds);
           results.push({ name: ch.name, ok: true });
@@ -1265,19 +1273,21 @@ const Waifinder = {
       const img = this.formatCardImg((ch.imageUrls && ch.imageUrls[0]) || ch.imageUrl || '', ch.id);
       const cd = this.claimCooldownText(rarityKey);
       const isCurrent = this.activeRoll && this.activeRoll.character?.id === ch.id;
+      const isWishlist = Boolean(entry.isWishlist || ch.isWishlisted);
       const isSelected = selectedEntries.includes(entry);
       const inCd = this.entryHasClaimCd(entry);
       const blockedByRarity = !isSelected && selectedRarities.has(rarityKey);
       const isDisabled = inCd || blockedByRarity;
       const highlightClass = rarityKey === 'EPIC' ? ' is-epic' : rarityKey === 'LEGENDARY' ? ' is-legendary' : '';
       return `
-        <div role="button" tabindex="0" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}${highlightClass}${isSelected ? ' is-selected' : ''}${isDisabled ? ' is-batch-disabled' : ''}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
+        <div role="button" tabindex="0" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}${highlightClass}${isWishlist ? ' is-wishlist' : ''}${isSelected ? ' is-selected' : ''}${isDisabled ? ' is-batch-disabled' : ''}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
           <input type="checkbox" class="waifinder-history-batch-checkbox" ${isSelected ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} aria-label="Selecionar ${Api.escapeHtml(ch.name)} para casar em massa" title="${inCd ? 'Esta raridade está em cooldown de casamento' : blockedByRarity ? 'Já há um personagem desta raridade selecionado' : 'Selecionar para casar em massa'}">
           <img class="waifinder-history-img" src="${Api.escapeHtml(img)}" alt="${Api.escapeHtml(ch.name)}" loading="lazy" draggable="false" onerror="window.handleImgError(this)">
           <span class="waifinder-history-info">
             <span class="waifinder-history-name">${Api.escapeHtml(ch.name)}</span>
             <span class="waifinder-history-meta">
               <span class="waifinder-history-rarity" style="color:${rarity.color};">${rarity.label}</span>
+              ${isWishlist ? '<span class="waifinder-history-wishlist" title="Este personagem está na sua wishlist">🌟 wishlist</span>' : ''}
               ${cd ? `<span class="waifinder-history-cd" title="Cooldown de casamento desta raridade">💍 <span class="waifinder-rarity-cd" data-rarity="${rarityKey}">${cd}</span></span>` : ''}
             </span>
           </span>
@@ -1321,6 +1331,7 @@ const Waifinder = {
         this.openHistoryEntry(rowEl.getAttribute('data-char-id'));
       });
       rowEl.addEventListener('keydown', (e) => {
+        if (e.target && typeof e.target.closest === 'function' && e.target.closest('.waifinder-history-batch-checkbox')) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openHistoryEntry(rowEl.getAttribute('data-char-id')); }
       });
       const entry = list[rowIndex];
@@ -2851,8 +2862,19 @@ const Waifinder = {
         if (activeRollMatches && this.activeRoll) {
           this.activeRoll.isWishlist = true;
           this.activeRoll.character.isWishlisted = true;
-          this.saveRollHistory();
         }
+        // Propaga para todas as entradas do histórico (mesmo personagem em
+        // vários rolls pendentes) — a linha só mostra o chip se o flag
+        // persistido no roll estiver marcado.
+        let historyMarked = false;
+        for (const histEntry of this.rollHistory || []) {
+          if (histEntry?.character?.id === currentChar.id) {
+            histEntry.isWishlist = true;
+            histEntry.character.isWishlisted = true;
+            historyMarked = true;
+          }
+        }
+        if (activeRollMatches || historyMarked) this.saveRollHistory();
 
         const topWishBtn = triggerBtn || document.querySelector('.waifinder-card.card-layer-0 .btn-card-top-wishlist');
         if (topWishBtn) {
