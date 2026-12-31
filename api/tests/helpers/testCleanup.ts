@@ -58,6 +58,7 @@ export async function purgeCharacter(baseUrl: string, apiKey: string, characterI
       body: JSON.stringify({
         characterId,
         reason: 'Limpeza de teste automatizado',
+        confirm: true,
       }),
     });
     return res.ok;
