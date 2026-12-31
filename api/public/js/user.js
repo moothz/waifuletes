@@ -120,6 +120,7 @@ function getCollectionLocalFilter(colId) {
 let wishlistFilterState = {
   search: '',
   onlyMarried: false,
+  onlyMarriedOthers: false,
   page: 1,
   pageSize: 50,
 };
@@ -871,6 +872,15 @@ function setupEventListeners() {
   if (wishlistFilterMarriedOnly) {
     wishlistFilterMarriedOnly.addEventListener('change', () => {
       wishlistFilterState.onlyMarried = Boolean(wishlistFilterMarriedOnly.checked);
+      wishlistFilterState.page = 1;
+      renderPrivateWishlist(userSessionData?.wishlist || []);
+    });
+  }
+
+  const wishlistFilterMarriedOthers = document.getElementById('wishlist-filter-married-others');
+  if (wishlistFilterMarriedOthers) {
+    wishlistFilterMarriedOthers.addEventListener('change', () => {
+      wishlistFilterState.onlyMarriedOthers = Boolean(wishlistFilterMarriedOthers.checked);
       wishlistFilterState.page = 1;
       renderPrivateWishlist(userSessionData?.wishlist || []);
     });
@@ -3922,11 +3932,20 @@ function renderPrivateWishlist(wishlist) {
 
   const searchText = (wishlistFilterState.search || '').trim();
   const onlyMarried = Boolean(wishlistFilterState.onlyMarried);
+  const onlyMarriedOthers = Boolean(wishlistFilterState.onlyMarriedOthers);
   const filtered = wishlist.filter(entry => {
     const char = entry.character;
     if (!char) return false;
     const isMarried = Boolean(entry.isMarried || char.isMarried);
     if (onlyMarried && !isMarried) return false;
+    if (onlyMarriedOthers) {
+      const isMarriedToSelf = Boolean(
+        entry.isMarriedToSelf ||
+        char.isMarriedToSelf ||
+        (entry.marriedToPublicId && entry.marriedToPublicId === userSessionData?.publicId)
+      );
+      if (!isMarried || isMarriedToSelf) return false;
+    }
     return matchesTextFilter(searchText, char.name, char.series, ...(Array.isArray(char.otherSeries) ? char.otherSeries : []), char.id);
   });
 
@@ -3959,9 +3978,11 @@ function renderPrivateWishlist(wishlist) {
 
   grid.innerHTML = '';
   if (pagedItems.length === 0) {
-    const emptyMsg = onlyMarried
-      ? 'Nenhuma personagem casada encontrada na sua wishlist.'
-      : `Nenhum personagem na wishlist encontrado para "${escapeHtml(searchText)}"`;
+    const emptyMsg = onlyMarriedOthers
+      ? 'Nenhuma personagem casada com outro jogador encontrada na sua wishlist.'
+      : onlyMarried
+        ? 'Nenhuma personagem casada encontrada na sua wishlist.'
+        : `Nenhum personagem na wishlist encontrado para "${escapeHtml(searchText)}"`;
     grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 32px; color: var(--text-muted); font-weight: bold;">${emptyMsg}</div>`;
   } else {
     pagedItems.forEach(entry => {
