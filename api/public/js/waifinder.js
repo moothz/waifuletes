@@ -17,6 +17,12 @@ function rarityWeightOf(character) {
   return RARITY_WEIGHT[key] ?? RARITY_WEIGHT.COMMON;
 }
 
+// Rank Mudae do personagem: menor = mais popular. Nulo/ausente/invalido vira null (por ultimo no desempate).
+function rankOf(character) {
+  const rank = Number(character && character.rank);
+  return Number.isFinite(rank) && rank > 0 ? rank : null;
+}
+
 // Presets de roll do botão 🎲 (feedback #117): o clique faz N rolls sequenciais.
 const ROLL_PRESETS = [1, 3, 6, 9];
 const ROLL_PRESET_STORAGE_KEY = 'waifinder_roll_preset';
@@ -669,7 +675,7 @@ const Waifinder = {
     return this.isRarityClaimCdActive(ch.baseRarity || ch.rarity || 'COMMON');
   },
 
-  /** Rolls ainda livres para casar: maior raridade primeiro, expiração crescente dentro da mesma raridade. */
+  /** Rolls ainda livres para casar: maior raridade primeiro, rank ascendente (menor = mais popular) dentro da mesma raridade e expiração crescente como último critério. */
   getMarriableHistory() {
     const now = Date.now();
     return this.rollHistory
@@ -681,6 +687,7 @@ const Waifinder = {
       })
       .sort((a, b) =>
         rarityWeightOf(b.character) - rarityWeightOf(a.character)
+        || (() => { const ra = rankOf(a.character); const rb = rankOf(b.character); return ra === null ? (rb === null ? 0 : 1) : rb === null ? -1 : ra - rb; })()
         || Number(a._expiresAtMs) - Number(b._expiresAtMs));
   },
 
@@ -1274,6 +1281,7 @@ const Waifinder = {
       const cd = this.claimCooldownText(rarityKey);
       const isCurrent = this.activeRoll && this.activeRoll.character?.id === ch.id;
       const isWishlist = Boolean(entry.isWishlist || ch.isWishlisted);
+      const rank = rankOf(ch);
       const isSelected = selectedEntries.includes(entry);
       const inCd = this.entryHasClaimCd(entry);
       const blockedByRarity = !isSelected && selectedRarities.has(rarityKey);
@@ -1288,6 +1296,7 @@ const Waifinder = {
             <span class="waifinder-history-meta">
               <span class="waifinder-history-rarity" style="color:${rarity.color};">${rarity.label}</span>
               ${isWishlist ? '<span class="waifinder-history-wishlist" title="Este personagem está na sua wishlist">🌟 wishlist</span>' : ''}
+              ${rank ? `<span class="waifinder-history-rank" title="Rank Mudae (menor é mais popular)">🏅 rank ${rank}</span>` : ''}
               ${cd ? `<span class="waifinder-history-cd" title="Cooldown de casamento desta raridade">💍 <span class="waifinder-rarity-cd" data-rarity="${rarityKey}">${cd}</span></span>` : ''}
             </span>
           </span>
