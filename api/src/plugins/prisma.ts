@@ -43,7 +43,7 @@ const prismaPlugin: FastifyPluginAsync = async (fastify) => {
   let dbUrl = config.DATABASE_URL;
   if (!dbUrl.includes('connection_limit=')) {
     const separator = dbUrl.includes('?') ? '&' : '?';
-    dbUrl = `${dbUrl}${separator}connection_limit=10&pool_timeout=10`;
+    dbUrl = `${dbUrl}${separator}connection_limit=25&pool_timeout=15`;
   }
 
   const prisma = new PrismaClient({

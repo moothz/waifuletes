@@ -15,7 +15,7 @@ describe('Mítico — personalidade no modal (issue #322)', () => {
     const field = html.slice(persIdx, persIdx + 400);
     expect(field).toContain('maxlength="360"');
     expect(field).toContain('rows="3"');
-    expect(html).toContain('user.js?v=20261230-mythic-personality');
+    expect(html).toContain('user.js?v=20261231-mythic-personality');
   });
 
   it('criação limpa, edição preenche e save envia (vazio limpa, ausente mantém)', () => {
