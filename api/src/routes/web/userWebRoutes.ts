@@ -133,12 +133,12 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
   const marketService = new MarketService(fastify.prisma, characterService, cooldownService);
   const covetService = new CovetService(fastify.prisma, characterService, wishlistService);
   const notificationService = new NotificationService(fastify.prisma);
-  const catalogService = new CatalogService(fastify.prisma, fastify.redis);
+  const rollService = fastify.rollService ?? new RollService(fastify.prisma, cooldownService, characterService);
+  const catalogService = new CatalogService(fastify.prisma, fastify.redis, () => rollService.getLoadedPoolSnapshot());
   const collectionService = new CollectionService(fastify.prisma, characterService);
   const labelService = new UserLabelService(fastify.prisma);
   const userService = new UserService(fastify.prisma, fastify.redis);
   const marryService = new MarryService(fastify.prisma, cooldownService, characterService);
-  const rollService = fastify.rollService ?? new RollService(fastify.prisma, cooldownService, characterService);
   const shopService = new ShopService(fastify.prisma, fastify.redis, cooldownService, catalogService);
 
   /**
@@ -257,14 +257,28 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           hasSharedAccess = await labelService.hasSharedHaremAccess(user.id, viewerSession.userId);
         }
       }
-      // `slim=1` (só dono): omitte os arrays de harém/wishlist da resposta e devolve só as
-      // contagens. O painel web usa para o primeiro paint rápido e baixa os arrays pelos
-      // endpoints dedicados (/harem e /wishlist), em background.
-      const slim = isOwner && (slimParam === '1' || slimParam === 'true');
+      // Se o usuário optou por privar seu harém e o visitante não é dono nem possui etiqueta compartilhada,
+      // retorna imediatamente sem carregar harém/coleções do banco.
+      if (!isOwner && user.haremPrivate && !hasSharedAccess) {
+        return reply.send({
+          success: true,
+          data: {
+            isAdmin: false,
+            isPrivate: true,
+            publicId: user.publicId,
+            name: user.name,
+            message: `O usuário ${user.name} decidiu privar seu harém.`,
+          },
+        });
+      }
 
-      // Busca o harém completo do usuário (sem teto artificial) e coleções
+      // `slim=1`: omite os arrays pesados de harém/wishlist da resposta inicial e devolve contagens/cabeçalho
+      // tanto para o dono quanto para visitantes públicos, permitindo primeiro paint em <100ms mesmo em haréns de 2.500+ itens.
+      const slimRequested = slimParam === '1' || slimParam === 'true';
+
+      // Busca o harém completo do usuário (apenas quando slim não foi solicitado) e coleções
       const [haremResult, userCollections] = await Promise.all([
-        slim ? Promise.resolve(null) : haremService.getUserHarem(user.id, 1, 0, 'keys', false, undefined, isOwner),
+        slimRequested ? Promise.resolve(null) : haremService.getUserHarem(user.id, 1, 0, 'keys', false, undefined, isOwner),
         collectionService.listUserCollectionSummaries(user.id),
       ]);
       type HaremEntryLike = NonNullable<typeof haremResult>['data'][number];
@@ -326,7 +340,14 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       };
 
       if (isOwner) {
-        const [covetedCharacterIds, unreadNotificationsCount, activeListings, dailyCooldown] = await Promise.all([
+        const [
+          covetedCharacterIds,
+          unreadNotificationsCount,
+          activeListings,
+          dailyCooldown,
+          pendingMarketOffersCount,
+          userSuggestionsCount,
+        ] = await Promise.all([
           covetService.getUserCovetedCharacterIds(user.id),
           fastify.prisma.userNotification.count({
             where: { userId: user.id, isRead: false },
@@ -337,11 +358,23 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           }),
           // Estado do bônus diário para o botão da interface web: lock diário ativo = já resgatado no ciclo
           cooldownService.getDailyCooldown(user.id),
+          // Contagem leve indexada para o badge da aba Shopping (evita disparar /market/my-listings + pricing map no boot)
+          fastify.prisma.marketOffer.count({
+            where: {
+              sellerId: user.id,
+              status: 'PENDING',
+              listing: { status: 'ACTIVE' },
+            },
+          }),
+          // Contagem leve para o badge da subaba Sugestões (evita disparar /suggestions completo no boot)
+          fastify.prisma.characterSuggestion.count({
+            where: { userId: user.id },
+          }),
         ]);
         const listedCharacterIds = activeListings.map((l) => l.characterId);
         const dailyAvailable = !dailyCooldown.active;
 
-        if (slim) {
+        if (slimRequested) {
           // Query leve só com o que o cálculo de hospedagem precisa (raridade + soulmate)
           const [leanEntries, soulmateRecords, totalWishlist] = await Promise.all([
             fastify.prisma.haremEntry.findMany({
@@ -408,6 +441,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
               expiresIn: session.expiresIn,
               isPersistent: session.isPersistent,
               unreadNotificationsCount,
+              pendingMarketOffersCount,
+              userSuggestionsCount,
               totalHarem: leanEntries.length,
               totalWishlist,
               collections: userCollections,
@@ -477,6 +512,8 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             expiresIn: session.expiresIn,
             isPersistent: session.isPersistent,
             unreadNotificationsCount,
+            pendingMarketOffersCount,
+            userSuggestionsCount,
             harem: enrichedHarem,
             totalHarem: haremResult?.total ?? 0,
             totalWishlist: wishlistResult.length,
@@ -491,29 +528,95 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      // Se o usuário optou por privar seu harém, não exibe informações públicas
-      // (exceto para quem tem uma etiqueta compartilhada ligada).
-      if (user.haremPrivate && !hasSharedAccess) {
+      const publicCollections = hasSharedAccess ? userCollections : userCollections.filter((c) => !c.isPrivate);
+
+      // Busca os classificados ativos deste usuário para a aba pública de classificados (projeção enxuta)
+      const userListings = await fastify.prisma.marketListing.findMany({
+        where: {
+          userId: user.id,
+          status: 'ACTIVE',
+        },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          character: {
+            select: {
+              id: true,
+              numericId: true,
+              name: true,
+              series: true,
+              baseRarity: true,
+              imageUrls: true,
+              isMythic: true,
+              claimCount: true,
+              likeCount: true,
+              _count: {
+                select: { wishlists: true },
+              },
+            },
+          },
+        },
+      });
+
+      const publicListings = userListings.map((l) => ({
+        id: l.id,
+        interest: l.interest,
+        createdAt: l.createdAt,
+        character: marketService.formatCharacter(l.character),
+      }));
+
+      if (slimRequested) {
+        const [leanVisibleEntries, soulmateRecords] = await Promise.all([
+          fastify.prisma.haremEntry.findMany({
+            where: {
+              userId: user.id,
+              ...(hasSharedAccess ? {} : { OR: [{ collectionId: null }, { collection: { isPrivate: false } }] }),
+            },
+            select: {
+              characterId: true,
+              keys: true,
+              character: { select: { baseRarity: true, isMythic: true } },
+            },
+          }),
+          fastify.prisma.soulmate.findMany({
+            where: { userId: user.id },
+            select: { characterId: true },
+          }),
+        ]);
+        const soulmateSet = new Set(soulmateRecords.map((s) => s.characterId));
+        const hostingCost = buildHostingCostInfo(
+          leanVisibleEntries.map((e) => ({
+            character: { isMythic: e.character.isMythic, baseRarity: e.character.baseRarity },
+            isSoulmate: (e.keys ?? 1) >= 10 || soulmateSet.has(e.characterId),
+          }))
+        );
+
         return reply.send({
           success: true,
           data: {
             isAdmin: false,
-            isPrivate: true,
+            isPrivate: false,
+            slim: true,
+            hasSharedAccess,
             publicId: user.publicId,
             name: user.name,
-            message: `O usuário ${user.name} decidiu privar seu harém.`,
+            haremName: user.haremName || null,
+            equippedBackgroundId: user.equippedBackgroundId || null,
+            equippedBackground: user.equippedBackground || null,
+            kakera: user.kakera,
+            collections: publicCollections,
+            totalHarem: leanVisibleEntries.length,
+            listings: publicListings,
+            hostingCost,
           },
         });
       }
 
       if (!haremResult) {
-        // Inalcançável: slim só se aplica ao dono, que já retornou acima
         return reply.status(500).send({ success: false, error: { code: 'INTERNAL_ERROR', message: 'Erro interno.' } });
       }
 
-      // Visualização pública: filtra coleções privadas e waifus contidas nelas
+      // Visualização pública completa (retrocompatível sem slim): filtra coleções privadas e waifus contidas nelas
       // (visualizador com etiqueta compartilhada vê tudo, na serialização pública).
-      const publicCollections = hasSharedAccess ? userCollections : userCollections.filter((c) => !c.isPrivate);
       const visibleEntries = hasSharedAccess ? haremResult.data : haremResult.data.filter((item) => !item.collection?.isPrivate);
 
       // Visualização pública: proteção estrita de PII (omite claimedInGroup, notas privadas e IDs internos)
@@ -525,9 +628,13 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           id: item.character.id,
           name: item.character.name,
           series: item.character.series,
+          otherSeries: item.character.otherSeries || [],
           baseRarity: item.character.baseRarity,
           imageUrl: item.character.imageUrl,
           imageUrls: item.character.imageUrls,
+          likeCount: item.character.likeCount ?? 0,
+          wishlistCount: item.character.wishlistCount ?? 0,
+          claimCount: item.character.claimCount ?? 0,
           isMythic: Boolean(item.character.isMythic),
           mythicCustomization: item.character.mythicCustomization || null,
         },
@@ -550,31 +657,6 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         activeCovetsCount: covetCountsMap[item.character.id]?.active || 0,
       }));
 
-      // Busca os classificados ativos deste usuário para a aba pública de classificados
-      const userListings = await fastify.prisma.marketListing.findMany({
-        where: {
-          userId: user.id,
-          status: 'ACTIVE',
-        },
-        orderBy: { createdAt: 'desc' },
-        include: {
-          character: {
-            include: {
-              _count: {
-                select: { wishlists: true },
-              },
-            },
-          },
-        },
-      });
-
-      const publicListings = userListings.map((l) => ({
-        id: l.id,
-        interest: l.interest,
-        createdAt: l.createdAt,
-        character: marketService.formatCharacter(l.character),
-      }));
-
       return reply.send({
         success: true,
         data: {
@@ -594,6 +676,122 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
           hostingCost: buildHostingCostInfo(visibleEntries),
         },
       });
+    },
+  });
+
+  /**
+   * Lista pública leve do harém (sem PII, sem description/personality/imageUrls[]),
+   * carregada em background pelo painel público após o primeiro paint slim.
+   */
+  fastify.get('/api/web/user/:publicId/public-harem', {
+    schema: {
+      description: 'Lista pública enxuta do harém de um jogador para carregamento assíncrono pós-first-paint (proteção estrita de PII).',
+      tags: ['Usuário (Web)'],
+      params: {
+        type: 'object',
+        required: ['publicId'],
+        properties: { publicId: { type: 'string' } },
+        additionalProperties: false,
+      },
+      querystring: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          token: { type: 'string' },
+        },
+      },
+    },
+    handler: async (request, reply) => {
+      const { publicId } = request.params as { publicId: string };
+      const { token } = request.query as { token?: string };
+
+      const user = await fastify.prisma.user.findUnique({
+        where: { publicId },
+        select: { id: true, haremPrivate: true },
+      });
+      if (!user) {
+        return reply.status(404).send({
+          success: false,
+          error: { code: 'USER_NOT_FOUND', message: 'Usuário não encontrado.' },
+        });
+      }
+
+      let hasSharedAccess = false;
+      if (token) {
+        const ownerSession = await webSessionService.validateUserSession(publicId, token);
+        if (ownerSession.valid && ownerSession.userId === user.id) {
+          hasSharedAccess = true;
+        } else {
+          const viewerSession = await webSessionService.validateTokenOnly(token);
+          if (viewerSession.valid && viewerSession.userId && viewerSession.userId !== user.id) {
+            hasSharedAccess = await labelService.hasSharedHaremAccess(user.id, viewerSession.userId);
+          }
+        }
+      }
+
+      if (user.haremPrivate && !hasSharedAccess) {
+        return reply.status(403).send({
+          success: false,
+          error: { code: 'HAREM_PRIVATE', message: 'Este harém é privado.' },
+        });
+      }
+
+      return withBusinessSpan(
+        'panel public harem list',
+        { 'waifu.user.id': userIdAttr(user.id) },
+        async (span) => {
+          const [haremResult, covetCountsMap] = await Promise.all([
+            haremService.getUserHarem(user.id, 1, 0, 'keys', false, undefined, false),
+            covetService.getHaremCovetCounts(user.id),
+          ]);
+          const visibleEntries = hasSharedAccess
+            ? haremResult.data
+            : haremResult.data.filter((item) => !item.collection?.isPrivate);
+
+          const publicHarem = visibleEntries.map((item) => ({
+            id: item.id,
+            character: {
+              id: item.character.id,
+              name: item.character.name,
+              series: item.character.series,
+              otherSeries: item.character.otherSeries || [],
+              baseRarity: item.character.baseRarity,
+              imageUrl: item.character.imageUrl,
+              likeCount: item.character.likeCount ?? 0,
+              wishlistCount: item.character.wishlistCount ?? 0,
+              claimCount: item.character.claimCount ?? 0,
+              isMythic: Boolean(item.character.isMythic),
+              mythicCustomization: item.character.mythicCustomization || null,
+            },
+            keys: item.keys,
+            isFavorite: item.isFavorite,
+            isHighlighted: Boolean(item.isHighlighted),
+            collectionOrder: Number(item.collectionOrder || 0),
+            isSoulmate: Boolean(item.isSoulmate),
+            claimedAt: item.claimedAt,
+            marriedAt: item.marriedAt || item.claimedAt,
+            collectionId: item.collectionId,
+            collection: item.collection,
+            pinnedPhoto: item.pinnedPhoto || null,
+            equippedBorderId: item.equippedBorderId || null,
+            borderOrnamentOff: Boolean(item.borderOrnamentOff),
+            equippedBorder: item.equippedBorder || null,
+            unseenCovetsCount: covetCountsMap[item.character.id]?.unseen || 0,
+            seenCovetsCount: covetCountsMap[item.character.id]?.seen || 0,
+            totalCovetsCount: covetCountsMap[item.character.id]?.total || 0,
+            activeCovetsCount: covetCountsMap[item.character.id]?.active || 0,
+          }));
+
+          setAttrs({ 'waifu.harem.total': publicHarem.length }, span);
+          return reply.send({
+            success: true,
+            data: {
+              total: publicHarem.length,
+              data: publicHarem,
+            },
+          });
+        }
+      );
     },
   });
 
