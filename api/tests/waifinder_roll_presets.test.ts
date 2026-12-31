@@ -452,7 +452,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261230-wishlist-historico');
+    expect(html).toContain('?v=20261231-casamento-massa');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
@@ -566,8 +566,8 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(css).toContain('.waifinder-history-row.is-legendary');
     expect(css).toContain('rgba(250, 204, 21');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
-    expect(page).toContain('/css/waifinder.css?v=20261230-wishlist-historico');
-    expect(page).toContain('/js/waifinder.js?v=20261230-wishlist-historico');
+    expect(page).toContain('/css/waifinder.css?v=20261231-casamento-massa');
+    expect(page).toContain('/js/waifinder.js?v=20261231-casamento-massa');
   });
 
   // feedback #197: chip "🌟 wishlist" no histórico quando o personagem está na wishlist
@@ -598,7 +598,8 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     const rowFor = (id: string) => {
       const i = html.indexOf(`data-char-id="${id}"`);
       expect(i).toBeGreaterThan(-1);
-      return html.slice(Math.max(0, i - 140), html.indexOf('</button>', i));
+      const end = html.indexOf('</div>', i);
+      return html.slice(Math.max(0, i - 180), end !== -1 ? end : html.length);
     };
     expect(rowFor('c-by-entry')).toContain('is-wishlist');
     expect(rowFor('c-by-entry')).toContain('waifinder-history-wishlist');
@@ -611,8 +612,8 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.waifinder-history-wishlist');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
-    expect(page).toContain('/css/waifinder.css?v=20261230-wishlist-historico');
-    expect(page).toContain('/js/waifinder.js?v=20261230-wishlist-historico');
+    expect(page).toContain('/css/waifinder.css?v=20261231-casamento-massa');
+    expect(page).toContain('/js/waifinder.js?v=20261231-casamento-massa');
   });
 
   it('handleWishlist marca todas as entradas de rollHistory do mesmo personagem', async () => {

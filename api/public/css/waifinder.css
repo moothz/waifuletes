@@ -1745,6 +1745,57 @@ body.dark-mode .waifinder-history-timer {
   cursor: pointer;
   flex-shrink: 0;
 }
+.waifinder-history-batch-checkbox {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: #0d9488;
+  cursor: pointer;
+}
+.waifinder-history-batch-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+/* Linha marcada: realce (após :hover/glow de raridade para não ser substituído) */
+.waifinder-history-row.is-selected {
+  background: rgba(13, 148, 136, 0.16);
+  outline: 2px solid #0d9488;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px #0d9488, 0 0 12px rgba(13, 148, 136, 0.45);
+}
+.waifinder-history-row.is-selected:hover,
+.waifinder-history-row.is-selected:focus-visible {
+  transform: translateX(2px);
+  box-shadow: 0 0 0 1px #0d9488, 0 0 16px rgba(13, 148, 136, 0.6);
+}
+/* Raridade já selecionada / em cooldown: checkbox desabilitado, linha dessaturada */
+.waifinder-history-row.is-batch-disabled {
+  filter: saturate(0.4);
+  opacity: 0.62;
+}
+.waifinder-history-batch-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  padding: 10px 12px;
+  background: var(--bg-card);
+  border-top: var(--border-retro);
+}
+.waifinder-batch-preview-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-retro, #999);
+  border-radius: 6px;
+  margin-bottom: 6px;
+  background: var(--bg-card-subtle);
+}
+.waifinder-batch-preview-name { font-weight: 800; font-size: 13.5px; }
+.waifinder-batch-preview-meta { font-size: 12px; color: var(--text-muted); }
+
 .waifinder-history-empty {
   flex: 1;
   display: flex;

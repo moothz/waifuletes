@@ -203,6 +203,8 @@ const Waifinder = {
   claimCooldownEndsAt: {},
   rollHistory: [],
   rollHistoryIndex: -1,
+  batchMarrySelection: [],
+  _batchMarrying: false,
   isHistoryOpen: false,
   isItemsOpen: false,
   _isItemActionBusy: false,
@@ -1067,6 +1069,186 @@ const Waifinder = {
     listEl.scrollTop = Math.min(anchor.scrollTop, maxScroll);
   },
 
+
+  historyEntryRarityKey(entry) {
+    const ch = (entry && entry.character) || {};
+    return String(ch.baseRarity || ch.rarity || 'COMMON').toUpperCase();
+  },
+
+  /** Seleção de casamento em massa, filtrada a ocorrências ainda casáveis. */
+  getBatchMarrySelection() {
+    const marriable = this.getMarriableHistory();
+    this.batchMarrySelection = (this.batchMarrySelection || []).filter((entry) => marriable.includes(entry));
+    return this.batchMarrySelection;
+  },
+
+  clearBatchMarrySelection() {
+    this.batchMarrySelection = [];
+  },
+
+  /** Raridades já com um personagem selecionado (invariante: 1 por raridade). */
+  batchMarrySelectedRarities() {
+    return new Set(this.getBatchMarrySelection().map((entry) => this.historyEntryRarityKey(entry)));
+  },
+
+  toggleBatchMarrySelection(entry, checked) {
+    if (!entry || !entry.character) return false;
+    const selection = this.getBatchMarrySelection();
+    const idx = selection.indexOf(entry);
+    if (checked) {
+      if (idx !== -1) return true;
+      const rarityKey = this.historyEntryRarityKey(entry);
+      if ([...selection].some((e) => this.historyEntryRarityKey(e) === rarityKey)) return false;
+      if (this.entryHasClaimCd(entry)) return false;
+      this.batchMarrySelection = [...selection, entry];
+    } else if (idx !== -1) {
+      this.batchMarrySelection = selection.filter((e) => e !== entry);
+    }
+    this.renderRollHistoryList({ animate: false });
+    return true;
+  },
+
+  /** Valida a seleção atual para execução: só casáveis, no máximo 1 por raridade. */
+  validateBatchMarrySelection() {
+    const selection = this.getBatchMarrySelection();
+    const seenRarities = new Set();
+    for (const entry of selection) {
+      const rarityKey = this.historyEntryRarityKey(entry);
+      if (seenRarities.has(rarityKey)) return null;
+      seenRarities.add(rarityKey);
+    }
+    return selection.length ? selection : null;
+  },
+
+  openBatchMarryPreview() {
+    const selection = this.validateBatchMarrySelection();
+    if (!selection) {
+      this.showToast('Selecione ao menos um personagem para casar.', 'ℹ️');
+      return false;
+    }
+    const body = document.getElementById('waifinder-batch-marry-modal-body');
+    const footer = document.getElementById('waifinder-batch-marry-modal-footer');
+    const modal = document.getElementById('modal-waifinder-batch-marry');
+    if (!body || !modal) return false;
+    const rows = selection.map((entry) => {
+      const ch = entry.character || {};
+      const rarityKey = this.historyEntryRarityKey(entry);
+      const rarity = RARITY_MAP[rarityKey] || RARITY_MAP.COMMON;
+      const cd = this.claimCooldownText(rarityKey);
+      return `<div class="waifinder-batch-preview-row">
+        <span class="waifinder-batch-preview-name">${Api.escapeHtml(ch.name || 'Personagem')}</span>
+        <span class="waifinder-batch-preview-meta"><span style="color:${rarity.color};font-weight:800;">${rarity.label}</span>${cd ? ` · 💍 ${Api.escapeHtml(cd)}` : ''} · ⏳ ${this.historyRemainingText(entry)}</span>
+      </div>`;
+    }).join('');
+    body.innerHTML = `<p style="margin:0 0 10px;font-size:13px;">Confirme os <b>${selection.length}</b> casamento(s) abaixo (máximo 1 por raridade). O casamento é irreversível.</p>${rows}`;
+    if (footer) {
+      footer.innerHTML = `
+        <button type="button" class="btn-retro btn-sm" id="waifinder-batch-marry-cancel">Cancelar</button>
+        <button type="button" class="btn-retro btn-sm btn-gold" id="waifinder-batch-marry-confirm">💍 Confirmar casamentos</button>`;
+      const cancelBtn = document.getElementById('waifinder-batch-marry-cancel');
+      if (cancelBtn) cancelBtn.addEventListener('click', () => this.closeModals());
+      const confirmBtn = document.getElementById('waifinder-batch-marry-confirm');
+      if (confirmBtn) confirmBtn.addEventListener('click', () => this.executeBatchMarry());
+    }
+    modal.classList.remove('hidden');
+    return true;
+  },
+
+  showBatchMarrySummary(results) {
+    const body = document.getElementById('waifinder-batch-marry-modal-body');
+    const footer = document.getElementById('waifinder-batch-marry-modal-footer');
+    const modal = document.getElementById('modal-waifinder-batch-marry');
+    if (!body || !modal) return;
+    const ok = results.filter((r) => r.ok);
+    const failed = results.filter((r) => !r.ok);
+    const lines = results.map((r) => `<div class="waifinder-batch-preview-row">
+      <span class="waifinder-batch-preview-name">${Api.escapeHtml(r.name || 'Personagem')}</span>
+      <span class="waifinder-batch-preview-meta">${r.ok ? '✅ Casado' : `❌ ${Api.escapeHtml(r.error || 'Falha ao casar')}`}</span>
+    </div>`).join('');
+    body.innerHTML = `<p style="margin:0 0 10px;font-size:13px;"><b>${ok.length}</b> casado(s)${failed.length ? `, <b>${failed.length}</b> falha(s)` : ''}.</p>${lines}`;
+    if (footer) {
+      footer.innerHTML = `<button type="button" class="btn-retro btn-sm" id="waifinder-batch-marry-close">Fechar</button>`;
+      const closeBtn = document.getElementById('waifinder-batch-marry-close');
+      if (closeBtn) closeBtn.addEventListener('click', () => this.closeModals());
+    }
+    modal.classList.remove('hidden');
+  },
+
+  async executeBatchMarry() {
+    if (this._batchMarrying || this.isMarrying) return false;
+    const selection = this.validateBatchMarrySelection();
+    if (!selection) {
+      this.showToast('Selecione ao menos um personagem para casar.', 'ℹ️');
+      return false;
+    }
+    this._batchMarrying = true;
+    this.closeModals();
+    const results = [];
+    try {
+      for (const entry of selection) {
+        const ch = entry.character || {};
+        try {
+          const publicId = this.publicId || 'token-session';
+          const res = await fetch(`/api/web/user/${encodeURIComponent(publicId)}/waifinder/marry`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: this.token, characterId: ch.id }),
+          });
+          const data = await res.json();
+          if (res.status === 401) {
+            this.token = '';
+            this.userData = null;
+            results.push({ name: ch.name, ok: false, error: 'Sessão expirada' });
+            for (const rest of selection.slice(selection.indexOf(entry) + 1)) {
+              results.push({ name: rest.character?.name, ok: false, error: 'Sessão expirada' });
+            }
+            break;
+          }
+          if (!res.ok || !data.success) {
+            const err = data.error || {};
+            const targetCharId = String(ch.id ?? '');
+            if (err.code === 'CHARACTER_ALREADY_CLAIMED') {
+              for (const e of this.rollHistory) if (String(e?.character?.id ?? '') === targetCharId) e.available = false;
+            } else if (err.code === 'LOCK_EXPIRED') {
+              for (const e of this.rollHistory) if (String(e?.character?.id ?? '') === targetCharId) e._expiresAtMs = Date.now();
+            } else if (err.code === 'CLAIM_COOLDOWN_ACTIVE') {
+              this.setClaimCooldown(err.rarity, err.remainingSeconds);
+            }
+            results.push({ name: ch.name, ok: false, error: err.message || 'Não foi possível casar.' });
+            continue;
+          }
+          const nextClaimCount = (Number(ch.claimCount) || 0) + 1;
+          const ownerObj = { name: this.userData?.name || 'Você' };
+          for (const e of this.rollHistory) {
+            if (String(e?.character?.id ?? '') === String(ch.id ?? '')) {
+              e.available = false; e.isOwner = true; e.marriedJustNow = true; e.owner = ownerObj;
+              if (e.character) e.character.claimCount = nextClaimCount;
+            }
+          }
+          if (this.activeRoll && String(this.activeRoll.character?.id ?? '') === String(ch.id ?? '')) {
+            this.activeRoll.available = false;
+            this.activeRoll.isOwner = true;
+            this.activeRoll.marriedJustNow = true;
+            this.activeRoll.owner = ownerObj;
+            if (this.activeRoll.character) this.activeRoll.character.claimCount = nextClaimCount;
+          }
+          if (data.data?.rarityCooldown) this.setClaimCooldown(data.data.rarityCooldown.rarity, data.data.rarityCooldown.cooldownSeconds);
+          results.push({ name: ch.name, ok: true });
+        } catch (_) {
+          results.push({ name: ch.name, ok: false, error: 'Erro de comunicação com o servidor.' });
+        }
+      }
+    } finally {
+      this._batchMarrying = false;
+      this.clearBatchMarrySelection();
+      this.saveRollHistory();
+      if (this.isHistoryOpen) this.renderRollHistoryList({ animate: false });
+      this.updateModeUI();
+    }
+    this.showBatchMarrySummary(results);
+    return true;
+  },
+
   renderRollHistoryList({ animate = true } = {}) {
     const deckEl = document.getElementById('waifinder-deck');
     if (!deckEl) return;
@@ -1082,17 +1264,24 @@ const Waifinder = {
     const hideOnCd = this.getHistoryHideOnCd();
     const list = hideOnCd ? all.filter((entry) => !this.entryHasClaimCd(entry)) : all;
 
+    const selectedEntries = this.getBatchMarrySelection();
+    const selectedRarities = new Set(selectedEntries.map((entry) => this.historyEntryRarityKey(entry)));
     const rows = list.map((entry) => {
       const ch = entry.character;
-      const rarityKey = String(ch.baseRarity || ch.rarity || 'COMMON').toUpperCase();
+      const rarityKey = this.historyEntryRarityKey(entry);
       const rarity = RARITY_MAP[rarityKey] || RARITY_MAP.COMMON;
       const img = this.formatCardImg((ch.imageUrls && ch.imageUrls[0]) || ch.imageUrl || '', ch.id);
       const cd = this.claimCooldownText(rarityKey);
       const isCurrent = this.activeRoll && this.activeRoll.character?.id === ch.id;
       const isWishlist = Boolean(entry.isWishlist || ch.isWishlisted);
+      const isSelected = selectedEntries.includes(entry);
+      const inCd = this.entryHasClaimCd(entry);
+      const blockedByRarity = !isSelected && selectedRarities.has(rarityKey);
+      const isDisabled = inCd || blockedByRarity;
       const highlightClass = rarityKey === 'EPIC' ? ' is-epic' : rarityKey === 'LEGENDARY' ? ' is-legendary' : '';
       return `
-        <button type="button" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}${highlightClass}${isWishlist ? ' is-wishlist' : ''}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
+        <div role="button" tabindex="0" class="waifinder-history-row ${isCurrent ? 'is-current' : ''}${highlightClass}${isWishlist ? ' is-wishlist' : ''}${isSelected ? ' is-selected' : ''}${isDisabled ? ' is-batch-disabled' : ''}" data-char-id="${Api.escapeHtml(String(ch.id))}" style="--rarity-color:${rarity.color};">
+          <input type="checkbox" class="waifinder-history-batch-checkbox" ${isSelected ? 'checked' : ''} ${isDisabled ? 'disabled' : ''} aria-label="Selecionar ${Api.escapeHtml(ch.name)} para casar em massa" title="${inCd ? 'Esta raridade está em cooldown de casamento' : blockedByRarity ? 'Já há um personagem desta raridade selecionado' : 'Selecionar para casar em massa'}">
           <img class="waifinder-history-img" src="${Api.escapeHtml(img)}" alt="${Api.escapeHtml(ch.name)}" loading="lazy" draggable="false" onerror="window.handleImgError(this)">
           <span class="waifinder-history-info">
             <span class="waifinder-history-name">${Api.escapeHtml(ch.name)}</span>
@@ -1103,7 +1292,7 @@ const Waifinder = {
             </span>
           </span>
           <span class="waifinder-history-timer" data-expires-at="${Number(entry._expiresAtMs)}" title="Tempo restante para casar">⏳ ${this.historyRemainingText(entry)}</span>
-        </button>
+        </div>
       `;
     }).join('');
 
@@ -1130,12 +1319,27 @@ const Waifinder = {
           <span>Ocultar categorias em cooldown</span>
         </label>
         ${listHtml}
+        ${selectedEntries.length ? `<div class="waifinder-history-batch-bar">
+          <button type="button" class="btn-retro btn-sm btn-gold" id="waifinder-batch-marry-btn">💍 Casar c/ todos (${selectedEntries.length})</button>
+        </div>` : ''}
       </div>
     `;
 
-    deckEl.querySelectorAll('.waifinder-history-row').forEach((rowEl) => {
-      rowEl.addEventListener('click', () => this.openHistoryEntry(rowEl.getAttribute('data-char-id')));
+    deckEl.querySelectorAll('.waifinder-history-row').forEach((rowEl, rowIndex) => {
+      rowEl.addEventListener('click', (e) => {
+        if (e.target && typeof e.target.closest === 'function' && e.target.closest('.waifinder-history-batch-checkbox')) return;
+        this.openHistoryEntry(rowEl.getAttribute('data-char-id'));
+      });
+      rowEl.addEventListener('keydown', (e) => {
+        if (e.target && typeof e.target.closest === 'function' && e.target.closest('.waifinder-history-batch-checkbox')) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.openHistoryEntry(rowEl.getAttribute('data-char-id')); }
+      });
+      const entry = list[rowIndex];
+      const cb = typeof rowEl.querySelector === 'function' ? rowEl.querySelector('.waifinder-history-batch-checkbox') : null;
+      if (cb && entry) cb.addEventListener('change', () => this.toggleBatchMarrySelection(entry, Boolean(cb.checked)));
     });
+    const batchBtn = document.getElementById('waifinder-batch-marry-btn');
+    if (batchBtn) batchBtn.addEventListener('click', () => this.openBatchMarryPreview());
     const filterEl = document.getElementById('waifinder-history-hide-on-cd');
     if (filterEl) {
       filterEl.addEventListener('change', () => {
