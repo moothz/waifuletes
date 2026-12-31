@@ -11,7 +11,6 @@ import { MudaeRankSyncService } from '../../services/MudaeRankSyncService.js';
 import { UserDataService } from '../../services/UserDataService.js';
 import { NotificationService } from '../../services/NotificationService.js';
 import { parseManifestString } from '../../utils/manifestLoader.js';
-import { calculateDivorceRefund } from '../../utils/rarityCalculator.js';
 import { config } from '../../config.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 import { KakeraReason, Rarity } from '@prisma/client';
@@ -566,11 +565,12 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           characterId: { type: 'string' },
           reason: { type: 'string', default: 'Denúncia / Personagem problemático' },
+          confirm: { type: 'boolean', default: false },
         },
       },
     },
     handler: async (request, reply) => {
-      const { characterId, reason = 'Denúncia / Personagem problemático' } = request.body as any;
+      const { characterId, reason = 'Denúncia / Personagem problemático', confirm = false } = request.body as any;
 
       const cleanId = String(characterId).trim();
       let character = await fastify.prisma.character.findUnique({
@@ -626,47 +626,86 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      const refunds: Array<{ userId: string; refundedKakera: number }> = [];
+      // Guardrail: personagem com dono, cotas ou casamentos históricos não some sem
+      // confirmação explícita — a deleção dura em cascata apagaria harém e
+      // investimentos sem rastro (feedback #201: `testarossa` sumiu por aqui).
+      const investmentCount = await fastify.prisma.characterInvestment.count({
+        where: { characterId: character.id },
+      });
+      const hasImpact =
+        character.haremEntries.length > 0 || investmentCount > 0 || (character.claimCount ?? 0) > 0;
+      if (hasImpact && !confirm) {
+        return reply.status(409).send({
+          success: false,
+          error: {
+            code: 'CONFIRMATION_REQUIRED',
+            message: `Personagem '${character.name}' (${character.id}) tem ${character.haremEntries.length} casamento(s) ativo(s), ${investmentCount} investimento(s) de cotas e claimCount=${character.claimCount ?? 0}. Envie confirm: true para remover de fato.`,
+          },
+          data: {
+            characterId: character.id,
+            marriages: character.haremEntries.length,
+            investments: investmentCount,
+            claimCount: character.claimCount ?? 0,
+          },
+        });
+      }
 
-      const soulmateUserIds = new Set(
-        (await fastify.prisma.soulmate.findMany({
-          where: { characterId: character.id },
-          select: { userId: true },
-        })).map((s) => s.userId)
-      );
+      // Mesmo padrão do fluxo de denúncia (SuggestionService DELETE_CHARACTER):
+      // compensa o dono com multiplicador e reembolsa cotas antes de apagar a
+      // linha — os dois já tiram harém/investimentos do caminho.
+      const compensation = await divorceService.compensateReportRemoval(character.id);
+      const investmentRefunds = await divorceService.refundReportRemovalInvestments(character.id);
+
+      const refunds: Array<{ userId: string; refundedKakera: number; reason: string }> = [];
+      const currency = `${config.CURRENCY_NAME} ${config.CURRENCY_EMOJI}`;
+      if (compensation) {
+        refunds.push({
+          userId: compensation.userId,
+          refundedKakera: compensation.compensation,
+          reason: 'report_removal_compensation',
+        });
+        notificationService
+          .createNotification({
+            userId: compensation.userId,
+            type: 'SYSTEM',
+            title: 'Personagem removido do catálogo',
+            message: `${compensation.characterName} foi removido do catálogo e saiu do seu harém. Você recebeu ${compensation.compensation} ${currency} de compensação (${compensation.compensationMultiplier}x o valor do divórcio).`,
+            metadata: {
+              characterId: compensation.characterId,
+              compensation: compensation.compensation,
+              compensationMultiplier: compensation.compensationMultiplier,
+            },
+            force: true,
+          })
+          .catch((err) => console.error('Erro ao notificar compensação por remoção:', err));
+      }
+      for (const ref of investmentRefunds) {
+        refunds.push({ userId: ref.userId, refundedKakera: ref.refundAmount, reason: 'investment_refund' });
+        const bonusPct = Math.round((config.REPORT_REMOVAL_INVESTMENT_REFUND_RATE - 1) * 100);
+        notificationService
+          .createNotification({
+            userId: ref.userId,
+            type: 'SYSTEM',
+            title: 'Cotas reembolsadas',
+            message: `${ref.characterName} foi removido do catálogo. Suas ${ref.shares} cota(s) foram devolvidas com ${ref.refundAmount} ${currency} (valor investido + ${bonusPct}% de bônus).`,
+            metadata: {
+              characterId: ref.characterId,
+              shares: ref.shares,
+              totalInvested: ref.totalInvested,
+              refundAmount: ref.refundAmount,
+              bonusAmount: ref.bonusAmount,
+            },
+            force: true,
+          })
+          .catch((err) => console.error('Erro ao notificar reembolso de cotas por remoção:', err));
+      }
 
       await fastify.prisma.$transaction(async (tx) => {
-        for (const entry of character.haremEntries) {
-          const isSoulmate = entry.keys >= (config.SOULMATE_KEYS_REQUIRED ?? 10) || soulmateUserIds.has(entry.userId);
-          const refund = calculateDivorceRefund(character.baseRarity, entry.keys, { isSoulmate });
-          await tx.user.update({
-            where: { id: entry.userId },
-            data: { kakera: { increment: refund.netKakera } },
-          });
-
-          await tx.kakeraTransaction.create({
-            data: {
-              userId: entry.userId,
-              amount: refund.netKakera,
-              reason: 'DIVORCE',
-              metadata: {
-                characterId: character.id,
-                characterName: character.name,
-                rarity: character.baseRarity,
-                keys: entry.keys,
-                forced: true,
-                reason,
-              },
-            },
-          });
-
-          refunds.push({ userId: entry.userId, refundedKakera: refund.netKakera });
-        }
-
         await tx.haremEntry.deleteMany({ where: { characterId: character.id } });
         await tx.soulmate.deleteMany({ where: { characterId: character.id } });
         await tx.wishlistEntry.deleteMany({ where: { characterId: character.id } });
         await tx.groupDisabledSeries.deleteMany({ where: { characterId: character.id } });
+        await tx.characterInvestment.deleteMany({ where: { characterId: character.id } });
 
         await tx.character.delete({ where: { id: character.id } });
       });
@@ -683,6 +722,8 @@ export const privateAdminRoutes: FastifyPluginAsync = async (fastify) => {
           marriagesUndone: character.haremEntries.length,
           totalKakeraRefunded: refunds.reduce((acc, r) => acc + r.refundedKakera, 0),
           refunds,
+          compensation,
+          investmentRefunds,
           message: `Personagem '${character.name}' (${character.id}) removido com sucesso. ${character.haremEntries.length} casamento(s) desfeito(s).`,
         },
       });
