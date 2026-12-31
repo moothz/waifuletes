@@ -41,12 +41,14 @@ interface CachedPoolItem {
 export class RollService {
   private inMemoryPool: CachedPoolItem[] = [];
   private poolLoaded = false;
-  private isLoadingPool = false;
+  private poolLoadPromise: Promise<void> | null = null;
 
   private cachedTotalClaims = 0;
   private lastTotalClaimsFetch = 0;
+  private totalClaimsPromise: Promise<number> | null = null;
   private cachedClaimedRecords: Array<{ id: string; baseRarity: Rarity; gender: Gender; claimCount: number }> = [];
   private lastClaimedRecordsFetch = 0;
+  private claimedRecordsPromise: Promise<Array<{ id: string; baseRarity: Rarity; gender: Gender; claimCount: number }>> | null = null;
 
   constructor(
     private prisma: PrismaClient,
@@ -54,25 +56,77 @@ export class RollService {
     private characterService: CharacterService
   ) {}
 
+  /**
+   * Expõe snapshot somente-leitura do pool em RAM (quando já carregado) para o CatalogService
+   * montar decks do Waifinder sem duplicar query de ~209k personagens no PostgreSQL.
+   */
+  getLoadedPoolSnapshot(): ReadonlyArray<{ id: string; baseRarity: Rarity; gender: Gender; isMythic?: boolean }> | null {
+    if (!this.poolLoaded || this.inMemoryPool.length === 0) return null;
+    return this.inMemoryPool;
+  }
+
   private async getTotalClaims(): Promise<number> {
     const now = Date.now();
-    if (now - this.lastTotalClaimsFetch > 60000 || this.cachedTotalClaims === 0) {
-      this.cachedTotalClaims = await this.prisma.haremEntry.count();
-      this.lastTotalClaimsFetch = now;
+    const isStale = now - this.lastTotalClaimsFetch > 60000;
+    if (!isStale && this.lastTotalClaimsFetch > 0) {
+      return this.cachedTotalClaims;
     }
-    return this.cachedTotalClaims;
+
+    const fetchClaims = () => {
+      if (!this.totalClaimsPromise) {
+        this.totalClaimsPromise = this.prisma.haremEntry
+          .count()
+          .then((count) => {
+            this.cachedTotalClaims = count;
+            this.lastTotalClaimsFetch = Date.now();
+            return count;
+          })
+          .finally(() => {
+            this.totalClaimsPromise = null;
+          });
+      }
+      return this.totalClaimsPromise;
+    };
+
+    if (this.lastTotalClaimsFetch > 0) {
+      fetchClaims().catch(() => {});
+      return this.cachedTotalClaims;
+    }
+    return fetchClaims();
   }
 
   private async getClaimedRecords(): Promise<Array<{ id: string; baseRarity: Rarity; gender: Gender; claimCount: number }>> {
     const now = Date.now();
-    if (now - this.lastClaimedRecordsFetch > 15000 || this.cachedClaimedRecords.length === 0) {
-      this.cachedClaimedRecords = await this.prisma.character.findMany({
-        where: { isActive: true, claimCount: { gt: 0 } },
-        select: { id: true, baseRarity: true, gender: true, claimCount: true },
-      });
-      this.lastClaimedRecordsFetch = now;
+    const isStale = now - this.lastClaimedRecordsFetch > 30000;
+    if (!isStale && this.lastClaimedRecordsFetch > 0) {
+      return this.cachedClaimedRecords;
     }
-    return this.cachedClaimedRecords;
+
+    const fetchClaimed = () => {
+      if (!this.claimedRecordsPromise) {
+        this.claimedRecordsPromise = this.prisma.character
+          .findMany({
+            where: { isActive: true, claimCount: { gt: 0 } },
+            select: { id: true, baseRarity: true, gender: true, claimCount: true },
+          })
+          .then((rows) => {
+            this.cachedClaimedRecords = rows;
+            this.lastClaimedRecordsFetch = Date.now();
+            return rows;
+          })
+          .finally(() => {
+            this.claimedRecordsPromise = null;
+          });
+      }
+      return this.claimedRecordsPromise;
+    };
+
+    if (this.lastClaimedRecordsFetch > 0) {
+      // Stale-while-revalidate: atualiza em background sem travar a rolagem do usuário
+      fetchClaimed().catch(() => {});
+      return this.cachedClaimedRecords;
+    }
+    return fetchClaimed();
   }
 
   async getWeeklyLegendaryCount(userId: string): Promise<number> {
@@ -94,72 +148,70 @@ export class RollService {
   /**
    * Carrega em memória o conjunto de personagens ativos comuns (claimCount = 0).
    * Ocupa ~15MB de RAM e elimina queries pesadas no banco durante o /roll.
+   * Deduplica chamadas concorrentes via Promise single-flight.
    */
   async loadPool(): Promise<void> {
-    if (this.isLoadingPool) return;
+    if (this.poolLoadPromise) return this.poolLoadPromise;
     // Span próprio; fora de request (pré-carga no startup) vira raiz de um trace novo.
     const hasParent = Boolean(trace.getSpan(context.active()));
-    return withSpan('pool load', { root: !hasParent }, (span) => this.loadPoolImpl(span));
+    this.poolLoadPromise = withSpan('pool load', { root: !hasParent }, (span) => this.loadPoolImpl(span)).finally(() => {
+      this.poolLoadPromise = null;
+    });
+    return this.poolLoadPromise;
   }
 
   private async loadPoolImpl(span: Span): Promise<void> {
-    if (this.isLoadingPool) return;
-    this.isLoadingPool = true;
     let source = 'db';
-    try {
-      let items = await this.prisma.character.findMany({
-        where: { isActive: true, isMythic: false },
-        select: {
-          id: true,
-          baseRarity: true,
-          gender: true,
-          isMythic: true,
-          rank: true,
-        },
-      });
+    let items = await this.prisma.character.findMany({
+      where: { isActive: true, isMythic: false },
+      select: {
+        id: true,
+        baseRarity: true,
+        gender: true,
+        isMythic: true,
+        rank: true,
+      },
+    });
 
-      // Se o banco local estiver vazio e UPSTREAM_API_URL estiver setada, carrega o pool do Hub
-      if (items.length === 0 && config.UPSTREAM_API_URL) {
-        console.log('🌐 [RollService] Banco local vazio. Carregando pool de sorteio do Hub remoto...');
-        try {
-          const base = config.UPSTREAM_API_URL.replace(/\/+$/, '');
-          const authHeader: Record<string, string> = config.UPSTREAM_API_KEY ? { Authorization: `Bearer ${config.UPSTREAM_API_KEY}` } : {};
-          const res = await fetch(`${base}/api/v1/external/characters/pool`, { headers: authHeader });
-          if (res.ok) {
-            const data = (await res.json()) as any;
-            if (data.success && Array.isArray(data.pool)) {
-              items = data.pool;
-              source = 'hub';
-              console.log(`✅ [RollService] Pool remoto carregado com ${items.length} personagens em RAM!`);
-            }
+    // Se o banco local estiver vazio e UPSTREAM_API_URL estiver setada, carrega o pool do Hub
+    if (items.length === 0 && config.UPSTREAM_API_URL) {
+      console.log('🌐 [RollService] Banco local vazio. Carregando pool de sorteio do Hub remoto...');
+      try {
+        const base = config.UPSTREAM_API_URL.replace(/\/+$/, '');
+        const authHeader: Record<string, string> = config.UPSTREAM_API_KEY ? { Authorization: `Bearer ${config.UPSTREAM_API_KEY}` } : {};
+        const res = await fetch(`${base}/api/v1/external/characters/pool`, { headers: authHeader });
+        if (res.ok) {
+          const data = (await res.json()) as any;
+          if (data.success && Array.isArray(data.pool)) {
+            items = data.pool;
+            source = 'hub';
+            console.log(`✅ [RollService] Pool remoto carregado com ${items.length} personagens em RAM!`);
           }
-          // Filtra míticos do pool remoto (não participate do sorteio)
-          if (source === 'hub') {
-            items = items.filter((c: any) => !c.isMythic);
-          }
-        } catch (poolErr: any) {
-          console.error('[RollService] Falha ao carregar pool remoto:', poolErr.message);
-          recordError(span, poolErr, 'pool_hub_fetch_failed');
         }
+        // Filtra míticos do pool remoto (não participate do sorteio)
+        if (source === 'hub') {
+          items = items.filter((c: any) => !c.isMythic);
+        }
+      } catch (poolErr: any) {
+        console.error('[RollService] Falha ao carregar pool remoto:', poolErr.message);
+        recordError(span, poolErr, 'pool_hub_fetch_failed');
       }
-
-      this.inMemoryPool = items.map((c: any) => ({
-        id: c.id,
-        baseRarity: c.baseRarity,
-        gender: c.gender,
-        isMythic: Boolean(c.isMythic),
-        rank: c.rank,
-        rankWeight: calculateRollRankWeight(
-          c.rank,
-          config.ROLL_RANK_MAX_DIFFICULTY,
-          config.ROLL_RANK_REF_CUTOFF
-        ),
-      }));
-      this.poolLoaded = true;
-      setAttrs({ 'waifu.pool.size': this.inMemoryPool.length, 'waifu.pool.source': source }, span);
-    } finally {
-      this.isLoadingPool = false;
     }
+
+    this.inMemoryPool = items.map((c: any) => ({
+      id: c.id,
+      baseRarity: c.baseRarity,
+      gender: c.gender,
+      isMythic: Boolean(c.isMythic),
+      rank: c.rank,
+      rankWeight: calculateRollRankWeight(
+        c.rank,
+        config.ROLL_RANK_MAX_DIFFICULTY,
+        config.ROLL_RANK_REF_CUTOFF
+      ),
+    }));
+    this.poolLoaded = true;
+    setAttrs({ 'waifu.pool.size': this.inMemoryPool.length, 'waifu.pool.source': source }, span);
   }
 
   invalidatePool(): void {

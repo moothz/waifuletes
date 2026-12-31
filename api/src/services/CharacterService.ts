@@ -66,11 +66,54 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+export interface MarketPricingMetaEntry {
+  marketPrice: number;
+  rankMultiplier: number;
+}
+
+export interface MarketPricingMetaResult {
+  inflationMultiplier: number;
+  byId: Map<string, MarketPricingMetaEntry>;
+}
+
+interface PricingMetaCacheState {
+  value: MarketPricingMetaResult | null;
+  expiresAt: number;
+  inFlight: Promise<MarketPricingMetaResult> | null;
+  checkedMissingIds: Set<string>;
+}
+
+const MARKET_PRICING_CACHE_TTL_MS = 60_000;
+const CATALOG_LIST_CACHE_TTL_SECONDS = 20;
+const pricingMetaCacheByClient = new WeakMap<object, PricingMetaCacheState>();
+const catalogListInFlightByKey = new Map<string, Promise<any>>();
+
+function getPricingCacheState(prisma: object): PricingMetaCacheState {
+  let state = pricingMetaCacheByClient.get(prisma);
+  if (!state) {
+    state = { value: null, expiresAt: 0, inFlight: null, checkedMissingIds: new Set() };
+    pricingMetaCacheByClient.set(prisma, state);
+  }
+  return state;
+}
+
 export class CharacterService {
+  static invalidateMarketPricingCache(prisma?: object): void {
+    if (prisma) {
+      pricingMetaCacheByClient.delete(prisma);
+    }
+  }
+
   constructor(
     private prisma: PrismaClient,
     private redis?: Redis
   ) {}
+
+  invalidatePricingCache(): void {
+    if (this.prisma && typeof this.prisma === 'object') {
+      pricingMetaCacheByClient.delete(this.prisma);
+    }
+  }
 
   formatImageUrl(characterId: string, imagePath?: string): string {
     if (imagePath && (imagePath.startsWith('http://') || imagePath.startsWith('https://'))) {
@@ -78,6 +121,12 @@ export class CharacterService {
     }
 
     const relPath = imagePath || `characters/${characterId}/default.jpg`;
+
+    // Fast-path O(1): quando não há CDN/Hub remoto configurado, a URL final é sempre local (/media/...),
+    // evitando milhares de syscalls fs.existsSync() bloqueantes na serialização de haréns grandes.
+    if (!config.REMOTE_MEDIA_BASE_URL && !config.UPSTREAM_API_URL) {
+      return `${config.PUBLIC_BASE_URL}/media/${relPath}`;
+    }
 
     // 1. Se a mídia existir fisicamente no disco local (MEDIA_DIR), serve via URL local
     const localFile = path.resolve(config.MEDIA_DIR, relPath);
@@ -211,7 +260,7 @@ export class CharacterService {
   }
 
   async jitUpsertCharacter(char: any) {
-    return this.prisma.character.upsert({
+    const res = await this.prisma.character.upsert({
       where: { id: char.id },
       create: {
         id: char.id,
@@ -235,6 +284,8 @@ export class CharacterService {
         imageUrls: Array.isArray(char.imageUrls) ? char.imageUrls : [],
       },
     });
+    this.invalidatePricingCache();
+    return res;
   }
 
   private async findIdsMatchingOtherSeries(term: string): Promise<string[]> {
@@ -484,70 +535,117 @@ export class CharacterService {
       orderBy = [{ popularityScore: 'desc' }, { rank: 'asc' }, { name: 'asc' }];
     }
 
-    const [total, characters] = await Promise.all([
-      this.prisma.character.count({ where }),
-      this.prisma.character.findMany({
-        where,
-        skip,
-        take: limit,
-        include: {
-          _count: {
-            select: {
-              wishlists: true,
+    const isCacheableCatalogPage = Boolean(
+      this.redis &&
+      page <= 5 &&
+      !filter.search &&
+      !filter.series &&
+      !filter.tag &&
+      !filter.wishlistUserId &&
+      (!filter.status || filter.status === 'active') &&
+      filter.isActive !== false &&
+      filter.rarity !== 'MYTHIC'
+    );
+    const catalogCacheKey = isCacheableCatalogPage
+      ? `cache:catalog:list:v1:${isTrusted ? 't' : 'p'}:${filter.rarity || 'all'}:${filter.excludeMythics ? '1' : '0'}:${filter.gender || 'all'}:${filter.maritalStatus || 'all'}:${filter.sort || 'default'}:${page}:${limit}`
+      : null;
+
+    if (catalogCacheKey && this.redis) {
+      try {
+        const cached = await this.redis.get(catalogCacheKey);
+        if (cached) {
+          return JSON.parse(cached);
+        }
+      } catch {
+        // segue para consulta ao banco
+      }
+      const existingFlight = catalogListInFlightByKey.get(catalogCacheKey);
+      if (existingFlight) {
+        return existingFlight;
+      }
+    }
+
+    const runCatalogQuery = async () => {
+      const [total, characters] = await Promise.all([
+        this.prisma.character.count({ where }),
+        this.prisma.character.findMany({
+          where,
+          skip,
+          take: limit,
+          include: {
+            _count: {
+              select: {
+                wishlists: true,
+              },
             },
-          },
-          creatorUser: {
-            select: { id: true, publicId: true, name: true },
-          },
-          haremEntries: {
-            take: 1,
-            include: {
-              user: {
-                select: { id: true, publicId: true, name: true, platform: true },
+            creatorUser: {
+              select: { id: true, publicId: true, name: true },
+            },
+            haremEntries: {
+              take: 1,
+              include: {
+                user: {
+                  select: { id: true, publicId: true, name: true, platform: true },
+                },
               },
             },
           },
-        },
-        orderBy,
-      }),
-    ]);
+          orderBy,
+        }),
+      ]);
 
-    return {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-      data: characters.map((c: any) => {
-        const rawOwner = c.haremEntries?.[0]?.user ?? null;
-        let owner: any = null;
-        if (rawOwner) {
-          owner = isTrusted
-            ? rawOwner
-            : { name: rawOwner.name, publicId: rawOwner.publicId };
-        }
+      const payload = {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+        data: characters.map((c: any) => {
+          const rawOwner = c.haremEntries?.[0]?.user ?? null;
+          let owner: any = null;
+          if (rawOwner) {
+            owner = isTrusted
+              ? rawOwner
+              : { name: rawOwner.name, publicId: rawOwner.publicId };
+          }
 
-        const rawCreator = c.creatorUser ?? null;
-        let creator: any = null;
-        if (rawCreator) {
-          creator = { name: rawCreator.name, publicId: rawCreator.publicId };
-        }
+          const rawCreator = c.creatorUser ?? null;
+          let creator: any = null;
+          if (rawCreator) {
+            creator = { name: rawCreator.name, publicId: rawCreator.publicId };
+          }
 
-        const { haremEntries, ...charRest } = c;
+          const { haremEntries, ...charRest } = c;
 
-        return {
-          ...charRest,
-          tags: stripMudaeRankTags(c.tags),
-          imageUrl: this.getRandomImageUrl(c.id, c.imageUrls),
-          imageUrls: c.imageUrls.map((img: string) => this.formatImageUrl(c.id, img)),
-          isClaimed: !!rawOwner,
-          owner,
-          creator,
-          claimedInGroup: isTrusted ? (c.haremEntries?.[0]?.claimedInGroup ?? null) : null,
-          marriedAt: c.haremEntries?.[0]?.marriedAt ?? null,
-          wishlistCount: c._count?.wishlists ?? 0,
-        };
-      }),
+          return {
+            ...charRest,
+            tags: stripMudaeRankTags(c.tags),
+            imageUrl: this.getRandomImageUrl(c.id, c.imageUrls),
+            imageUrls: c.imageUrls.map((img: string) => this.formatImageUrl(c.id, img)),
+            isClaimed: !!rawOwner,
+            owner,
+            creator,
+            claimedInGroup: isTrusted ? (c.haremEntries?.[0]?.claimedInGroup ?? null) : null,
+            marriedAt: c.haremEntries?.[0]?.marriedAt ?? null,
+            wishlistCount: c._count?.wishlists ?? 0,
+          };
+        }),
+      };
+
+      if (catalogCacheKey && this.redis) {
+        this.redis.set(catalogCacheKey, JSON.stringify(payload), 'EX', CATALOG_LIST_CACHE_TTL_SECONDS).catch(() => {});
+      }
+      return payload;
     };
+
+    if (!catalogCacheKey) {
+      return runCatalogQuery();
+    }
+
+    const flight = runCatalogQuery().finally(() => {
+      catalogListInFlightByKey.delete(catalogCacheKey);
+    });
+    catalogListInFlightByKey.set(catalogCacheKey, flight);
+    return flight;
   }
 
   /**
@@ -784,39 +882,101 @@ export class CharacterService {
    * Mapa de cotação de mercado + rankMultiplier + inflação de todos os personagens
    * ativos não míticos. Usado por getMarketPriceMap() e pela rota de preços do harém
    * (que também calcula o valor líquido de divórcio de cada personagem do dono).
+   *
+   * Utiliza cache em memória escopado por PrismaClient (TTL 60s, alinhado ao getMacroStats)
+   * + deduplicação single-flight + invalidação automática quando um requiredId recém-criado
+   * ainda não consta no snapshot.
    */
-  async getMarketPricingMetaMap(): Promise<{
-    inflationMultiplier: number;
-    byId: Map<string, { marketPrice: number; rankMultiplier: number }>;
-  }> {
+  private async computeMarketPricingMetaMap(): Promise<MarketPricingMetaResult> {
+    const { MarketInvestmentService } = await import('./MarketInvestmentService.js');
+    const marketService = new MarketInvestmentService(this.prisma, this, this.redis);
+    const macro = await marketService.getMacroStats();
+
+    const rows = await this.prisma.$queryRawUnsafe<
+      { id: string; baseRarity: Rarity; pos: bigint | number; total: bigint | number }[]
+    >(
+      `WITH ranked AS (
+         SELECT c.id, c."baseRarity",
+           ROW_NUMBER() OVER (
+             PARTITION BY c."baseRarity"
+             ORDER BY (c."rank" IS NULL), c."rank", c."popularityScore" DESC, c."claimCount" DESC, c.id
+           ) AS pos,
+           COUNT(*) OVER (PARTITION BY c."baseRarity") AS total
+         FROM characters c
+         WHERE c."isActive" = true AND c.is_mythic = false
+       )
+       SELECT id, "baseRarity", pos, total FROM ranked`
+    );
+
+    const byId = new Map<string, MarketPricingMetaEntry>();
+    for (const priced of this.priceRankedRows(rows, macro)) {
+      byId.set(priced.id, { marketPrice: priced.marketPrice, rankMultiplier: priced.rankMultiplier });
+    }
+    return { inflationMultiplier: macro.inflationMultiplier, byId };
+  }
+
+  async getMarketPricingMetaMap(options?: {
+    requiredIds?: Iterable<string>;
+    forceRefresh?: boolean;
+  }): Promise<MarketPricingMetaResult> {
     return withBusinessSpan('character market price map', {}, async () => {
-      // Import dinâmico para evitar ciclo CharacterService <-> MarketInvestmentService.
-      const { MarketInvestmentService } = await import('./MarketInvestmentService.js');
-      const marketService = new MarketInvestmentService(this.prisma, this, this.redis);
-      const macro = await marketService.getMacroStats();
-
-      const rows = await this.prisma.$queryRawUnsafe<
-        { id: string; baseRarity: Rarity; pos: bigint | number; total: bigint | number }[]
-      >(
-        `WITH ranked AS (
-           SELECT c.id, c."baseRarity",
-             ROW_NUMBER() OVER (
-               PARTITION BY c."baseRarity"
-               ORDER BY (c."rank" IS NULL), c."rank", c."popularityScore" DESC, c."claimCount" DESC, c.id
-             ) AS pos,
-             COUNT(*) OVER (PARTITION BY c."baseRarity") AS total
-           FROM characters c
-           WHERE c."isActive" = true AND c.is_mythic = false
-         )
-         SELECT id, "baseRarity", pos, total FROM ranked`
-      );
-
-      const byId = new Map<string, { marketPrice: number; rankMultiplier: number }>();
-      for (const priced of this.priceRankedRows(rows, macro)) {
-        byId.set(priced.id, { marketPrice: priced.marketPrice, rankMultiplier: priced.rankMultiplier });
+      const hasClientKey = Boolean(this.prisma && typeof this.prisma === 'object');
+      if (!hasClientKey) {
+        const fresh = await this.computeMarketPricingMetaMap();
+        setAttrs({ 'waifu.character.result_count': fresh.byId.size, 'waifu.pricing_map.cache': 'bypass' });
+        return fresh;
       }
-      setAttrs({ 'waifu.character.result_count': byId.size });
-      return { inflationMultiplier: macro.inflationMultiplier, byId };
+
+      const state = getPricingCacheState(this.prisma as unknown as object);
+      const now = Date.now();
+      const reqIds = options?.requiredIds ? Array.from(options.requiredIds).filter(Boolean) : [];
+
+      const hasUnseenRequiredId = (val: MarketPricingMetaResult) =>
+        reqIds.some((id) => !val.byId.has(id) && !state.checkedMissingIds.has(id));
+
+      const triggerRefresh = () => {
+        if (!state.inFlight) {
+          state.inFlight = this.computeMarketPricingMetaMap()
+            .then((fresh) => {
+              state.value = fresh;
+              state.expiresAt = Date.now() + MARKET_PRICING_CACHE_TTL_MS;
+              state.checkedMissingIds.clear();
+              for (const id of reqIds) {
+                if (!fresh.byId.has(id)) state.checkedMissingIds.add(id);
+              }
+              return fresh;
+            })
+            .finally(() => {
+              state.inFlight = null;
+            });
+        }
+        return state.inFlight;
+      };
+
+      if (!options?.forceRefresh && state.value) {
+        const needsMissingCheck = hasUnseenRequiredId(state.value);
+        if (!needsMissingCheck && now < state.expiresAt) {
+          setAttrs({ 'waifu.character.result_count': state.value.byId.size, 'waifu.pricing_map.cache': 'hit' });
+          return state.value;
+        }
+        if (!needsMissingCheck && now >= state.expiresAt) {
+          // Stale-while-revalidate: dispara refresh único em background e responde sem travar a requisição
+          triggerRefresh().catch(() => {});
+          setAttrs({ 'waifu.character.result_count': state.value.byId.size, 'waifu.pricing_map.cache': 'stale_hit' });
+          return state.value;
+        }
+      }
+
+      const wasCoalesced = Boolean(state.inFlight);
+      const result = await triggerRefresh();
+      for (const id of reqIds) {
+        if (!result.byId.has(id)) state.checkedMissingIds.add(id);
+      }
+      setAttrs({
+        'waifu.character.result_count': result.byId.size,
+        'waifu.pricing_map.cache': wasCoalesced ? 'coalesced' : 'miss',
+      });
+      return result;
     });
   }
 
@@ -843,24 +1003,57 @@ export class CharacterService {
    * omitem a linha.
    */
   async getReferenceDivorcePrice(
-    character: { id: string; baseRarity: Rarity; isMythic?: boolean; isActive?: boolean; rank?: number | null; popularityScore?: number | null; claimCount?: number | null },
+    character: { id: string; baseRarity: Rarity; rarityRank?: number | null; isMythic?: boolean; isActive?: boolean; rank?: number | null; popularityScore?: number | null; claimCount?: number | null },
     inflationMultiplier?: number
   ): Promise<number | null> {
     try {
       if (!character || character.isMythic || character.isActive === false) {
         return null;
       }
+
+      // 1. Se o mapa global de pricing já estiver quente em memória, reutiliza em O(1) sem tocar no banco
+      const cachedState = this.prisma && typeof this.prisma === 'object'
+        ? pricingMetaCacheByClient.get(this.prisma as unknown as object)
+        : undefined;
+      const cachedMeta = cachedState?.value?.byId.get(character.id);
+      if (cachedMeta && cachedState?.value) {
+        const effectiveInflation =
+          typeof inflationMultiplier === 'number' && inflationMultiplier > 0
+            ? inflationMultiplier
+            : cachedState.value.inflationMultiplier || 1.0;
+        return calculateReferenceDivorcePrice(character.baseRarity, 1, {
+          rankMultiplier: cachedMeta.rankMultiplier,
+          inflationMultiplier: effectiveInflation,
+        });
+      }
+
       let inflation = inflationMultiplier;
+      let macroRarityTotal: number | null = null;
       if (typeof inflation !== 'number' || inflation <= 0) {
         const { MarketInvestmentService } = await import('./MarketInvestmentService.js');
         const marketService = new MarketInvestmentService(this.prisma, this, this.redis);
         const macro = await marketService.getMacroStats();
         inflation = macro.inflationMultiplier || 1.0;
+        macroRarityTotal = macro.rarityStats?.[character.baseRarity]?.total ?? null;
       }
-      // Posição na raridade (mesma ordem do mapa de pricing: rank asc com
-      // NULL por último, depois popularidade, casamentos e id).
+
+      // 2. Se o personagem já traz rarityRank pré-computado, evita o scan duplo de ordenação
       let rankMultiplier = 1.0;
-      if (typeof this.prisma?.character?.count === 'function') {
+      const precomputedPos = typeof character.rarityRank === 'number' && character.rarityRank >= 1 ? character.rarityRank : null;
+      if (precomputedPos !== null) {
+        let total = macroRarityTotal;
+        if (!total && typeof this.prisma?.character?.count === 'function') {
+          try {
+            total = await this.prisma.character.count({ where: { baseRarity: character.baseRarity, isActive: true } });
+          } catch {
+            total = null;
+          }
+        }
+        if (total && total > 0) {
+          rankMultiplier = calculateRankMultiplier(precomputedPos, total);
+        }
+      } else if (typeof this.prisma?.character?.count === 'function') {
+        // 3. Fallback exato para personagens sem rarityRank (ex.: recém-criados ou testes unitários com mock)
         try {
           const targetRank = character.rank ?? null;
           const pop = character.popularityScore ?? 0;
@@ -1013,14 +1206,25 @@ export class CharacterService {
 
     let wasEverMarried = hasActiveHarem || hasClaimCount || hasSoulmates;
     if (!wasEverMarried) {
-      const divorceTx = await this.prisma.kakeraTransaction.findFirst({
-        where: {
-          reason: 'DIVORCE',
-          metadata: { path: ['characterId'], equals: character.id },
-        },
-        select: { id: true },
-      });
-      if (divorceTx) wasEverMarried = true;
+      if (typeof this.prisma?.$queryRaw === 'function') {
+        const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+          SELECT id
+          FROM kakera_transactions
+          WHERE reason = 'DIVORCE'::"KakeraReason"
+            AND (metadata->>'characterId') = ${character.id}
+          LIMIT 1
+        `;
+        if (Array.isArray(rows) && rows.length > 0) wasEverMarried = true;
+      } else {
+        const divorceTx = await this.prisma.kakeraTransaction.findFirst({
+          where: {
+            reason: 'DIVORCE',
+            metadata: { path: ['characterId'], equals: character.id },
+          },
+          select: { id: true },
+        });
+        if (divorceTx) wasEverMarried = true;
+      }
     }
 
     const divorcePrice = await this.getReferenceDivorcePrice(character).catch(() => null);
@@ -1274,6 +1478,7 @@ export class CharacterService {
         WHERE characters.id = ranked.id;
       `;
       const updated = Number(result);
+      this.invalidatePricingCache();
       setAttrs({ 'waifu.rank.updated_count': updated });
       return updated;
     });
@@ -1375,14 +1580,16 @@ export class CharacterService {
     const character = await this.findCharacter(characterId);
     if (!character) throw new Error('CHARACTER_NOT_FOUND');
 
-    return this.prisma.character.update({
+    const updated = await this.prisma.character.update({
       where: { id: character.id },
       data: { isActive },
     });
+    this.invalidatePricingCache();
+    return updated;
   }
 
   async upsertCharacter(char: ManifestCharacter) {
-    return this.prisma.character.upsert({
+    const updated = await this.prisma.character.upsert({
       where: { id: char.id },
       create: {
         id: char.id,
@@ -1404,6 +1611,8 @@ export class CharacterService {
         imageUrls: char.images,
       },
     });
+    this.invalidatePricingCache();
+    return updated;
   }
 
   async getStats(userId?: string) {

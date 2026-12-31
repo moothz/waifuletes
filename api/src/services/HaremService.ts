@@ -71,6 +71,39 @@ export class HaremService {
       where.characterId = characterId;
     }
 
+    const characterQuery = includeImages
+      ? {
+          include: {
+            _count: { select: { wishlists: true } },
+          },
+        }
+      : {
+          // Modo leve (painel web / light=1): omite textos pesados em TOAST (description, personality, tags)
+          // que não são exibidos nos cards do grid e inflavam haréns de 2.000+ waifus em >1 MB por requisição.
+          select: {
+            id: true,
+            numericId: true,
+            rarityRank: true,
+            name: true,
+            series: true,
+            otherSeries: true,
+            baseRarity: true,
+            promotedRarityFloor: true,
+            rank: true,
+            gender: true,
+            imageUrls: true,
+            claimCount: true,
+            likeCount: true,
+            popularityScore: true,
+            waifuRank: true,
+            isMythic: true,
+            creatorUserId: true,
+            mythicCustomization: true,
+            isActive: true,
+            _count: { select: { wishlists: true } },
+          },
+        };
+
     const [total, entries, soulmateRecords] = await Promise.all([
       this.prisma.haremEntry.count({ where }),
       this.prisma.haremEntry.findMany({
@@ -79,12 +112,10 @@ export class HaremService {
         take,
         orderBy,
         include: {
-          character: {
-            include: {
-              _count: { select: { wishlists: true } },
-            },
+          character: characterQuery as any,
+          collection: {
+            select: { id: true, name: true, isPrivate: true, isLocked: true },
           },
-          collection: true,
           equippedBorder: {
             select: { id: true, name: true, config: true },
           },
@@ -102,7 +133,7 @@ export class HaremService {
     );
 
     const data = entries.map((e) => {
-      const { _count, imageUrls: _rawImageUrls, ...charRest } = e.character;
+      const { _count, imageUrls: _rawImageUrls, ...charRest } = e.character as any;
       return {
         id: e.id,
         claimedAt: e.claimedAt,
