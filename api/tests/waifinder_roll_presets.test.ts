@@ -452,7 +452,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html).toContain('id="roll-button-wrap"');
     expect(html).toContain('id="roll-preset-menu"');
     for (const n of [1, 3, 6, 9]) expect(html).toContain(`data-roll-preset="${n}"`);
-    expect(html).toContain('?v=20261231-casamento-massa');
+    expect(html).toContain('?v=20261231-historico-rank');
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.roll-preset-menu');
     expect(css).toContain('bottom: calc(100% + 10px)');
@@ -531,6 +531,44 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     ]);
   });
 
+  // feedback #203: dentro da mesma raridade, desempate por rank ascendente (menor = mais popular);
+  // rank nulo/ausente por último; expiração só como último critério.
+  it('getMarriableHistory desempata mesma raridade por rank asc e mostra chip de rank', () => {
+    const { W, getEl } = loadWaifinder();
+    const now = Date.now();
+    const entry = (id: string, rank: number | null, expiresIn: number) => ({
+      character: { id, name: id, baseRarity: 'EPIC', imageUrl: '', ...(rank !== null ? { rank } : {}) },
+      available: true,
+      _expiresAtMs: now + expiresIn,
+    });
+    // Inserção fora de ordem; o rank 82000 expira primeiro e o sem-rank expira mais cedo que todos.
+    W.rollHistory = [
+      entry('c-epic-82000', 82000, 60_000),
+      entry('c-epic-norank', null, 10_000),
+      entry('c-epic-75000', 75000, 240_000),
+      entry('c-epic-3000', 3000, 120_000),
+    ];
+    expect(W.getMarriableHistory().map((e: any) => e.character.id)).toEqual([
+      'c-epic-3000', 'c-epic-75000', 'c-epic-82000', 'c-epic-norank',
+    ]);
+
+    W.getHistoryHideOnCd = () => false;
+    W.claimCooldownText = () => '';
+    W.formatCardImg = (u: string) => u;
+    W.activeRoll = null;
+    const deck: any = getEl('waifinder-deck');
+    deck.querySelectorAll = () => [];
+    deck.querySelector = () => null;
+    W.renderRollHistoryList({ animate: false });
+    const html: string = deck.innerHTML;
+    expect(html.indexOf('data-char-id="c-epic-3000"')).toBeLessThan(html.indexOf('data-char-id="c-epic-75000"'));
+    expect(html.indexOf('data-char-id="c-epic-75000"')).toBeLessThan(html.indexOf('data-char-id="c-epic-82000"'));
+    expect(html).toContain('🏅 rank 3000');
+    expect(html).toContain('🏅 rank 82000');
+    const norankRow = html.slice(html.indexOf('data-char-id="c-epic-norank"'));
+    expect(norankRow).not.toContain('waifinder-history-rank');
+  });
+
   it('renderRollHistoryList marca is-epic/is-legendary e CSS tem glow dourado', () => {
     const { W, getEl } = loadWaifinder();
     const now = Date.now();
@@ -566,8 +604,8 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(css).toContain('.waifinder-history-row.is-legendary');
     expect(css).toContain('rgba(250, 204, 21');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
-    expect(page).toContain('/css/waifinder.css?v=20261231-casamento-massa');
-    expect(page).toContain('/js/waifinder.js?v=20261231-casamento-massa');
+    expect(page).toContain('/css/waifinder.css?v=20261231-historico-rank');
+    expect(page).toContain('/js/waifinder.js?v=20261231-historico-rank');
   });
 
   // feedback #197: chip "🌟 wishlist" no histórico quando o personagem está na wishlist
@@ -612,8 +650,8 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
     expect(css).toContain('.waifinder-history-wishlist');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
-    expect(page).toContain('/css/waifinder.css?v=20261231-casamento-massa');
-    expect(page).toContain('/js/waifinder.js?v=20261231-casamento-massa');
+    expect(page).toContain('/css/waifinder.css?v=20261231-historico-rank');
+    expect(page).toContain('/js/waifinder.js?v=20261231-historico-rank');
   });
 
   it('handleWishlist marca todas as entradas de rollHistory do mesmo personagem', async () => {

@@ -1677,6 +1677,20 @@ body.dark-mode .waifinder-ready-cd-item {
   box-shadow: 0 0 10px rgba(250, 204, 21, 0.55);
   white-space: nowrap;
 }
+.waifinder-history-rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.25px;
+  color: #78350f;
+  background: linear-gradient(135deg, #fde68a 0%, #fbbf24 100%);
+  border: 1px solid #92400e;
+  white-space: nowrap;
+}
 .waifinder-item-row {
   cursor: default;
   flex-wrap: wrap;
