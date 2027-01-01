@@ -983,6 +983,13 @@ export class ShopService {
                 return {
                   characterId: char.id,
                   characterName: char.name,
+                  character: {
+                    id: char.id,
+                    name: char.name,
+                    series: char.series,
+                    rarity: char.baseRarity,
+                    imageUrl: char.imageUrls?.[0] ?? null,
+                  },
                   fromKeys,
                   toKeys,
                   becameSoulmate,

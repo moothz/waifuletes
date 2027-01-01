@@ -20,6 +20,8 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
   const soulmateCharId = `test_egide_char_soulmate_${suffix}`;
   const mythicCharId = `test_egide_char_mythic_${suffix}`;
   const outsiderCharId = `test_egide_char_outsider_${suffix}`;
+  const eightCharId = `test_egide_char_eight_${suffix}`;
+  const ninePrivCharId = `test_egide_char_nine_priv_${suffix}`;
 
   const authHeaders = () => ({ Authorization: `Bearer ${getApiKey()}` });
 
@@ -41,6 +43,26 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
   const inventoryRow = async () =>
     app.prisma.userInventory.findUnique({ where: { userId_itemId: { userId: testUserId, itemId: 'egide_do_paraiso' } } });
 
+  // Espia chamadas a /api/market/notify-soulmate disparadas pela rota sob teste.
+  const spySoulmateNotify = () => {
+    const calls: any[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const url = String(input);
+      if (url.includes('/api/market/notify-soulmate')) {
+        calls.push(JSON.parse(init?.body || '{}'));
+        return new Response(JSON.stringify({ success: true, notified: true }), { status: 200 });
+      }
+      return original(input, init);
+    }) as typeof fetch;
+    return {
+      calls,
+      restore: () => {
+        globalThis.fetch = original;
+      },
+    };
+  };
+
   beforeAll(async () => {
     app = await buildServer();
     await app.ready();
@@ -56,6 +78,8 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
         { id: soulmateCharId, name: 'Test Égide Soulmate', series: 'Test Series', baseRarity: Rarity.RARE, imageUrls: ['/media/characters/default.jpg'] },
         { id: mythicCharId, name: 'Test Égide Mítico', series: 'Test Series', baseRarity: Rarity.RARE, isMythic: true, creatorUserId: testUserId, imageUrls: ['/media/characters/default.jpg'] },
         { id: outsiderCharId, name: 'Test Égide Fora do Harém', series: 'Test Series', baseRarity: Rarity.COMMON, imageUrls: ['/media/characters/default.jpg'] },
+        { id: eightCharId, name: 'Test Égide Oito Chaves', series: 'Test Series', baseRarity: Rarity.RARE, imageUrls: ['/media/characters/default.jpg'] },
+        { id: ninePrivCharId, name: 'Test Égide Nove Privada', series: 'Test Series', baseRarity: Rarity.RARE, imageUrls: ['/media/characters/default.jpg'] },
       ],
     });
 
@@ -65,6 +89,8 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
         { userId: testUserId, characterId: nineCharId, claimedInGroup: testGroupId, keys: 9 },
         { userId: testUserId, characterId: soulmateCharId, claimedInGroup: testGroupId, keys: 10 },
         { userId: testUserId, characterId: mythicCharId, claimedInGroup: testGroupId, keys: 1 },
+        { userId: testUserId, characterId: eightCharId, claimedInGroup: testGroupId, keys: 8 },
+        { userId: testUserId, characterId: ninePrivCharId, claimedInGroup: testGroupId, keys: 9 },
       ],
     });
     await app.prisma.soulmate.create({ data: { userId: testUserId, characterId: soulmateCharId } });
@@ -87,7 +113,7 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
       await app.prisma.soulmate.deleteMany({ where: { userId: testUserId } });
       await app.prisma.haremEntry.deleteMany({ where: { userId: testUserId } });
       await app.prisma.character.deleteMany({
-        where: { id: { in: [commonCharId, nineCharId, soulmateCharId, mythicCharId, outsiderCharId] } },
+        where: { id: { in: [commonCharId, nineCharId, soulmateCharId, mythicCharId, outsiderCharId, eightCharId, ninePrivCharId] } },
       });
       await app.prisma.user.deleteMany({ where: { id: testUserId } });
       await app.prisma.group.deleteMany({ where: { id: testGroupId } });
@@ -169,10 +195,27 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
     expect((await inventoryRow())?.quantity).toBe(1);
   });
 
-  it('9 -> 10 chaves vira soulmate e reembolsa 50% das cotas próprias', async () => {
-    const ok = await use(nineCharId);
+  it('9 -> 10 chaves vira soulmate, reembolsa 50% das cotas próprias e notifica na web', async () => {
+    const spy = spySoulmateNotify();
+    let ok: any;
+    try {
+      ok = await use(nineCharId);
+    } finally {
+      spy.restore();
+    }
     expect(ok.statusCode).toBe(200);
-    expect(ok.json().data).toMatchObject({ toKeys: 10, becameSoulmate: true, refundedShares: 4, refundedZinthos: 50_000 });
+    expect(ok.json().data).toMatchObject({
+      toKeys: 10,
+      becameSoulmate: true,
+      refundedShares: 4,
+      refundedZinthos: 50_000,
+      character: { id: nineCharId, name: 'Test Égide Nove Chaves', series: 'Test Series', rarity: 'RARE' },
+    });
+    expect(spy.calls).toHaveLength(1);
+    expect(spy.calls[0]).toMatchObject({
+      userName: 'Jogador Teste Égide',
+      character: { id: nineCharId, name: 'Test Égide Nove Chaves', series: 'Test Series', rarity: 'RARE' },
+    });
 
     expect(await app.prisma.soulmate.findUnique({ where: { userId_characterId: { userId: testUserId, characterId: nineCharId } } })).not.toBeNull();
     expect(
@@ -180,6 +223,48 @@ describe('Égide do Paraíso (ADD_KEY, hidden, expiração 30d)', () => {
     ).toBeNull();
     expect((await app.prisma.user.findUnique({ where: { id: testUserId } }))?.kakera).toBe(150_000);
     expect((await inventoryRow())?.quantity).toBe(0);
+  });
+
+  it('8 -> 9 chaves não notifica soulmate', async () => {
+    expect((await grant(1)).statusCode).toBe(200);
+    const spy = spySoulmateNotify();
+    let res: any;
+    try {
+      res = await use(eightCharId);
+    } finally {
+      spy.restore();
+    }
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({ toKeys: 9, becameSoulmate: false });
+    expect(spy.calls).toHaveLength(0);
+  });
+
+  it('9 -> 10 chaves via rota privada (!mu-usar) notifica soulmate', async () => {
+    expect((await grant(1)).statusCode).toBe(200);
+    const spy = spySoulmateNotify();
+    let res: any;
+    try {
+      res = await app.inject({
+        method: 'POST',
+        url: `/user/${testUserId}/inventory/use`,
+        headers: authHeaders(),
+        payload: { itemId: 'egide_do_paraiso', characterId: ninePrivCharId },
+      });
+    } finally {
+      spy.restore();
+    }
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({
+      toKeys: 10,
+      becameSoulmate: true,
+      character: { id: ninePrivCharId, name: 'Test Égide Nove Privada', series: 'Test Series', rarity: 'RARE' },
+    });
+    expect(spy.calls).toHaveLength(1);
+    expect(spy.calls[0]).toMatchObject({
+      userName: 'Jogador Teste Égide',
+      character: { id: ninePrivCharId, name: 'Test Égide Nove Privada', series: 'Test Series', rarity: 'RARE' },
+    });
+    expect(await app.prisma.soulmate.findUnique({ where: { userId_characterId: { userId: testUserId, characterId: ninePrivCharId } } })).not.toBeNull();
   });
 
   it('estoque expirado é recusado (ITEM_EXPIRED), zera o estoque e não concede chave', async () => {
