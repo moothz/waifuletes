@@ -563,16 +563,26 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     const html: string = deck.innerHTML;
     expect(html.indexOf('data-char-id="c-epic-3000"')).toBeLessThan(html.indexOf('data-char-id="c-epic-75000"'));
     expect(html.indexOf('data-char-id="c-epic-75000"')).toBeLessThan(html.indexOf('data-char-id="c-epic-82000"'));
-    expect(html).toContain('🏅 rank 3000');
-    expect(html).toContain('🏅 rank 82000');
+    expect(html).toContain('>#3000<');
+    expect(html).toContain('>#82000<');
+    expect(html).not.toContain('🏅 rank');
+    // Badge de rank fica abaixo da raridade, em sua própria linha (.waifinder-history-badges)
+    const row3000 = html.slice(html.indexOf('data-char-id="c-epic-3000"'), html.indexOf('data-char-id="c-epic-75000"'));
+    expect(row3000.indexOf('waifinder-history-rarity')).toBeLessThan(row3000.indexOf('waifinder-history-badges'));
+    expect(row3000.indexOf('waifinder-history-badges')).toBeLessThan(row3000.indexOf('waifinder-history-rank'));
     const norankRow = html.slice(html.indexOf('data-char-id="c-epic-norank"'));
     expect(norankRow).not.toContain('waifinder-history-rank');
+    expect(norankRow).not.toContain('waifinder-history-badges');
 
-    // feedback #210: chips de rank/wishlist não esticam com a meta de 2 linhas
+    // feedback #210: chips de rank/wishlist ficam em linha dedicada abaixo da raridade e não esticam
     const css = fs.readFileSync(path.join(publicDir, 'css/waifinder.css'), 'utf8');
-    const metaRule = css.slice(css.indexOf('.waifinder-history-meta {'), css.indexOf('.waifinder-history-cd'));
+    const metaRule = css.slice(css.indexOf('.waifinder-history-meta {'), css.indexOf('.waifinder-history-badges'));
     expect(metaRule).toContain('flex-wrap: wrap');
     expect(metaRule).toContain('align-items: center');
+    const badgesRule = css.slice(css.indexOf('.waifinder-history-badges {'), css.indexOf('.waifinder-history-cd'));
+    expect(badgesRule).toContain('display: flex');
+    expect(badgesRule).toContain('flex-wrap: wrap');
+    expect(badgesRule).toContain('align-items: center');
     for (const cls of ['.waifinder-history-rank', '.waifinder-history-wishlist']) {
       const rule = css.slice(css.indexOf(cls + ' {'), css.indexOf('}', css.indexOf(cls + ' {')));
       expect(rule).toContain('align-self: center');
@@ -584,6 +594,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     }
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
     expect(page).toContain('/css/waifinder.css?v=20270101-historico-rank-chip');
+    expect(page).toContain('/js/waifinder.js?v=20270101-historico-rank-chip');
   });
 
   it('renderRollHistoryList marca is-epic/is-legendary e CSS tem glow dourado', () => {
@@ -622,7 +633,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(css).toContain('rgba(250, 204, 21');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
     expect(page).toContain('/css/waifinder.css?v=20270101-historico-rank-chip');
-    expect(page).toContain('/js/waifinder.js?v=20261231-historico-rank');
+    expect(page).toContain('/js/waifinder.js?v=20270101-historico-rank-chip');
   });
 
   // feedback #197: chip "🌟 wishlist" no histórico quando o personagem está na wishlist
@@ -668,7 +679,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(css).toContain('.waifinder-history-wishlist');
     const page = fs.readFileSync(path.join(publicDir, 'waifinder.html'), 'utf8');
     expect(page).toContain('/css/waifinder.css?v=20270101-historico-rank-chip');
-    expect(page).toContain('/js/waifinder.js?v=20261231-historico-rank');
+    expect(page).toContain('/js/waifinder.js?v=20270101-historico-rank-chip');
   });
 
   it('handleWishlist marca todas as entradas de rollHistory do mesmo personagem', async () => {
