@@ -41,6 +41,7 @@ let haremFilterState = {
   search: '',
   rarity: '',
   sort: '',
+  onlySoulmates: false,
   open: new Set(),
   pages: new Map(),
 };
@@ -98,6 +99,7 @@ const HAREM_SORT_OPTIONS = [
 let publicHaremFilterState = {
   search: '',
   rarity: '',
+  onlySoulmates: false,
   open: new Set(),
   pages: new Map(),
 };
@@ -140,9 +142,11 @@ function matchesTextFilter(textSearch, ...fields) {
   return tokens.every(token => combined.includes(token));
 }
 
-function matchesHaremCard(entry, searchText, rarityFilter) {
+function matchesHaremCard(entry, searchText, rarityFilter, onlySoulmates = false) {
   const char = entry?.character;
   if (!char) return false;
+
+  if (onlySoulmates && !entry.isSoulmate) return false;
 
   if (rarityFilter) {
     const normFilter = rarityFilter.toUpperCase();
@@ -735,6 +739,15 @@ function setupEventListeners() {
     });
   }
 
+  const haremSoulmatesCheckbox = document.getElementById('harem-soulmates-checkbox');
+  if (haremSoulmatesCheckbox) {
+    haremSoulmatesCheckbox.addEventListener('change', () => {
+      haremFilterState.onlySoulmates = haremSoulmatesCheckbox.checked;
+      haremFilterState.pages.clear();
+      renderPrivateHarem(userSessionData?.harem || []);
+    });
+  }
+
   const haremSortSelect = document.getElementById('harem-sort-select');
   if (haremSortSelect) {
     let haremSortSeq = 0;
@@ -798,6 +811,15 @@ function setupEventListeners() {
   if (publicHaremRaritySelect) {
     publicHaremRaritySelect.addEventListener('change', () => {
       publicHaremFilterState.rarity = publicHaremRaritySelect.value;
+      publicHaremFilterState.pages.clear();
+      renderPublicHarem(userSessionData?.harem || []);
+    });
+  }
+
+  const publicHaremSoulmatesCheckbox = document.getElementById('public-harem-soulmates-checkbox');
+  if (publicHaremSoulmatesCheckbox) {
+    publicHaremSoulmatesCheckbox.addEventListener('change', () => {
+      publicHaremFilterState.onlySoulmates = publicHaremSoulmatesCheckbox.checked;
       publicHaremFilterState.pages.clear();
       renderPublicHarem(userSessionData?.harem || []);
     });
@@ -3744,10 +3766,11 @@ function renderPrivateHarem(harem) {
 
   const searchText = (haremFilterState.search || '').trim();
   const rarityFilter = (haremFilterState.rarity || '').trim();
-  const hasFilter = Boolean(searchText || rarityFilter);
+  const onlySoulmates = Boolean(haremFilterState.onlySoulmates);
+  const hasFilter = Boolean(searchText || rarityFilter || onlySoulmates);
   const filterLabel = rarityFilter === 'COVETED_NEW' ? 'Cobiçados - Novos' : rarityFilter === 'COVETED_SEEN' ? 'Cobiçados - Vistos' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
   const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
-  const matches = (e) => matchesHaremCard(e, searchText, rarityFilter);
+  const matches = (e) => matchesHaremCard(e, searchText, rarityFilter, onlySoulmates);
   const navItems = [];
 
   // 2. Favoritas em Destaque (inclui míticos; a aba Míticos continua mostrando todos)
@@ -4261,10 +4284,11 @@ function renderPublicHarem(harem) {
 
   const searchText = (publicHaremFilterState.search || '').trim();
   const rarityFilter = (publicHaremFilterState.rarity || '').trim();
-  const hasFilter = Boolean(searchText || rarityFilter);
+  const onlySoulmates = Boolean(publicHaremFilterState.onlySoulmates);
+  const hasFilter = Boolean(searchText || rarityFilter || onlySoulmates);
   const filterLabel = rarityFilter === 'COVETED_NEW' ? 'Cobiçados - Novos' : rarityFilter === 'COVETED_SEEN' ? 'Cobiçados - Vistos' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
   const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
-  const matches = (e) => matchesHaremCard(e, searchText, rarityFilter);
+  const matches = (e) => matchesHaremCard(e, searchText, rarityFilter, onlySoulmates);
   const navItems = [];
 
   const isMythic = (e) => Boolean(e.character?.isMythic);

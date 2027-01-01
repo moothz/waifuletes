@@ -52,6 +52,7 @@ export const privateHaremRoutes: FastifyPluginAsync = async (fastify) => {
           limit: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
           sort: { type: 'string', enum: ['keys', 'date', 'date-asc', 'rarity'], default: 'keys' },
           withoutCollection: { type: 'boolean', default: false },
+          soulmate: { type: 'boolean', default: false },
         },
       },
     },
@@ -60,6 +61,7 @@ export const privateHaremRoutes: FastifyPluginAsync = async (fastify) => {
       const query = request.query as any;
 
       const withoutCol = query.withoutCollection === true || query.withoutCollection === 'true' || query.withoutCollection === 1 || query.withoutCollection === '1';
+      const soulmateOnly = query.soulmate === true || query.soulmate === 'true' || query.soulmate === 1 || query.soulmate === '1';
 
       const [result, user] = await Promise.all([
         haremService.getUserHarem(
@@ -67,7 +69,10 @@ export const privateHaremRoutes: FastifyPluginAsync = async (fastify) => {
           query.page ? Number(query.page) : 1,
           query.limit ? Number(query.limit) : 20,
           query.sort || 'keys',
-          withoutCol
+          withoutCol,
+          undefined,
+          true,
+          soulmateOnly
         ),
         fastify.prisma.user.findUnique({
           where: { id: userId },

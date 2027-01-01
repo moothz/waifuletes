@@ -15,7 +15,7 @@ describe('Foto de referência da foto de casamento (feedback #178)', () => {
     expect(html).toContain('id="marriage-reference-preview"');
     expect(html).toContain('id="btn-marriage-reference-remove"');
     expect(html).toContain('id="upload-marriage-photo-input"');
-    expect(html).toContain('/js/user.js?v=20261231-mythic-personality');
+    expect(html).toContain('/js/user.js?v=20270101-harem-soulmate');
   });
 
   it('JS envia multipart com referenceImage só quando há arquivo selecionado', () => {
