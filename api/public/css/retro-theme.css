@@ -4629,7 +4629,8 @@ body.dark-mode .harem-bg-anim-abyssal-aurora {
   .harem-bg-anim-golden-aura,
   .harem-bg-anim-abyssal-aurora,
   .waifu-card.equipped-border-card.border-glow-pulse,
-  .waifu-card.equipped-border-card.border-color-animated_gradient {
+  .waifu-card.equipped-border-card.border-color-animated_gradient,
+  .waifu-card.equipped-border-card.shop-border-donor.border-color-animated_gradient {
     animation: none !important;
   }
 }
