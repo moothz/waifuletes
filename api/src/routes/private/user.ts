@@ -6,6 +6,7 @@ import { ShopService } from '../../services/ShopService.js';
 import { DomainError } from '../../errors/DomainError.js';
 import { verifyApiKey } from '../../plugins/auth.js';
 import { Platform } from '@prisma/client';
+import { notifyRavenaSoulmate } from '../../utils/waifinderHelpers.js';
 
 export const privateUserRoutes: FastifyPluginAsync = async (fastify) => {
   const userService = new UserService(fastify.prisma);
@@ -721,6 +722,16 @@ export const privateUserRoutes: FastifyPluginAsync = async (fastify) => {
       const { itemId, characterId } = request.body as { itemId: string; characterId?: string };
       try {
         const result = await shopService.useConsumable(userId, itemId, { characterId });
+        if ('becameSoulmate' in result && result.becameSoulmate && result.character) {
+          const user = await fastify.prisma.user.findUnique({
+            where: { id: userId },
+            select: { name: true },
+          });
+          notifyRavenaSoulmate({
+            character: result.character,
+            userName: user?.name || userId,
+          });
+        }
         return reply.send({ success: true, data: result });
       } catch (err: any) {
         if (err instanceof DomainError) {
