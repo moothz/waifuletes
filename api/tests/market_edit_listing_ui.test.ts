@@ -162,6 +162,17 @@ describe('✏️ Editar Anúncio no card de Meus Anúncios (feedback #170)', () 
     expect(calls.patch).toHaveLength(0);
   });
 
+  it('foto e nome abrem o preview do personagem (feedback #204)', () => {
+    const { ctx } = loadUserJs();
+    const card = vm.runInContext(`createMyListingCard(${JSON.stringify(LISTING)})`, ctx);
+    expect(card.innerHTML).toContain(
+      `<div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('char_1')" title="Clique para ver detalhes">`,
+    );
+    expect(card.innerHTML).toContain(
+      `<div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('char_1')">Rem</div>`,
+    );
+  });
+
   it('texto vazio no prompt não chama PATCH', async () => {
     const { ctx, calls, setPrompt } = loadUserJs();
     setPrompt('   ');
