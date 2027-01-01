@@ -4318,25 +4318,40 @@ body.dark-mode .shop-meta-pill.is-exhausted {
   pointer-events: none;
 }
 
-.waifu-card.equipped-border-card.border-color-animated_gradient::before {
-  content: '' !important;
-  display: block !important;
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 560px;
-  height: 560px;
+/* Anel apenas: o gradiente cônico animado é o background do PRÓPRIO card —
+   os filhos têm z-index 1 e fundo opaco (regras abaixo), então só o anel do
+   padding mostra o conic. O disco cônico antigo (560px, ::before girando)
+   pintava sobre o interior e, com content-visibility, adiava a pintura dos
+   filhos até a interação (feedback #211). A rotação gira o ângulo do conic
+   via @property (sem transform, sem pseudo-elemento). */
+@property --shop-border-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.waifu-card.equipped-border-card.border-color-animated_gradient,
+.waifu-card.equipped-border-card.shop-border-donor.border-color-animated_gradient {
   background: conic-gradient(
-    from 0deg,
+    from var(--shop-border-angle, 0deg),
     var(--shop-border-color, #eab308) 0deg,
     var(--shop-border-color2, #f97316) 110deg,
     #ffffff 180deg,
     var(--shop-border-color, #eab308) 250deg,
     var(--shop-border-color2, #f97316) 360deg
-  );
-  animation: soulmate-border-spin 4s linear infinite !important;
-  z-index: 0;
-  pointer-events: none;
+  ) !important;
+  animation: shop-border-angle-spin 4s linear infinite !important;
+}
+
+@keyframes shop-border-angle-spin {
+  to { --shop-border-angle: 360deg; }
+}
+
+/* Conteúdo nunca adiado: sem isto, o card fora da tela (content-visibility:
+   auto) só pintava nome/série/arte após clique/scroll. */
+.waifu-card.equipped-border-card.border-color-animated_gradient {
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
 }
 
 /* Traço estilizado (dashed/dotted/double/groove) visível mesmo com gradiente */
@@ -4621,7 +4636,8 @@ body.dark-mode .harem-bg-anim-abyssal-aurora {
   .harem-bg-anim-golden-aura,
   .harem-bg-anim-abyssal-aurora,
   .waifu-card.equipped-border-card.border-glow-pulse,
-  .waifu-card.equipped-border-card.border-color-animated_gradient::before {
+  .waifu-card.equipped-border-card.border-color-animated_gradient,
+  .waifu-card.equipped-border-card.shop-border-donor.border-color-animated_gradient {
     animation: none !important;
   }
 }

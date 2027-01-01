@@ -1304,10 +1304,12 @@ const Waifinder = {
             <span class="waifinder-history-name">${Api.escapeHtml(ch.name)}</span>
             <span class="waifinder-history-meta">
               <span class="waifinder-history-rarity" style="color:${rarity.color};">${rarity.label}</span>
-              ${isWishlist ? '<span class="waifinder-history-wishlist" title="Este personagem está na sua wishlist">🌟 wishlist</span>' : ''}
-              ${rank ? `<span class="waifinder-history-rank" title="Rank Mudae (menor é mais popular)">🏅 rank ${rank}</span>` : ''}
               ${cd ? `<span class="waifinder-history-cd" title="Cooldown de casamento desta raridade">💍 <span class="waifinder-rarity-cd" data-rarity="${rarityKey}">${cd}</span></span>` : ''}
             </span>
+            ${(rank || isWishlist) ? `<span class="waifinder-history-badges">
+              ${rank ? `<span class="waifinder-history-rank" title="Rank Mudae (menor é mais popular)">#${rank}</span>` : ''}
+              ${isWishlist ? '<span class="waifinder-history-wishlist" title="Este personagem está na sua wishlist">🌟 wishlist</span>' : ''}
+            </span>` : ''}
           </span>
           <span class="waifinder-history-timer" data-expires-at="${Number(entry._expiresAtMs)}" title="Tempo restante para casar">⏳ ${this.historyRemainingText(entry)}</span>
         </div>
