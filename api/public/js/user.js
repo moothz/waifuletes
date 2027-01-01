@@ -7360,7 +7360,7 @@ function createMyListingCard(listing) {
 
 
   card.innerHTML = `
-    <div class="card-img-wrapper">
+    <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes">
       <img loading="lazy" decoding="async" src="${getCharImg(char)}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)">
       <div class="badge-rarity" style="border-color: ${rarity.color}; color: ${rarity.color};">
         ${rarity.emoji} ${rarity.label}
@@ -7369,7 +7369,7 @@ function createMyListingCard(listing) {
       ${hasOffers ? `<div class="badge-married" style="background: #f59e0b; color: black; font-weight: 800; top: 8px; left: 8px; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);">${pendingOffersCount} 🫰</div>` : ''}
     </div>
     <div class="card-info">
-      <div class="card-name">${escapeHtml(char.name)}</div>
+      <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')">${escapeHtml(char.name)}</div>
       <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
       ${ageHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 6px 0; border: var(--border-retro);">

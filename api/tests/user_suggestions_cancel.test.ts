@@ -187,7 +187,7 @@ describe('cancelar sugestão na tabela do usuário (Issue #267)', () => {
   it('HTML real tem coluna Ações e cachebuster novo', () => {
     const html = fs.readFileSync(path.join(publicDir, 'user.html'), 'utf-8');
     expect(html).toContain('<th>Ações</th>');
-    expect(html).toContain('/js/user.js?v=20261231-mythic-personality');
+    expect(html).toContain('/js/user.js?v=20261231-wishlist-casadas-outros');
     expect(html).not.toContain('20261224-ofertas-pendentes-waifus');
   });
 });
