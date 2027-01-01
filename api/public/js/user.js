@@ -10190,9 +10190,9 @@ let userRankingsSearchTerm = '';
 async function loadRankings(searchTerm = '') {
   const tbodyWeekly = document.getElementById('tbody-ranking-zinthos-weekly');
   const tbodyZinthos = document.getElementById('tbody-ranking-zinthos');
-  const tbodyFortunes = document.getElementById('tbody-ranking-fortunes');
+  const tbodyHarem = document.getElementById('tbody-ranking-harem');
   const tbodyWaifus = document.getElementById('tbody-ranking-waifus');
-  if (!tbodyZinthos || !tbodyWaifus) return;
+  if (!tbodyZinthos || !tbodyHarem || !tbodyWaifus) return;
 
   const cleanTerm = (searchTerm || '').trim();
   if (userRankingsLoaded && cleanTerm === userRankingsSearchTerm) return;
@@ -10200,11 +10200,11 @@ async function loadRankings(searchTerm = '') {
 
   try {
     const searchParam = cleanTerm ? `&search=${encodeURIComponent(cleanTerm)}` : '';
-    const [resWeekly, resHarem, resUsers, resFortunes] = await Promise.all([
+    const [resWeekly, resHaremCount, resHaremPoints, resUsers] = await Promise.all([
       Api.get(`/leaderboard/zinthos-earned?period=7d&limit=25${searchParam}`),
-      Api.get(`/leaderboard/harem?limit=25${searchParam}`),
+      Api.get(`/leaderboard/harem?sort=count&limit=25${searchParam}`),
+      Api.get(`/leaderboard/harem?sort=points&limit=25${searchParam}`),
       Api.get(`/leaderboard/users?limit=25${searchParam}`),
-      Api.get(`/leaderboard/zinthos-earned?period=all&limit=25${searchParam}`),
     ]);
 
     if (cleanTerm !== userRankingsSearchTerm) return;
@@ -10244,21 +10244,14 @@ async function loadRankings(searchTerm = '') {
         .join('');
     };
 
-    // 1. Zinthos na Semana (últimos 7 dias)
-    renderZinthosTable(
-      tbodyWeekly,
-      resWeekly?.data?.topEarned || [],
-      'totalEarned',
-      '#9333ea',
-      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nesta semana.',
-    );
 
-    // 2. Ranking por Waifus (Harém)
-    const topHarem = resHarem?.data?.topHarem || [];
-    if (topHarem.length === 0) {
-      tbodyWaifus.innerHTML = `<tr><td colspan="3" style="text-align: center; padding: 20px;">${cleanTerm ? 'Nenhum harém encontrado.' : 'Nenhum registro ainda.'}</td></tr>`;
-    } else {
-      tbodyWaifus.innerHTML = topHarem
+    const renderHaremTable = (tbody, rows, mode) => {
+      if (!tbody) return;
+      if (!rows || rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="2" style="text-align: center; padding: 20px;">${cleanTerm ? 'Nenhum harém encontrado.' : 'Nenhum registro ainda.'}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows
         .map((u, i) => {
           const pos = Number(u.rank) || i + 1;
           const medal = pos === 1 ? '🥇' : pos === 2 ? '🥈' : pos === 3 ? '🥉' : `${pos}º`;
@@ -10271,20 +10264,33 @@ async function loadRankings(searchTerm = '') {
           const nameHtml = isLinkable
             ? `<a href="/user/${u.publicId}" target="_blank"${titleAttr} style="text-decoration:none; color:inherit; font-weight:800;">${escapeHtml(displayName)}</a>`
             : `<strong${titleAttr}>${escapeHtml(displayName)}</strong>${u.haremPrivate ? ' <i class="fas fa-lock" style="font-size:10px; opacity:0.6; margin-left:3px;" title="Harém Privado"></i>' : ''}`;
-          const totalMarriages = Number(u.totalMarriages || 0).toLocaleString('pt-BR');
-          const totalSoulmates = Number(u.totalSoulmates || 0).toLocaleString('pt-BR');
-          const points = Number(u.collectionPoints || 0).toLocaleString('pt-BR');
-
+          const value = mode === 'count'
+            ? Number(u.totalCharacters ?? u.totalMarriages ?? 0).toLocaleString('pt-BR')
+            : `${Number(u.collectionPoints || 0).toLocaleString('pt-BR')} pts`;
           return `
             <tr>
               <td class="ranking-name-cell"><span style="display:inline-block; min-width: 26px; font-weight: 800; margin-right: 4px;">${medal}</span> ${nameHtml}</td>
-              <td style="text-align: center; font-weight: 700;"><span style="color: #e11d48;">${totalMarriages} 💍</span> / <span style="color: #ec4899;">${totalSoulmates} 💖</span></td>
-              <td style="text-align: right; font-weight: 700;">${points} pts</td>
+              <td style="text-align: right; font-weight: 700;">${value}</td>
             </tr>
           `;
         })
         .join('');
-    }
+    };
+
+    // 1. Zinthos na Semana (últimos 7 dias)
+    renderZinthosTable(
+      tbodyWeekly,
+      resWeekly?.data?.topEarned || [],
+      'totalEarned',
+      '#9333ea',
+      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro nesta semana.',
+    );
+
+    // 1. Maiores Haréns (quantidade de personagens, míticos incluídos)
+    renderHaremTable(tbodyHarem, resHaremCount?.data?.topHarem || [], 'count');
+
+    // 2. Haréns mais Valiosos (pontuação por raridade e chaves)
+    renderHaremTable(tbodyWaifus, resHaremPoints?.data?.topHarem || [], 'points');
 
     // 3. Zinthos Atual (Saldo)
     renderZinthosTable(
@@ -10295,22 +10301,13 @@ async function loadRankings(searchTerm = '') {
       cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro ainda.',
     );
 
-    // 4. Maiores Fortunas (Histórico total ganho)
-    renderZinthosTable(
-      tbodyFortunes,
-      resFortunes?.data?.topEarned || [],
-      'totalEarned',
-      '#ca8a04',
-      cleanTerm ? 'Nenhum jogador encontrado.' : 'Nenhum registro ainda.',
-    );
-
     userRankingsLoaded = true;
   } catch (err) {
     console.error('Erro ao carregar rankings no painel do usuário:', err);
     if (tbodyWeekly) tbodyWeekly.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
     tbodyZinthos.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
-    if (tbodyFortunes) tbodyFortunes.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
-    tbodyWaifus.innerHTML = `<tr><td colspan="3" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
+    if (tbodyHarem) tbodyHarem.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
+    tbodyWaifus.innerHTML = `<tr><td colspan="2" style="text-align: center; color: #ef4444; padding: 20px;">Erro ao carregar dados.</td></tr>`;
   }
 }
 

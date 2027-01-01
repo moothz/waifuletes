@@ -183,7 +183,7 @@ describe('💫 Destaque por pasta + drag-and-drop — frontend, UX, A11y e layou
     expect(retroCss).toContain('.collection-highlight-divider');
     expect(retroCss).toContain('body.dark-mode .collection-highlight-divider');
     // Cachebusters atualizados no user.html
-    expect(userHtml).toContain('/js/user.js?v=20270101-harem-soulmate');
-    expect(userHtml).toContain('/css/retro-theme.css?v=20270101-animated-gradient-ring');
+    expect(userHtml).toContain('/js/user.js?v=20270101-harem-ranks');
+    expect(userHtml).toContain('/css/retro-theme.css?v=20270101-harem-ranks');
   });
 });

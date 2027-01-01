@@ -30,7 +30,7 @@ describe('feedback #211 — borda animated_gradient não apaga infos do card', (
   });
 
   it('cachebuster do retro-theme.css bumpado nos HTMLs', () => {
-    expect(userHtml).toContain('/css/retro-theme.css?v=20270101-animated-gradient-ring');
+    expect(userHtml).toContain('/css/retro-theme.css?v=20270101-harem-ranks');
     expect(userHtml).not.toContain('retro-theme.css?v=20261230-destaque-pasta');
   });
 });

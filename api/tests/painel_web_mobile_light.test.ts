@@ -56,6 +56,6 @@ describe('Painel web mobile — slideshow off e payload leve (feedback #161)', (
   });
 
   it('user.html usa o cachebuster do user.js leve', () => {
-    expect(html).toContain('/js/user.js?v=20270101-harem-soulmate');
+    expect(html).toContain('/js/user.js?v=20270101-harem-ranks');
   });
 });

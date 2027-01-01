@@ -6,7 +6,7 @@
   <script src="/js/hub-bar.js?v=20261201-hub-ajustes" data-hub="https://ravena.moothz.com/hub"></script>
   <title>Waifuletes ✨ Catálogo & Harém Retrô</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/retro-theme.css?v=20270101-animated-gradient-ring">
+  <link rel="stylesheet" href="/css/retro-theme.css?v=20270101-harem-ranks">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <script>
     (function() {
@@ -198,64 +198,58 @@
       </div>
 
       <div class="rankings-grid">
-        <!-- Coluna 1: Zinthos na Semana (últimos 7 dias) -->
+        <!-- Coluna 1: Maiores Haréns (quantidade de personagens, míticos incluídos) -->
         <div class="ranking-column">
-          <div class="ranking-header" title="Total de Zinthos ganhos nos últimos 7 dias">
-            <i class="fas fa-coins" style="color: #9333ea;"></i>
-            <span>Zinthos na Semana</span>
+          <div class="ranking-header">
+            <i class="fas fa-ring" style="color: #e11d48;"></i>
+            <span>Maiores Haréns</span>
           </div>
+          <p class="ranking-subtitle">Os harems com mais personagens diferentes!</p>
           <div style="overflow-x: auto;">
-            <table class="retro-table" id="table-ranking-zinthos-weekly">
+            <table class="retro-table" id="table-ranking-harem">
               <thead>
                 <tr style="background: var(--bg-retro-accent);">
-                  <th style="width: 45px; text-align: center;">#</th>
-                  <th>Jogador</th>
-                  <th style="text-align: right;">Zinthos - 7 Dias</th>
+                  <th style="width: 45px; text-align: center;">#</th><th>Harém / Jogador</th><th style="text-align: right;">Personagens</th>
                 </tr>
               </thead>
-              <tbody id="tbody-ranking-zinthos-weekly">
+              <tbody id="tbody-ranking-harem">
                 <tr><td colspan="3" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
               </tbody>
             </table>
           </div>
         </div>
-
-        <!-- Coluna 2: Ranking por Waifus -->
+        <!-- Coluna 2: Haréns mais Valiosos (pontuação por raridade e chaves) -->
         <div class="ranking-column">
           <div class="ranking-header">
-            <i class="fas fa-ring" style="color: #e11d48;"></i>
-            <span>Maiores Haréns (Por Waifus)</span>
+            <i class="fas fa-ring" style="color: #ec4899;"></i>
+            <span>Haréns mais Valiosos</span>
           </div>
+          <p class="ranking-subtitle">Os haréms com a maior pontuação baseada em raridade e número de chaves</p>
           <div style="overflow-x: auto;">
             <table class="retro-table" id="table-ranking-waifus">
               <thead>
                 <tr style="background: var(--bg-retro-accent);">
-                  <th style="width: 45px; text-align: center;">#</th>
-                  <th>Harém / Jogador</th>
-                  <th style="text-align: center;">Casamentos</th>
-                  <th style="text-align: right;">Pontos Coleção</th>
+                  <th style="width: 45px; text-align: center;">#</th><th>Harém / Jogador</th><th style="text-align: right;">Pontos</th>
                 </tr>
               </thead>
               <tbody id="tbody-ranking-waifus">
-                <tr><td colspan="4" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
+                <tr><td colspan="3" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
               </tbody>
             </table>
           </div>
         </div>
-
         <!-- Coluna 3: Zinthos Atual (Saldo) -->
         <div class="ranking-column">
           <div class="ranking-header" title="Saldo atual de Zinthos na conta">
             <i class="fas fa-wallet" style="color: #7c3aed;"></i>
             <span>Zinthos Atual</span>
           </div>
+          <p class="ranking-subtitle">No momento, testes são os maiores detentores de zinthos</p>
           <div style="overflow-x: auto;">
             <table class="retro-table" id="table-ranking-zinthos">
               <thead>
                 <tr style="background: var(--bg-retro-accent);">
-                  <th style="width: 45px; text-align: center;">#</th>
-                  <th>Jogador</th>
-                  <th style="text-align: right;">Saldo Zinthos</th>
+                  <th style="width: 45px; text-align: center;">#</th><th>Jogador</th><th style="text-align: right;">Saldo Zinthos</th>
                 </tr>
               </thead>
               <tbody id="tbody-ranking-zinthos">
@@ -264,23 +258,21 @@
             </table>
           </div>
         </div>
-
-        <!-- Coluna 4: Maiores Fortunas (Histórico total ganho) -->
+        <!-- Coluna 4: Zinthos na Semana (últimos 7 dias) -->
         <div class="ranking-column">
-          <div class="ranking-header" title="Total de Zinthos ganhos na conta">
-            <i class="fas fa-crown" style="color: #eab308;"></i>
-            <span>Maiores Fortunas</span>
+          <div class="ranking-header" title="Total de Zinthos ganhos nos últimos 7 dias">
+            <i class="fas fa-coins" style="color: #9333ea;"></i>
+            <span>Zinthos na Semana</span>
           </div>
+          <p class="ranking-subtitle">Nessa semana, esses são os que mais movimentaram zinthos</p>
           <div style="overflow-x: auto;">
-            <table class="retro-table" id="table-ranking-fortunes">
+            <table class="retro-table" id="table-ranking-zinthos-weekly">
               <thead>
                 <tr style="background: var(--bg-retro-accent);">
-                  <th style="width: 45px; text-align: center;">#</th>
-                  <th>Jogador</th>
-                  <th style="text-align: right;">Total Ganho</th>
+                  <th style="width: 45px; text-align: center;">#</th><th>Jogador</th><th style="text-align: right;">Zinthos - 7 Dias</th>
                 </tr>
               </thead>
-              <tbody id="tbody-ranking-fortunes">
+              <tbody id="tbody-ranking-zinthos-weekly">
                 <tr><td colspan="3" style="text-align: center; padding: 20px;"><i class="fas fa-spinner fa-spin"></i> Carregando ranking...</td></tr>
               </tbody>
             </table>
@@ -325,6 +317,6 @@
   <div id="retro-toast" class="retro-toast hidden"></div>
 
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
-  <script src="/js/home.js?v=20261227-ranking-semanal"></script>
+  <script src="/js/home.js?v=20270101-harem-ranks"></script>
 </body>
 </html>

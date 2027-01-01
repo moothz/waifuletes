@@ -106,7 +106,7 @@ describe('Zinthos de Mineração — card do Resumo (user.js)', () => {
     expect(html).toContain('Limite de ganho de zinthos diários ganhados via rolls');
     expect(html).toContain('id="summary-mining-progress-bar"');
     expect(html).toContain('id="summary-mining-per-roll"');
-    expect(html).toContain('/js/user.js?v=20270101-harem-soulmate');
+    expect(html).toContain('/js/user.js?v=20270101-harem-ranks');
   });
 
   it('barra mostra o restante e diminui com a coleta', () => {

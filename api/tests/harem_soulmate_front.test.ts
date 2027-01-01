@@ -117,6 +117,6 @@ describe('💞 Filtro "Apenas soulmates" do harém web (feedback #208)', () => {
     const html = fs.readFileSync(path.join(publicDir, 'user.html'), 'utf-8');
     expect(html).toContain('id="harem-soulmates-checkbox"');
     expect(html).toContain('id="public-harem-soulmates-checkbox"');
-    expect(html).toContain('/js/user.js?v=20270101-harem-soulmate');
+    expect(html).toContain('/js/user.js?v=20270101-harem-ranks');
   });
 });
