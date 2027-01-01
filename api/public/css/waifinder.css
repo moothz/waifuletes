@@ -1655,9 +1655,18 @@ body.dark-mode .waifinder-ready-cd-item {
 }
 .waifinder-history-meta {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   font-size: 11.5px;
   font-weight: 700;
+}
+.waifinder-history-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
 }
 .waifinder-history-cd {
   color: var(--text-muted);
@@ -1665,6 +1674,12 @@ body.dark-mode .waifinder-ready-cd-item {
 .waifinder-history-wishlist {
   display: inline-flex;
   align-items: center;
+  align-self: center;
+  flex-shrink: 0;
+  height: 20px;
+  min-height: 20px;
+  box-sizing: border-box;
+  line-height: 1;
   gap: 3px;
   padding: 1px 7px;
   border-radius: 9999px;
@@ -1680,6 +1695,12 @@ body.dark-mode .waifinder-ready-cd-item {
 .waifinder-history-rank {
   display: inline-flex;
   align-items: center;
+  align-self: center;
+  flex-shrink: 0;
+  height: 20px;
+  min-height: 20px;
+  box-sizing: border-box;
+  line-height: 1;
   gap: 3px;
   padding: 1px 7px;
   border-radius: 9999px;

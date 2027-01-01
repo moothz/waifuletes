@@ -6771,6 +6771,16 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
       const { itemId, characterId } = request.body as { itemId: string; characterId?: string };
       try {
         const result = await shopService.useConsumable(session.userId, itemId, { characterId });
+        if ('becameSoulmate' in result && result.becameSoulmate && result.character) {
+          const user = await fastify.prisma.user.findUnique({
+            where: { id: session.userId },
+            select: { name: true },
+          });
+          notifyRavenaSoulmate({
+            character: result.character,
+            userName: user?.name || session.userId,
+          });
+        }
         return reply.send({ success: true, data: result });
       } catch (err: any) {
         if (err instanceof DomainError) {
