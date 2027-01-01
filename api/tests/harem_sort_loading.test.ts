@@ -411,9 +411,9 @@ describe('🔄 Harém: loading ao trocar a ordem (feedback #50 / issue #177)', (
 });
 
 describe('🧾 Cachebuster do user.js', () => {
-  it('user.html referencia user.js com versão nova (harem-ordem-loading) e única', () => {
+  it('user.html referencia user.js com versão nova (harem-soulmate) e única', () => {
     const userHtml = fs.readFileSync(path.join(publicDir, 'user.html'), 'utf-8');
-    expect(userHtml).toMatch(/\/js\/user\.js\?v=20261214-harem-ordem-loading"/);
+    expect(userHtml).toMatch(/\/js\/user\.js\?v=20270101-harem-soulmate"/);
     // Nenhuma outra versão de user.js sobrou em nenhum HTML.
     const htmlFiles = fs.readdirSync(publicDir).filter((f) => f.endsWith('.html'));
     const versions = new Set<string>();
@@ -421,6 +421,6 @@ describe('🧾 Cachebuster do user.js', () => {
       const html = fs.readFileSync(path.join(publicDir, file), 'utf-8');
       for (const m of html.matchAll(/\/js\/user\.js\?v=([^"'&#]+)/g)) versions.add(m[1]);
     }
-    expect([...versions]).toEqual(['20261214-harem-ordem-loading']);
+    expect([...versions]).toEqual(['20270101-harem-soulmate']);
   });
 });

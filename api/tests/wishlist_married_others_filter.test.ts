@@ -114,7 +114,7 @@ describe('wishlist: filtro casadas com outros (feedback #202)', () => {
   it('user.html tem o checkbox novo e cachebuster novo de user.js', () => {
     expect(html).toContain('id="wishlist-filter-married-others"');
     expect(html).toContain('Casadas com outros (não comigo)');
-    expect(html).toContain('/js/user.js?v=20261231-wishlist-casadas-outros');
+    expect(html).toContain('/js/user.js?v=20270101-harem-soulmate');
     expect(html).not.toContain('/js/user.js?v=20261231-mythic-personality');
   });
 

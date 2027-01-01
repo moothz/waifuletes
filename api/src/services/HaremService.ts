@@ -37,7 +37,8 @@ export class HaremService {
     sort: 'keys' | 'date' | 'date-asc' | 'rarity' = 'keys',
     withoutCollection = false,
     characterId?: string,
-    includeImages = true
+    includeImages = true,
+    onlySoulmates = false
   ) {
     const skip = limit > 0 ? (page - 1) * limit : undefined;
     const take = limit > 0 ? limit : undefined;
@@ -104,8 +105,8 @@ export class HaremService {
           },
         };
 
-    const [total, entries, soulmateRecords] = await Promise.all([
-      this.prisma.haremEntry.count({ where }),
+    const fetchCount = () => this.prisma.haremEntry.count({ where });
+    const fetchEntries = () =>
       this.prisma.haremEntry.findMany({
         where,
         skip,
@@ -120,12 +121,35 @@ export class HaremService {
             select: { id: true, name: true, config: true },
           },
         },
-      }),
+      });
+    const fetchSoulmates = () =>
       this.prisma.soulmate.findMany({
         where: { userId },
         select: { characterId: true, becameSoulmateAt: true },
-      }),
-    ]);
+      });
+
+    // Quando filtrando só soulmates, precisa dos registros `soulmates` antes do `where`
+    // (chaves suficientes OU registro — mesma definição de `isSoulmate`).
+    // Sem o filtro, mantém as 3 queries em paralelo no Promise.all.
+    let soulmateRecords: Awaited<ReturnType<typeof fetchSoulmates>>;
+    let total: number;
+    let entries: Awaited<ReturnType<typeof fetchEntries>>;
+
+    if (onlySoulmates) {
+      soulmateRecords = await fetchSoulmates();
+      const soulmateIds = soulmateRecords.map((s) => s.characterId);
+      where.OR = [
+        { keys: { gte: config.SOULMATE_KEYS_REQUIRED } },
+        ...(soulmateIds.length > 0 ? [{ characterId: { in: soulmateIds } }] : []),
+      ];
+      [total, entries] = await Promise.all([fetchCount(), fetchEntries()]);
+    } else {
+      [total, entries, soulmateRecords] = await Promise.all([
+        fetchCount(),
+        fetchEntries(),
+        fetchSoulmates(),
+      ]);
+    }
 
     const soulmateSet = new Set(soulmateRecords.map((s) => s.characterId));
     const soulmateBecameAtByCharacterId = new Map(
@@ -155,12 +179,12 @@ export class HaremService {
         equippedBorder: e.equippedBorder
           ? { id: e.equippedBorder.id, name: e.equippedBorder.name, config: e.equippedBorder.config }
           : null,
-        isSoulmate: (e.keys ?? 1) >= 10 || soulmateSet.has(e.characterId),
-        // Soulmate só por 10+ chaves (sem linha em `soulmates`) usa `claimedAt`,
+        isSoulmate: (e.keys ?? 1) >= config.SOULMATE_KEYS_REQUIRED || soulmateSet.has(e.characterId),
+        // Soulmate só por chaves suficientes (sem linha em `soulmates`) usa `claimedAt`,
         // espelhando o fallback de `getSoulmates`.
         becameSoulmateAt:
           soulmateBecameAtByCharacterId.get(e.characterId) ??
-          ((e.keys ?? 1) >= 10 ? e.claimedAt : null),
+          ((e.keys ?? 1) >= config.SOULMATE_KEYS_REQUIRED ? e.claimedAt : null),
         character: {
           ...charRest,
           wishlistCount: _count?.wishlists ?? 0,
