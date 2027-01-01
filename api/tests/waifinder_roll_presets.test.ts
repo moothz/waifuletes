@@ -565,7 +565,7 @@ describe('Waifinder — presets de roll x1/x3/x6/x9 (feedback #117)', () => {
     expect(html.indexOf('data-char-id="c-epic-75000"')).toBeLessThan(html.indexOf('data-char-id="c-epic-82000"'));
     expect(html).toContain('🏅 rank 3000');
     expect(html).toContain('🏅 rank 82000');
-    const norankRow = html.slice(html.indexOf('data-char-id="c-epic-norank"') - 120, html.indexOf('data-char-id="c-epic-norank"'));
+    const norankRow = html.slice(html.indexOf('data-char-id="c-epic-norank"'));
     expect(norankRow).not.toContain('waifinder-history-rank');
   });
 

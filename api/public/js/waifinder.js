@@ -23,6 +23,15 @@ function rankOf(character) {
   return Number.isFinite(rank) && rank > 0 ? rank : null;
 }
 
+function compareRankAsc(a, b) {
+  const ra = rankOf(a);
+  const rb = rankOf(b);
+  if (ra === rb) return 0;
+  if (ra === null) return 1;
+  if (rb === null) return -1;
+  return ra - rb;
+}
+
 // Presets de roll do botão 🎲 (feedback #117): o clique faz N rolls sequenciais.
 const ROLL_PRESETS = [1, 3, 6, 9];
 const ROLL_PRESET_STORAGE_KEY = 'waifinder_roll_preset';
@@ -687,7 +696,7 @@ const Waifinder = {
       })
       .sort((a, b) =>
         rarityWeightOf(b.character) - rarityWeightOf(a.character)
-        || (() => { const ra = rankOf(a.character); const rb = rankOf(b.character); return ra === null ? (rb === null ? 0 : 1) : rb === null ? -1 : ra - rb; })()
+        || compareRankAsc(a.character, b.character)
         || Number(a._expiresAtMs) - Number(b._expiresAtMs));
   },
 
