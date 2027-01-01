@@ -1789,6 +1789,13 @@ body.dark-mode .btn-card-report:hover {
   border-bottom: 2px dashed var(--text-muted);
 }
 
+.ranking-subtitle {
+  margin: -6px 0 14px;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text-muted);
+}
+
 .ranking-column .retro-table {
   width: 100%;
   table-layout: auto;

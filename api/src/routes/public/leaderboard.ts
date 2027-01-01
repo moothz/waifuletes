@@ -253,18 +253,24 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
         properties: {
           limit: { type: 'integer', minimum: 1, maximum: 500, default: 10 },
           search: { type: 'string', maxLength: 100 },
+          sort: { type: 'string', enum: ['count', 'points'], default: 'points' },
         },
       },
     },
     handler: async (request, reply) => {
-      const { limit = 10, search } = request.query as { limit?: number; search?: string };
+      const { limit = 10, search, sort = 'points' } = request.query as {
+        limit?: number;
+        search?: string;
+        sort?: string;
+      };
       const parsedLimit = Math.min(500, Math.max(1, Number(limit)));
       const cleanSearch = typeof search === 'string' ? search.trim() : '';
+      const sortBy = sort === 'count' ? 'count' : 'points';
       const isTrusted = isTrustedRequest(request);
 
       const cacheKey = cleanSearch
-        ? `cache:leaderboard:harem:${parsedLimit}:${encodeURIComponent(cleanSearch.toLowerCase())}`
-        : `cache:leaderboard:harem:${parsedLimit}`;
+        ? `cache:leaderboard:harem:${sortBy}:${parsedLimit}:${encodeURIComponent(cleanSearch.toLowerCase())}`
+        : `cache:leaderboard:harem:${sortBy}:${parsedLimit}`;
       const cached = await fastify.redis.get(cacheKey);
 
       let topHarem: any[] | null = null;
@@ -295,6 +301,7 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
               u.platform,
               u.harem_name as "haremName",
               u.harem_private as "haremPrivate",
+              count(h.id)::int as "totalCharacters",
               count(h.id) FILTER (WHERE c.is_mythic IS NOT TRUE)::int as "totalMarriages",
               count(h.id) FILTER (WHERE c."baseRarity" = 'COMMON' AND c.is_mythic IS NOT TRUE)::int as "commonCount",
               count(h.id) FILTER (WHERE c."baseRarity" = 'UNCOMMON' AND c.is_mythic IS NOT TRUE)::int as "uncommonCount",
@@ -335,6 +342,7 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
             platform,
             "haremName",
             "haremPrivate",
+            "totalCharacters",
             "totalMarriages",
             "commonCount",
             "uncommonCount",
@@ -374,7 +382,11 @@ export const publicLeaderboardRoutes: FastifyPluginAsync = async (fastify) => {
           ),
           ranked AS (
             SELECT *,
-              ROW_NUMBER() OVER (ORDER BY "collectionPoints" DESC, "totalMarriages" DESC)::int as rank
+              ROW_NUMBER() OVER (${
+                sortBy === 'count'
+                  ? Prisma.sql`ORDER BY "totalCharacters" DESC, "collectionPoints" DESC`
+                  : Prisma.sql`ORDER BY "collectionPoints" DESC, "totalMarriages" DESC`
+              })::int as rank
             FROM scored
           )
           SELECT *
