@@ -85,4 +85,25 @@ describe('Filtro de soulmates em getUserHarem (feedback #208)', () => {
     expect(captured.where.OR).toBeUndefined();
     expect(captured.where.userId).toBe('user_1');
   });
+
+  it('onlySoulmates=true sem registros em soulmates não envia characterId IN vazio', async () => {
+    const captured: { where?: any } = {};
+    const mockPrisma: any = {
+      haremEntry: {
+        count: async (args: any) => {
+          captured.where = args.where;
+          return 0;
+        },
+        findMany: async () => [],
+      },
+      soulmate: {
+        findMany: async () => [],
+      },
+    };
+    const svc = new HaremService(mockPrisma, mockCharService);
+
+    await svc.getUserHarem('user_1', 1, 20, 'keys', false, undefined, true, true);
+
+    expect(captured.where.OR).toEqual([{ keys: { gte: 10 } }]);
+  });
 });

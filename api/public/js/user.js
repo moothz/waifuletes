@@ -122,6 +122,7 @@ function getCollectionLocalFilter(colId) {
 let wishlistFilterState = {
   search: '',
   onlyMarried: false,
+  onlyMarriedOthers: false,
   page: 1,
   pageSize: 50,
 };
@@ -146,7 +147,7 @@ function matchesHaremCard(entry, searchText, rarityFilter, onlySoulmates = false
   const char = entry?.character;
   if (!char) return false;
 
-  if (onlySoulmates && !entry.isSoulmate) return false;
+  if (onlySoulmates && !(entry.isSoulmate || (entry.keys ?? 0) >= 10)) return false;
 
   if (rarityFilter) {
     const normFilter = rarityFilter.toUpperCase();
@@ -893,6 +894,15 @@ function setupEventListeners() {
   if (wishlistFilterMarriedOnly) {
     wishlistFilterMarriedOnly.addEventListener('change', () => {
       wishlistFilterState.onlyMarried = Boolean(wishlistFilterMarriedOnly.checked);
+      wishlistFilterState.page = 1;
+      renderPrivateWishlist(userSessionData?.wishlist || []);
+    });
+  }
+
+  const wishlistFilterMarriedOthers = document.getElementById('wishlist-filter-married-others');
+  if (wishlistFilterMarriedOthers) {
+    wishlistFilterMarriedOthers.addEventListener('change', () => {
+      wishlistFilterState.onlyMarriedOthers = Boolean(wishlistFilterMarriedOthers.checked);
       wishlistFilterState.page = 1;
       renderPrivateWishlist(userSessionData?.wishlist || []);
     });
@@ -3769,7 +3779,7 @@ function renderPrivateHarem(harem) {
   const onlySoulmates = Boolean(haremFilterState.onlySoulmates);
   const hasFilter = Boolean(searchText || rarityFilter || onlySoulmates);
   const filterLabel = rarityFilter === 'COVETED_NEW' ? 'Cobiçados - Novos' : rarityFilter === 'COVETED_SEEN' ? 'Cobiçados - Vistos' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
-  const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
+  const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : onlySoulmates ? 'Apenas soulmates' : ''));
   const matches = (e) => matchesHaremCard(e, searchText, rarityFilter, onlySoulmates);
   const navItems = [];
 
@@ -3945,11 +3955,20 @@ function renderPrivateWishlist(wishlist) {
 
   const searchText = (wishlistFilterState.search || '').trim();
   const onlyMarried = Boolean(wishlistFilterState.onlyMarried);
+  const onlyMarriedOthers = Boolean(wishlistFilterState.onlyMarriedOthers);
   const filtered = wishlist.filter(entry => {
     const char = entry.character;
     if (!char) return false;
     const isMarried = Boolean(entry.isMarried || char.isMarried);
     if (onlyMarried && !isMarried) return false;
+    if (onlyMarriedOthers) {
+      const isMarriedToSelf = Boolean(
+        entry.isMarriedToSelf ||
+        char.isMarriedToSelf ||
+        (entry.marriedToPublicId && entry.marriedToPublicId === userSessionData?.publicId)
+      );
+      if (!isMarried || isMarriedToSelf) return false;
+    }
     return matchesTextFilter(searchText, char.name, char.series, ...(Array.isArray(char.otherSeries) ? char.otherSeries : []), char.id);
   });
 
@@ -3982,9 +4001,11 @@ function renderPrivateWishlist(wishlist) {
 
   grid.innerHTML = '';
   if (pagedItems.length === 0) {
-    const emptyMsg = onlyMarried
-      ? 'Nenhuma personagem casada encontrada na sua wishlist.'
-      : `Nenhum personagem na wishlist encontrado para "${escapeHtml(searchText)}"`;
+    const emptyMsg = onlyMarriedOthers
+      ? 'Nenhuma personagem casada com outro jogador encontrada na sua wishlist.'
+      : onlyMarried
+        ? 'Nenhuma personagem casada encontrada na sua wishlist.'
+        : `Nenhum personagem na wishlist encontrado para "${escapeHtml(searchText)}"`;
     grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 32px; color: var(--text-muted); font-weight: bold;">${emptyMsg}</div>`;
   } else {
     pagedItems.forEach(entry => {
@@ -4287,7 +4308,7 @@ function renderPublicHarem(harem) {
   const onlySoulmates = Boolean(publicHaremFilterState.onlySoulmates);
   const hasFilter = Boolean(searchText || rarityFilter || onlySoulmates);
   const filterLabel = rarityFilter === 'COVETED_NEW' ? 'Cobiçados - Novos' : rarityFilter === 'COVETED_SEEN' ? 'Cobiçados - Vistos' : (RARITY_CONFIG[rarityFilter]?.label || rarityFilter);
-  const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : ''));
+  const searchSummary = escapeHtml(searchText || (rarityFilter ? filterLabel : onlySoulmates ? 'Apenas soulmates' : ''));
   const matches = (e) => matchesHaremCard(e, searchText, rarityFilter, onlySoulmates);
   const navItems = [];
 
@@ -7363,7 +7384,7 @@ function createMyListingCard(listing) {
 
 
   card.innerHTML = `
-    <div class="card-img-wrapper">
+    <div class="card-img-wrapper" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')" title="Clique para ver detalhes">
       <img loading="lazy" decoding="async" src="${getCharImg(char)}" alt="${escapeHtml(char.name)}" onerror="handleImgError(this)">
       <div class="badge-rarity" style="border-color: ${rarity.color}; color: ${rarity.color};">
         ${rarity.emoji} ${rarity.label}
@@ -7372,7 +7393,7 @@ function createMyListingCard(listing) {
       ${hasOffers ? `<div class="badge-married" style="background: #f59e0b; color: black; font-weight: 800; top: 8px; left: 8px; box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);">${pendingOffersCount} 🫰</div>` : ''}
     </div>
     <div class="card-info">
-      <div class="card-name">${escapeHtml(char.name)}</div>
+      <div class="card-name" style="cursor: pointer;" onclick="openWaifuPreview('${char.id}')">${escapeHtml(char.name)}</div>
       <div class="card-series">${renderSeriesFilterLinkHtml(char.series)}</div>
       ${ageHtml}
       <div style="background: var(--bg-retro-accent); padding: 6px 8px; border-radius: 4px; font-size: 12px; margin: 6px 0; border: var(--border-retro);">

@@ -3,6 +3,7 @@ import { HaremService } from '../../services/HaremService.js';
 import { CharacterService } from '../../services/CharacterService.js';
 import { UserLabelService } from '../../services/UserLabelService.js';
 import { verifyApiKey } from '../../plugins/auth.js';
+import { setAttrs } from '../../telemetry.js';
 
 export const privateHaremRoutes: FastifyPluginAsync = async (fastify) => {
   const characterService = new CharacterService(fastify.prisma);
@@ -62,6 +63,7 @@ export const privateHaremRoutes: FastifyPluginAsync = async (fastify) => {
 
       const withoutCol = query.withoutCollection === true || query.withoutCollection === 'true' || query.withoutCollection === 1 || query.withoutCollection === '1';
       const soulmateOnly = query.soulmate === true || query.soulmate === 'true' || query.soulmate === 1 || query.soulmate === '1';
+      setAttrs({ 'waifu.harem.only_soulmates': soulmateOnly });
 
       const [result, user] = await Promise.all([
         haremService.getUserHarem(
