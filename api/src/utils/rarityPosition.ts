@@ -42,31 +42,34 @@ export async function countBetterInRarity(
   // Caminho preferido: um único COUNT(*) em SQL (mesma semântica do ROW_NUMBER).
   if (typeof prisma?.$queryRaw === 'function') {
     try {
-      const countResult = await prisma.$queryRaw<{ count: bigint }[]>`
-        SELECT COUNT(*) as count
-        FROM characters
-        WHERE "baseRarity" = ${rarity}::"Rarity"
-          AND "isActive" = true
-          AND (
-            (rank IS NOT NULL AND ${character.rank ?? null} IS NOT NULL AND rank < ${character.rank})
-            OR (${character.rank ?? null} IS NULL AND rank IS NOT NULL)
-            OR (
-              (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-              AND "popularityScore" > ${character.popularityScore ?? 0}
-            )
-            OR (
-              (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-              AND "popularityScore" = ${character.popularityScore ?? 0}
-              AND "claimCount" > ${character.claimCount ?? 0}
-            )
-            OR (
-              (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-              AND "popularityScore" = ${character.popularityScore ?? 0}
-              AND "claimCount" = ${character.claimCount ?? 0}
-              AND id < ${character.id}
-            )
-          )
-      `;
+      const targetRank = character.rank ?? null;
+      const pop = character.popularityScore ?? 0;
+      const claim = character.claimCount ?? 0;
+      const countResult = targetRank === null
+        ? await prisma.$queryRaw<{ count: bigint }[]>`
+            SELECT COUNT(*) as count
+            FROM characters
+            WHERE "baseRarity" = ${rarity}::"Rarity"
+              AND "isActive" = true
+              AND (
+                rank IS NOT NULL
+                OR (rank IS NULL AND "popularityScore" > ${pop})
+                OR (rank IS NULL AND "popularityScore" = ${pop} AND "claimCount" > ${claim})
+                OR (rank IS NULL AND "popularityScore" = ${pop} AND "claimCount" = ${claim} AND id < ${character.id})
+              )
+          `
+        : await prisma.$queryRaw<{ count: bigint }[]>`
+            SELECT COUNT(*) as count
+            FROM characters
+            WHERE "baseRarity" = ${rarity}::"Rarity"
+              AND "isActive" = true
+              AND (
+                (rank IS NOT NULL AND rank < ${targetRank})
+                OR (rank = ${targetRank} AND "popularityScore" > ${pop})
+                OR (rank = ${targetRank} AND "popularityScore" = ${pop} AND "claimCount" > ${claim})
+                OR (rank = ${targetRank} AND "popularityScore" = ${pop} AND "claimCount" = ${claim} AND id < ${character.id})
+              )
+          `;
       if (Array.isArray(countResult) && countResult[0] && countResult[0].count !== undefined) {
         return Number(countResult[0].count);
       }

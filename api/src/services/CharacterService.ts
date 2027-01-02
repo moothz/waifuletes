@@ -1042,8 +1042,12 @@ export class CharacterService {
       // pré-computado, que pode estar desatualizado (feedback #218).
       let rankMultiplier = 1.0;
       try {
-        const total = macroRarityTotal ?? (await countActiveInRarity(this.prisma, character.baseRarity));
-        const better = await countBetterInRarity(this.prisma, character);
+        const [total, better] = await Promise.all([
+          macroRarityTotal !== null
+            ? Promise.resolve(macroRarityTotal)
+            : countActiveInRarity(this.prisma, character.baseRarity),
+          countBetterInRarity(this.prisma, character),
+        ]);
         if (better !== null && total && total > 0) {
           rankMultiplier = calculateRankMultiplier(better + 1, total);
         }

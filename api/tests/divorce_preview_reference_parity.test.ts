@@ -96,4 +96,24 @@ describe('💔 Paridade preview × referência de divórcio (feedback #218)', ()
     expect(res.total).toBe(TOTAL_LEGENDARY);
     expect(res.rankMultiplier).toBe(calculateRankMultiplier(BETTER_COUNT + 1, TOTAL_LEGENDARY));
   });
+
+  it('personagem sem rank Mudae (rank: null/undefined) usa o ramo NULLS LAST sem falhar', async () => {
+    const queries: string[] = [];
+    const prisma: any = {
+      $queryRaw: vi.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+        queries.push(strings.join(' '));
+        return [{ count: BigInt(950) }];
+      }),
+      character: { count: vi.fn().mockResolvedValue(TOTAL_LEGENDARY) },
+    };
+    const service = new MarketInvestmentService(prisma, {} as any, undefined);
+    const res = await service.getCharacterRankMultiplier(
+      { ...CHARACTER, rank: undefined },
+      TOTAL_LEGENDARY
+    );
+    expect(res.position).toBe(951);
+    expect(res.total).toBe(TOTAL_LEGENDARY);
+    expect(queries[0]).toContain('rank IS NOT NULL');
+    expect(queries[0]).not.toContain('rank <');
+  });
 });
