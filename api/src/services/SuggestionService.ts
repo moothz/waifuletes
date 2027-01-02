@@ -1205,6 +1205,7 @@ export class SuggestionService {
           series: true,
           baseRarity: true,
           gender: true,
+          isActive: true,
           description: true,
           tags: true,
           rank: true,
@@ -1605,6 +1606,9 @@ export class SuggestionService {
       throw new DomainError('SUGGESTION_ALREADY_REVIEWED', `Esta sugestão já foi avaliada anteriormente (${suggestion.status}).`, 400);
     }
 
+    // Snapshot pré-aprovação para o "Desfazer" (capturado antes de qualquer mutação).
+    let undoSnapshot: any = await this.captureUndoSnapshot(suggestion);
+
     const validRarities = ['COMMON', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'];
     const chosenRarity = overrideRarity && validRarities.includes(overrideRarity.toUpperCase())
       ? (overrideRarity.toUpperCase() as Rarity)
@@ -1839,6 +1843,7 @@ export class SuggestionService {
       }
 
       // Vincula a sugestão ao id criado
+      undoSnapshot = { createdCharacterId: createdChar.id };
       await this.prisma.characterSuggestion.update({
         where: { id: suggestion.id },
         data: { characterId: createdChar.id },
@@ -1909,6 +1914,7 @@ export class SuggestionService {
           ? `${reviewedBy} (${chosenRarity})`
           : reviewedBy,
         ...(chosenRarity ? { suggestedRarity: chosenRarity } : {}),
+        ...(undoSnapshot ? { undoSnapshot } : {}),
       },
     });
 
@@ -2073,6 +2079,387 @@ export class SuggestionService {
       data: {
         message: 'Sugestão rejeitada.',
         suggestion: updated,
+      },
+    };
+  }
+
+  /**
+   * Captura o estado do personagem ANTES de aplicar uma aprovação (Desfazer).
+   * Só RARITY/EDIT/IMAGE/MARRIAGE_PHOTO têm estado prévio; NEW_CHARACTER registra
+   * o id criado após o create e DELETE_CHARACTER é restaurado pela compensação.
+   */
+  private async captureUndoSnapshot(suggestion: any): Promise<Record<string, unknown> | null> {
+    if (!suggestion.character || !['RARITY', 'EDIT', 'IMAGE', 'MARRIAGE_PHOTO'].includes(suggestion.type)) {
+      return null;
+    }
+    const c = suggestion.character;
+    let hasMarriagePhoto = false;
+    try {
+      await fs.access(localMarriagePhotoPath(config.MEDIA_DIR, c.id));
+      hasMarriagePhoto = true;
+    } catch (_) {}
+    return {
+      characterId: c.id,
+      name: c.name,
+      series: c.series,
+      gender: c.gender,
+      description: c.description ?? null,
+      personality: c.personality ?? null,
+      tags: [...(c.tags || [])],
+      rank: c.rank ?? null,
+      baseRarity: c.baseRarity,
+      imageUrls: [...(c.imageUrls || [])],
+      hasMarriagePhoto,
+    };
+  }
+
+  /**
+   * Restaurar sugestão RECUSADA: volta para PENDING para nova avaliação.
+   */
+  async restoreSuggestion(suggestionId: string, reviewedBy = 'admin') {
+    return withBusinessSpan('suggestion restore', {}, () =>
+      this.restoreSuggestionImpl(suggestionId, reviewedBy)
+    );
+  }
+
+  private async restoreSuggestionImpl(suggestionId: string, _reviewedBy = 'admin') {
+    const suggestion = await this.prisma.characterSuggestion.findUnique({
+      where: { id: suggestionId },
+    });
+
+    if (!suggestion) {
+      throw new DomainError('SUGGESTION_NOT_FOUND', 'Sugestão não encontrada.', 404);
+    }
+    if (suggestion.status !== 'REJECTED') {
+      throw new DomainError('SUGGESTION_NOT_REJECTED', `Esta sugestão não está recusada (${suggestion.status}).`, 400);
+    }
+
+    const updated = await this.prisma.characterSuggestion.update({
+      where: { id: suggestion.id },
+      data: { status: 'PENDING', rejectionReason: null, reviewedAt: null, reviewedBy: null },
+    });
+
+    return {
+      success: true,
+      data: { message: 'Sugestão restaurada para pendente.', suggestion: updated },
+    };
+  }
+
+  /**
+   * Desfazer aprovação (Foto, descrição, dados...): volta o personagem ao estado
+   * capturado no snapshot pré-aprovação e devolve a sugestão para PENDING.
+   * Aprovações anteriores à feature não têm snapshot: restaura só os campos
+   * registrados na sugestão (raridade, nome, série, descrição; foto excluída).
+   * Exclusões (DELETE_CHARACTER) usam restoreDeletedSuggestion.
+   */
+  async undoApprovedSuggestion(suggestionId: string, reviewedBy = 'admin') {
+    return withBusinessSpan('suggestion undo', {}, () => this.undoApprovedSuggestionImpl(suggestionId, reviewedBy));
+  }
+
+  private async undoApprovedSuggestionImpl(suggestionId: string, reviewedBy = 'admin') {
+    const suggestion = await this.prisma.characterSuggestion.findUnique({
+      where: { id: suggestionId },
+      include: { character: true },
+    });
+
+    if (!suggestion) {
+      throw new DomainError('SUGGESTION_NOT_FOUND', 'Sugestão não encontrada.', 404);
+    }
+    if (suggestion.status !== 'APPROVED') {
+      throw new DomainError('SUGGESTION_NOT_APPROVED', `Esta sugestão não está aprovada (${suggestion.status}).`, 400);
+    }
+    if (suggestion.type === 'DELETE_CHARACTER') {
+      throw new DomainError('USE_RESTORE', 'Personagens excluídos usam o botão Restaurar (com ou sem bonificação).', 400);
+    }
+
+    const snapshot: any = (suggestion as any).undoSnapshot || null;
+    let message = 'Aprovação desfeita: personagem voltou ao estado anterior.';
+
+    if (suggestion.type === 'NEW_CHARACTER' && suggestion.characterId) {
+      await this.prisma.character.update({
+        where: { id: suggestion.characterId },
+        data: { isActive: false },
+      });
+      if (suggestion.userId && typeof (this.prisma as any).wishlistEntry?.deleteMany === 'function') {
+        await this.prisma.wishlistEntry.deleteMany({
+          where: { userId: suggestion.userId, characterId: suggestion.characterId },
+        });
+      }
+      message = 'Aprovação desfeita: personagem criado desativado.';
+    } else if (snapshot?.createdCharacterId) {
+      await this.prisma.character.update({
+        where: { id: snapshot.createdCharacterId },
+        data: { isActive: false },
+      });
+      message = 'Aprovação desfeita: personagem criado desativado.';
+    } else if (suggestion.character) {
+      const characterId = suggestion.character.id;
+      const dataToRestore: any = {};
+
+      if (snapshot && typeof snapshot === 'object' && 'name' in snapshot) {
+        if (snapshot.name != null) dataToRestore.name = snapshot.name;
+        if (snapshot.series != null) dataToRestore.series = snapshot.series;
+        if (snapshot.gender != null) dataToRestore.gender = snapshot.gender;
+        if ('description' in snapshot) dataToRestore.description = snapshot.description;
+        if ('personality' in snapshot) dataToRestore.personality = snapshot.personality;
+        if (Array.isArray(snapshot.tags)) dataToRestore.tags = snapshot.tags;
+        if ('rank' in snapshot) dataToRestore.rank = snapshot.rank;
+        if (snapshot.baseRarity) dataToRestore.baseRarity = snapshot.baseRarity;
+        if (Array.isArray(snapshot.imageUrls)) {
+          dataToRestore.imageUrls = snapshot.imageUrls;
+          // Remove arquivos copiados pela aprovação que não existiam antes (best effort).
+          const currentUrls: string[] = suggestion.character.imageUrls || [];
+          for (const url of currentUrls) {
+            if (!snapshot.imageUrls.includes(url) && url.startsWith(`uploads/characters/${characterId}/`)) {
+              try {
+                await fs.rm(path.resolve(config.MEDIA_DIR, url), { force: true });
+              } catch (_) {}
+            }
+          }
+        }
+        if (snapshot.hasMarriagePhoto === false) {
+          try {
+            await fs.rm(localMarriagePhotoPath(config.MEDIA_DIR, characterId), { force: true });
+          } catch (_) {}
+        }
+      } else {
+        // Fallback sem snapshot: só o que a sugestão registrou como valor anterior.
+        if (suggestion.type === 'RARITY' && suggestion.currentRarity) {
+          dataToRestore.baseRarity = suggestion.currentRarity;
+        }
+        if (suggestion.type === 'EDIT') {
+          if (suggestion.characterName) dataToRestore.name = suggestion.characterName;
+          if (suggestion.series) dataToRestore.series = suggestion.series;
+          if (suggestion.description != null) dataToRestore.description = suggestion.description;
+          if (suggestion.currentRarity) dataToRestore.baseRarity = suggestion.currentRarity;
+        }
+        if (suggestion.type === 'IMAGE' && suggestion.description) {
+          try {
+            const actionData = JSON.parse(suggestion.description);
+            if (actionData?.action === 'DELETE' && actionData.targetPhoto) {
+              const currentUrls: string[] = suggestion.character.imageUrls || [];
+              if (!currentUrls.includes(actionData.targetPhoto)) {
+                dataToRestore.imageUrls = [...currentUrls, actionData.targetPhoto];
+              }
+            }
+          } catch (_) {}
+        }
+        if (suggestion.type === 'MARRIAGE_PHOTO') {
+          try {
+            await fs.rm(localMarriagePhotoPath(config.MEDIA_DIR, characterId), { force: true });
+          } catch (_) {}
+        }
+      }
+
+      if (Object.keys(dataToRestore).length > 0) {
+        await this.prisma.character.update({ where: { id: characterId }, data: dataToRestore });
+      }
+      this.characterService.updateCharacterScore(characterId).catch(() => {});
+    }
+
+    const updated = await this.prisma.characterSuggestion.update({
+      where: { id: suggestion.id },
+      data: { status: 'PENDING', reviewedAt: null, reviewedBy: null },
+    });
+
+    await this.invalidateCharacterCaches();
+
+    return {
+      success: true,
+      data: { message, suggestion: updated },
+    };
+  }
+
+  /**
+   * Restaurar personagem excluído por denúncia aprovada (DELETE_CHARACTER).
+   * - Apenas Restaurar: reativa e recria o casamento do dono compensado (se houver),
+   *   mantendo a bonificação. Listings cancelados e cotas reembolsadas na exclusão
+   *   não são restaurados (os dados foram apagados na aprovação).
+   * - Restaurar e tirar bonificação: idem, debitando a compensação do dono,
+   *   limitada ao saldo atual (nunca negativo; registra só o debitado).
+   */
+  async restoreDeletedSuggestion(
+    suggestionId: string,
+    options: { deductCompensation?: boolean } = {},
+    reviewedBy = 'admin'
+  ) {
+    return withBusinessSpan('suggestion restore_deleted', {}, () =>
+      this.restoreDeletedSuggestionImpl(suggestionId, options, reviewedBy)
+    );
+  }
+
+  private async restoreDeletedSuggestionImpl(
+    suggestionId: string,
+    options: { deductCompensation?: boolean },
+    reviewedBy = 'admin'
+  ) {
+    const suggestion = await this.prisma.characterSuggestion.findUnique({
+      where: { id: suggestionId },
+      include: { character: true },
+    });
+
+    if (!suggestion) {
+      throw new DomainError('SUGGESTION_NOT_FOUND', 'Sugestão não encontrada.', 404);
+    }
+    if (suggestion.type !== 'DELETE_CHARACTER' || !suggestion.characterId) {
+      throw new DomainError('NOT_DELETE_SUGGESTION', 'Restaurar de exclusão só vale para denúncias de exclusão.', 400);
+    }
+    if (suggestion.status !== 'APPROVED') {
+      throw new DomainError('SUGGESTION_NOT_APPROVED', `Esta sugestão não está aprovada (${suggestion.status}).`, 400);
+    }
+
+    const characterId = suggestion.characterId;
+    const character = suggestion.character;
+    if (!character) {
+      throw new DomainError('CHARACTER_NOT_FOUND', 'Personagem não encontrado.', 404);
+    }
+    if (character.isActive) {
+      throw new DomainError('CHARACTER_ALREADY_ACTIVE', 'Personagem já está ativo.', 400);
+    }
+    if (typeof this.prisma.haremEntry?.findUnique === 'function') {
+      const existing = await this.prisma.haremEntry.findUnique({ where: { characterId } });
+      if (existing) {
+        throw new DomainError('ALREADY_RESTORED', 'Personagem já voltou a ter dono.', 400);
+      }
+    }
+
+    // Compensação mais recente da aprovação (dono, chaves, valor, soulmate).
+    const compensationTx = await this.prisma.kakeraTransaction.findFirst({
+      where: {
+        metadata: {
+          path: ['source'],
+          equals: 'report_removal_compensation',
+        },
+        AND: [{ metadata: { path: ['characterId'], equals: characterId } }],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    const meta: any = compensationTx?.metadata || null;
+    const compensationUserId: string | null = meta?.characterId ? (compensationTx as any).userId : null;
+    const compensationAmount: number = Number(meta?.compensation) || 0;
+    const keysAccumulated: number = Math.max(1, Number(meta?.keysAccumulated) || 1);
+    const wasSoulmate: boolean = Boolean(meta?.isSoulmate);
+
+    let debited = 0;
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Só incrementa claimCount se houver casamento sendo restaurado (personagem solteiro só reativa).
+      const reactivateData = compensationUserId
+        ? { isActive: true, claimCount: { increment: 1 } }
+        : { isActive: true };
+      if (typeof (tx.character as any).updateMany === 'function') {
+        const reactivated = await tx.character.updateMany({
+          where: { id: characterId, isActive: false },
+          data: reactivateData,
+        });
+        if (reactivated.count === 0) {
+          throw new DomainError('CHARACTER_ALREADY_ACTIVE', 'Personagem já está ativo.', 400);
+        }
+      } else {
+        await tx.character.update({
+          where: { id: characterId },
+          data: reactivateData,
+        });
+      }
+
+      let restoredMarriage: { userId: string; keys: number; compensation: number } | null = null;
+      if (compensationUserId) {
+        await tx.haremEntry.create({
+          data: {
+            userId: compensationUserId,
+            characterId,
+            claimedInGroup: 'ADMIN_RESTORE_REPORT',
+            keys: keysAccumulated,
+          },
+        });
+        if (wasSoulmate && typeof (tx as any).soulmate?.create === 'function') {
+          try {
+            await tx.soulmate.create({ data: { userId: compensationUserId, characterId } });
+          } catch (_) {
+            // Já existia (re-restauração manual) — mantém.
+          }
+        }
+        restoredMarriage = { userId: compensationUserId, keys: keysAccumulated, compensation: compensationAmount };
+
+        if (options.deductCompensation && compensationAmount > 0) {
+          const alreadyReversed = await tx.kakeraTransaction.findFirst({
+            where: {
+              metadata: {
+                path: ['source'],
+                equals: 'report_removal_compensation_reversal',
+              },
+              AND: [{ metadata: { path: ['suggestionId'], equals: suggestion.id } }],
+            },
+          });
+          if (!alreadyReversed) {
+            const user = await tx.user.findUnique({ where: { id: compensationUserId }, select: { kakera: true } });
+            debited = Math.min(compensationAmount, Math.max(0, user?.kakera || 0));
+            if (debited > 0) {
+              if (typeof (tx.user as any).updateMany === 'function') {
+                // Guarda atômica CHECK (kakera >= 0) conforme AGENTS.md §3.3
+                let deducted = await tx.user.updateMany({
+                  where: { id: compensationUserId, kakera: { gte: debited } },
+                  data: { kakera: { decrement: debited } },
+                });
+                if (deducted.count === 0) {
+                  const fresh = await tx.user.findUnique({ where: { id: compensationUserId }, select: { kakera: true } });
+                  debited = Math.min(compensationAmount, Math.max(0, fresh?.kakera || 0));
+                  if (debited > 0) {
+                    deducted = await tx.user.updateMany({
+                      where: { id: compensationUserId, kakera: { gte: debited } },
+                      data: { kakera: { decrement: debited } },
+                    });
+                    if (deducted.count === 0) debited = 0;
+                  }
+                }
+              } else {
+                await tx.user.update({
+                  where: { id: compensationUserId },
+                  data: { kakera: { decrement: debited } },
+                });
+              }
+            }
+            await tx.kakeraTransaction.create({
+              data: {
+                userId: compensationUserId,
+                amount: -debited,
+                reason: 'ADMIN_GRANT',
+                metadata: {
+                  source: 'report_removal_compensation_reversal',
+                  characterId,
+                  suggestionId: suggestion.id,
+                  compensationTxId: compensationTx?.id || null,
+                  compensation: compensationAmount,
+                  debited,
+                  capped: debited < compensationAmount,
+                },
+              },
+            });
+          }
+        }
+      }
+      return { restoredMarriage };
+    });
+
+    await this.invalidateCharacterCaches();
+    this.characterService.updateCharacterScore(characterId).catch(() => {});
+
+    let message = `Personagem ${character.name} restaurado ao catálogo.`;
+    if (result.restoredMarriage) {
+      message += ` Casamento com o dono anterior restaurado (${result.restoredMarriage.keys} chave(s)).`;
+    }
+    if (options.deductCompensation && compensationAmount > 0) {
+      message += debited > 0
+        ? ` Bonificação estornada: ${debited} Zinthos debitados do dono${debited < compensationAmount ? ' (saldo insuficiente — limitado a 0)' : ''}.`
+        : ' Bonificação mantida (dono sem saldo para estorno).';
+    }
+
+    return {
+      success: true,
+      data: {
+        message,
+        restoredMarriage: result.restoredMarriage,
+        debited,
+        compensation: compensationAmount,
       },
     };
   }

@@ -371,6 +371,10 @@ model CharacterSuggestion {
   suggestedRank   Int?             @map("suggested_rank")
   reason          String?
   imageUrl        String?
+  // Estado do personagem capturado ANTES de aplicar a aprovação (Desfazer).
+  // Json livre: { name, series, gender, description, personality, tags, rank,
+  // baseRarity, imageUrls, hasMarriagePhoto } ou { createdCharacterId } (NEW_CHARACTER).
+  undoSnapshot    Json?
   reviewedAt      DateTime?
   reviewedBy      String?
   rejectionReason String?

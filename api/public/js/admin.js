@@ -1528,10 +1528,19 @@ function createSuggestionItem(s) {
   } else {
     const isAiAutoApproved = s.reviewedBy && s.reviewedBy.includes('ia-auto-approval');
     const reviewerText = isAiAutoApproved ? '🤖 Consenso com IA' : (s.reviewedBy ? `por ${escapeHtml(s.reviewedBy)}` : '');
+    let extraButtonsHtml = '';
+    if (s.status === 'REJECTED') {
+      extraButtonsHtml = `<button class="btn-retro btn-sm" onclick="restoreSuggestion('${s.id}')" title="Voltar para pendente para nova avaliação"><i class="fas fa-undo"></i> Restaurar</button>`;
+    } else if (s.type === 'DELETE_CHARACTER' && char.isActive === false) {
+      extraButtonsHtml = `<button class="btn-retro btn-sm btn-danger" onclick="openRestoreDeletedModal('${s.id}')" title="Reativar o personagem excluído (com ou sem estorno da bonificação)"><i class="fas fa-undo"></i> Restaurar personagem</button>`;
+    } else if (s.type !== 'DELETE_CHARACTER') {
+      extraButtonsHtml = `<button class="btn-retro btn-sm" onclick="undoApprovedSuggestion('${s.id}')" title="Voltar o personagem ao estado anterior à aprovação e devolver a sugestão para pendente"><i class="fas fa-undo"></i> Desfazer</button>`;
+    }
     actionButtonsHtml = `
-      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: ${s.status === 'APPROVED' ? '#16a34a' : '#dc2626'};">
+      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: ${s.status === 'APPROVED' ? '#16a34a' : '#dc2626'}; flex-wrap: wrap;">
         ${isAiAutoApproved ? '<span style="background: #fdf4ff; border: 1.5px solid #d946ef; color: #86198f; padding: 2px 8px; border-radius: 4px; font-size: 11px;">🤖 AUTO-APROVADO POR IA</span>' : ''}
         <span>Status: ${s.status === 'APPROVED' ? 'APROVADA E APLICADA ✅' : 'RECUSADA ❌'} ${reviewerText ? `(${reviewerText})` : ''}</span>
+        ${extraButtonsHtml}
       </div>
     `;
   }
@@ -1991,6 +2000,86 @@ async function fetchAiAdvisor(id, refresh = false) {
       refreshBtn.disabled = false;
       refreshBtn.innerHTML = '<i class="fas fa-sync-alt"></i>';
     }
+  }
+}
+
+async function restoreSuggestion(suggestionId) {
+  Api.showLoading('Aguarde... Restaurando sugestão...', 'Devolvendo sugestão para a fila de pendentes...');
+  try {
+    const res = await Api.post(`/api/admin/suggestions/${suggestionId}/restore`, {}, {
+      'Authorization': `Bearer ${adminToken}`
+    });
+    if (res.success) {
+      Api.showToast(res.data?.message || 'Sugestão restaurada para pendente.', '✅');
+      loadSuggestions();
+    } else {
+      Api.showToast(res.error?.message || 'Erro ao restaurar sugestão.', '❌');
+    }
+  } catch (err) {
+    Api.showToast('Erro ao restaurar sugestão: ' + (err?.message || 'falha de comunicação'), '❌');
+  } finally {
+    Api.hideLoading();
+  }
+}
+
+async function undoApprovedSuggestion(suggestionId) {
+  const confirmed = await Api.showConfirm({
+    icon: '↩️',
+    title: 'Desfazer aprovação?',
+    message: 'O personagem volta ao estado anterior à aprovação e a sugestão retorna para pendente. Continuar?',
+    confirmText: 'Desfazer',
+    confirmClass: 'btn-danger'
+  });
+  if (!confirmed) return;
+
+  Api.showLoading('Aguarde... Desfazendo aprovação...', 'Restaurando estado anterior do personagem...');
+  try {
+    const res = await Api.post(`/api/admin/suggestions/${suggestionId}/undo`, {}, {
+      'Authorization': `Bearer ${adminToken}`
+    });
+    if (res.success) {
+      Api.showToast(res.data?.message || 'Aprovação desfeita.', '✅');
+      loadSuggestions();
+    } else {
+      Api.showToast(res.error?.message || 'Erro ao desfazer aprovação.', '❌');
+    }
+  } catch (err) {
+    Api.showToast('Erro ao desfazer aprovação: ' + (err?.message || 'falha de comunicação'), '❌');
+  } finally {
+    Api.hideLoading();
+  }
+}
+
+function openRestoreDeletedModal(suggestionId) {
+  const input = document.getElementById('restore-deleted-id');
+  if (input) input.value = suggestionId;
+  const onlyRadio = document.getElementById('restore-deleted-only');
+  if (onlyRadio) onlyRadio.checked = true;
+  const modal = document.getElementById('modal-restore-deleted');
+  if (modal) modal.classList.remove('hidden');
+}
+
+async function confirmRestoreDeleted() {
+  const suggestionId = document.getElementById('restore-deleted-id')?.value;
+  if (!suggestionId) return;
+  const deductCompensation = document.getElementById('restore-deleted-deduct')?.checked === true;
+  if (typeof closeModal === 'function') closeModal('modal-restore-deleted');
+
+  Api.showLoading('Aguarde... Restaurando personagem...', 'Reativando personagem e verificando casamento/bonificação...');
+  try {
+    const res = await Api.post(`/api/admin/suggestions/${suggestionId}/restore-deleted`, { deductCompensation }, {
+      'Authorization': `Bearer ${adminToken}`
+    });
+    if (res.success) {
+      Api.showToast(res.data?.message || 'Personagem restaurado.', '✅');
+      loadSuggestions();
+    } else {
+      Api.showToast(res.error?.message || 'Erro ao restaurar personagem.', '❌');
+    }
+  } catch (err) {
+    Api.showToast('Erro ao restaurar personagem: ' + (err?.message || 'falha de comunicação'), '❌');
+  } finally {
+    Api.hideLoading();
   }
 }
 

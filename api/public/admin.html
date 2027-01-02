@@ -792,6 +792,42 @@
     </div>
   </div>
 
+  <!-- Modal de Restaurar Personagem Excluído -->
+  <div class="modal-overlay hidden" id="modal-restore-deleted">
+    <div class="modal-box" style="max-width: 460px;">
+      <div class="modal-header">
+        <span class="modal-title">↩ Restaurar Personagem Excluído</span>
+        <button class="modal-close" onclick="closeModal('modal-restore-deleted')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom: 12px; font-size: 14px;">
+          Reativar o personagem e, se havia dono casado compensado, recriar o casamento com ele.
+        </p>
+        <input type="hidden" id="restore-deleted-id">
+        <div style="margin-bottom: 16px;">
+          <label style="font-weight: 700; font-size: 13px; display: block; margin-bottom: 8px;">O que fazer com a bonificação?</label>
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <label style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; cursor: pointer;">
+              <input type="radio" name="restore-deleted-mode" id="restore-deleted-only" value="only" checked> ✅ Apenas Restaurar (manter a bonificação do dono)
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; cursor: pointer;">
+              <input type="radio" name="restore-deleted-mode" id="restore-deleted-deduct" value="deduct"> 💸 Restaurar e tirar bonificação (debitar do dono, limitado a 0)
+            </label>
+          </div>
+        </div>
+        <div style="background: #eff6ff; border: 1.5px solid #3b82f6; border-radius: 6px; padding: 10px; margin-bottom: 14px; font-size: 12px; color: #1e40af; font-weight: 600;">
+          ℹ️ Anúncios cancelados e cotas reembolsadas na exclusão não voltam. Se o dono já gastou, o estorno para no saldo atual (nunca negativo).
+        </div>
+        <div class="modal-footer" style="padding: 12px 0 0 0; background: transparent; display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn-retro btn-sm" onclick="closeModal('modal-restore-deleted')">Cancelar</button>
+          <button type="button" class="btn-retro btn-sm btn-gold" onclick="confirmRestoreDeleted()">
+            <i class="fas fa-undo"></i> Confirmar Restauração
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal de Concessão de Slots Míticos -->
   <div class="modal-overlay hidden" id="modal-admin-mythic-slots">
     <div class="modal-box" style="max-width: 480px;">
@@ -1087,7 +1123,7 @@
 
   <script src="/vendor/cropper.min.js"></script>
   <script src="/js/api.js?v=20261217-foto-dialogo-proposta"></script>
-  <script src="/js/admin.js?v=20270102-multi-foto-add-foto"></script>
+  <script src="/js/admin.js?v=20270102-suggestion-restore-undo"></script>
   <script src="/js/admin-shop.js?v=20261215-doacao"></script>
 </body>
 </html>
