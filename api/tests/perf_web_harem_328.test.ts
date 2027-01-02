@@ -120,7 +120,7 @@ describe('⚡ Otimizações unitárias de cache, single-flight, projeção leve 
     }
   });
 
-  it('getReferenceDivorcePrice reutiliza cache quente ou rarityRank sem executar scan duplo de character.count', async () => {
+  it('getReferenceDivorcePrice calcula posição ao vivo (ignora rarityRank) e reutiliza mapa quente sem nova contagem', async () => {
     const countSpy = vi.fn().mockResolvedValue(100);
     const mockPrisma: any = {
       character: { count: countSpy },
@@ -132,7 +132,9 @@ describe('⚡ Otimizações unitárias de cache, single-flight, projeção leve 
 
     const svc = new CharacterService(mockPrisma);
 
-    // 1. Com rarityRank pré-computado + macroStats: 0 chamadas a character.count
+    // 1. Com rarityRank pré-computado obsoleto: a posição é recalculada ao vivo
+    // (o $queryRaw do mock não traz `count`, então cai para o count do Prisma
+    // de "melhores"; o total vem do macroStats) em vez de confiar no atalho.
     const p1 = await svc.getReferenceDivorcePrice({
       id: 'c_ranked',
       baseRarity: Rarity.RARE,
@@ -140,9 +142,9 @@ describe('⚡ Otimizações unitárias de cache, single-flight, projeção leve 
       isActive: true,
     });
     expect(typeof p1).toBe('number');
-    expect(countSpy).not.toHaveBeenCalled();
+    expect(countSpy).toHaveBeenCalledTimes(1);
 
-    // 2. Com mapa global quente em memória: 0 chamadas a character.count
+    // 2. Com mapa global quente em memória: 0 chamadas novas a character.count
     await svc.getMarketPricingMetaMap();
     const p2 = await svc.getReferenceDivorcePrice({
       id: 'c_cached',
@@ -150,7 +152,7 @@ describe('⚡ Otimizações unitárias de cache, single-flight, projeção leve 
       isActive: true,
     });
     expect(typeof p2).toBe('number');
-    expect(countSpy).not.toHaveBeenCalled();
+    expect(countSpy).toHaveBeenCalledTimes(1);
   });
 
   it('HaremService e WishlistService no modo light (includeImages=false) usam select enxuto sem description/personality', async () => {

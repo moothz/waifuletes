@@ -125,7 +125,7 @@ describe('restoreDeletedSuggestion', () => {
     prismaState.userKakera = userKakera;
   }
 
-  it('sem compensação: só reativa', async () => {
+  it('sem compensação: só reativa sem inflar claimCount', async () => {
     const { prisma, state } = makePrisma();
     state.suggestion = { id: 'del-2', status: 'APPROVED', type: 'DELETE_CHARACTER', characterId: 'yuto-kido', character: deletedChar };
     state.compensationTx = null;
@@ -134,6 +134,8 @@ describe('restoreDeletedSuggestion', () => {
     expect(res.data.restoredMarriage).toBeNull();
     expect(res.data.debited).toBe(0);
     expect(state.creates.filter((c: any) => c[0] === 'tx.haremEntry.create')).toHaveLength(0);
+    const charUpdate = state.updates.find((u: any) => u[0] === 'tx.character.update');
+    expect(charUpdate[1].data).toEqual({ isActive: true });
   });
 
   it('apenas restaurar: recria casamento com as chaves e mantém bonificação', async () => {
@@ -193,5 +195,16 @@ describe('Frontend /admin (botões Restaurar/Desfazer)', () => {
     expect(adminHtml).toContain('id="restore-deleted-only"');
     expect(adminHtml).toContain('id="restore-deleted-deduct"');
     expect(adminHtml).toContain('js/admin.js?v=20270102-suggestion-restore-undo');
+  });
+
+  it('handlers de restore/undo/restore-deleted enviam Authorization Bearer adminToken', () => {
+    for (const fnName of ['async function restoreSuggestion', 'async function undoApprovedSuggestion', 'async function confirmRestoreDeleted']) {
+      const start = adminJs.indexOf(fnName);
+      expect(start, fnName).toBeGreaterThan(-1);
+      const snippet = adminJs.slice(start, start + 700);
+      expect(snippet, fnName).toContain("'Authorization': `Bearer ${adminToken}`");
+    }
+    const undoStart = adminJs.indexOf('async function undoApprovedSuggestion');
+    expect(adminJs.slice(undoStart, undoStart + 400)).toContain('Api.showConfirm({');
   });
 });

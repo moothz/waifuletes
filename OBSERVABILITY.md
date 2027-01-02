@@ -121,6 +121,8 @@ status HTTP (ou o `statusCode` do erro, no `handler`) é < 500, e remove `http.r
 | `suggestion submit` | `waifu.suggestion.type`, `waifu.upload.bytes` | — |
 | `panel harem list` / `panel wishlist list` / `panel public harem list` (`GET /api/web/user/:publicId/harem`, `/wishlist` e `/public-harem`: harém/wishlist paginado ou enxuto carregado em background pós-first-paint) | `waifu.user.id`, `waifu.harem.total`, `waifu.harem.page_size` / `waifu.wishlist.total`, `waifu.wishlist.page_size` | — |
 | `suggestion approve` / `suggestion approve.batch` | `waifu.suggestion.type` / `waifu.suggestion.batch_size` | — |
+| `suggestion accept-as-gallery` (`POST /api/admin/suggestions/:id/accept-as-gallery`: aceita foto de casamento como foto de galeria do personagem) | `waifu.suggestion.type` | — |
+| `suggestion restore` / `suggestion undo` / `suggestion restore_deleted` (`POST /api/admin/suggestions/:id/{restore,undo,restore-deleted}`: restaurar recusada, desfazer aprovada e reativar personagem excluído) | — | — |
 | `suggestion cancel` (`DELETE /api/web/user/:publicId/suggestions/:suggestionId`: cancelamento de sugestão pendente pelo próprio usuário) | `waifu.user.id` | — |
 | `ai_advisor` | `gen_ai.operation.name=chat`, `gen_ai.provider.name=vllm`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens/output_tokens`, `waifu.ai.llm_calls`, `waifu.ai.tool_calls`, `waifu.ai.retry`, `waifu.ai.finish_reason` | — |
 | `ai_advisor lookup` | `waifu.ai.cache` (hit/miss), `waifu.ai.refresh` | — |
