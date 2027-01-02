@@ -6,13 +6,38 @@ import { config } from '../config.js';
 import { withBusinessSpan, withSpan, userIdAttr, addEvent, setAttrs } from '../telemetry.js';
 import { MarketInvestmentService, BASE_MONEY_SUPPLY, INFLATION_ALPHA } from './MarketInvestmentService.js';
 import { rejectPendingOffersForListings } from './MarketService.js';
+import { getLiveRarityPosition } from '../utils/rarityPosition.js';
 
 export class DivorceService {
+  private lazyMarketInvestmentService: MarketInvestmentService | null = null;
+
   constructor(
     private prisma: PrismaClient,
     private marketInvestmentService?: MarketInvestmentService,
     private redis?: Redis
   ) {}
+
+  /**
+   * Mesma fonte da referência (`getMacroStats`, cache Redis 60s): sem
+   * `marketInvestmentService` injetado (ex.: rota privada `/divorce`),
+   * instancia sob demanda para não divergir do fallback direto por
+   * agregação de saldo, que não tem cache (feedback #218).
+   */
+  private async resolveMarketInvestmentService(): Promise<MarketInvestmentService | undefined> {
+    if (this.marketInvestmentService) return this.marketInvestmentService;
+    if (this.lazyMarketInvestmentService) return this.lazyMarketInvestmentService;
+    try {
+      const { CharacterService } = await import('./CharacterService.js');
+      this.lazyMarketInvestmentService = new MarketInvestmentService(
+        this.prisma,
+        new CharacterService(this.prisma, this.redis),
+        this.redis
+      );
+      return this.lazyMarketInvestmentService;
+    } catch {
+      return undefined;
+    }
+  }
 
   /**
    * Retorna informações sobre o ciclo de reset diário (04:00 BRT / 07:00 UTC)
@@ -150,9 +175,10 @@ export class DivorceService {
   }
 
   async getInflationMultiplier(): Promise<number> {
-    if (this.marketInvestmentService) {
+    const marketService = await this.resolveMarketInvestmentService();
+    if (marketService) {
       try {
-        const stats = await this.marketInvestmentService.getMacroStats();
+        const stats = await marketService.getMacroStats();
         return stats.inflationMultiplier || 1.0;
       } catch {
         // Fallback para cálculo direto se o serviço falhar
@@ -173,7 +199,10 @@ export class DivorceService {
   }
 
   /**
-   * Obtém a posição (rank) do personagem dentro de sua categoria (raridade) e o total de personagens da raridade
+   * Obtém a posição (rank) do personagem dentro de sua categoria (raridade) e o total de personagens da raridade.
+   * Posição SEMPRE ao vivo (count-query, mesma ordenação do mapa de pricing);
+   * a coluna pré-computada `rarity_rank` é ignorada — desatualizada, ela
+   * descia personagens populares para o piso de 1,0x (feedback #218).
    */
   async getCharacterRarityRankAndTotal(
     character: { id: string; baseRarity: Rarity; rarityRank?: number | null; rank?: number | null; popularityScore?: number | null; claimCount?: number | null }
@@ -203,44 +232,7 @@ export class DivorceService {
     }
     if (total <= 0) total = 1000;
 
-    // Posição do personagem na raridade
-    let position = character.rarityRank ?? null;
-    if (!position) {
-      try {
-        if (typeof this.prisma?.$queryRaw !== 'function') {
-          throw new Error('No queryRaw');
-        }
-        const countResult = await this.prisma.$queryRaw<{ count: bigint }[]>`
-          SELECT COUNT(*) as count
-          FROM characters
-          WHERE "baseRarity" = ${rarity}::"Rarity"
-            AND "isActive" = true
-            AND (
-              (rank IS NOT NULL AND ${character.rank ?? null} IS NOT NULL AND rank < ${character.rank})
-              OR (${character.rank ?? null} IS NULL AND rank IS NOT NULL)
-              OR (
-                (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-                AND "popularityScore" > ${character.popularityScore ?? 0}
-              )
-              OR (
-                (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-                AND "popularityScore" = ${character.popularityScore ?? 0}
-                AND "claimCount" > ${character.claimCount ?? 0}
-              )
-              OR (
-                (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-                AND "popularityScore" = ${character.popularityScore ?? 0}
-                AND "claimCount" = ${character.claimCount ?? 0}
-                AND id < ${character.id}
-              )
-            )
-        `;
-        position = Number(countResult[0]?.count || 0) + 1;
-      } catch {
-        position = Math.max(1, Math.round(total / 2));
-      }
-    }
-
+    const { position } = await getLiveRarityPosition(this.prisma, character, total);
     const multiplier = calculateRankMultiplier(position, total);
     return { position, total, multiplier };
   }

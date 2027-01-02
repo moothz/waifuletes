@@ -5,6 +5,7 @@ import fs from 'fs';
 import { createHash } from 'node:crypto';
 import { ManifestCharacter } from '../utils/manifestLoader.js';
 import { RARITY_BASE_WEIGHTS, calculateRankMultiplier, calculateCharacterSharePricing, calculateReferenceDivorcePrice } from '../utils/rarityCalculator.js';
+import { countBetterInRarity, countActiveInRarity } from '../utils/rarityPosition.js';
 import { config } from '../config.js';
 import { DomainError } from '../errors/DomainError.js';
 import { withBusinessSpan, setAttrs, userIdAttr } from '../telemetry.js';
@@ -1037,57 +1038,21 @@ export class CharacterService {
         macroRarityTotal = macro.rarityStats?.[character.baseRarity]?.total ?? null;
       }
 
-      // 2. Se o personagem já traz rarityRank pré-computado, evita o scan duplo de ordenação
+      // Posição ao vivo (mesma fonte do preview/divórcio): ignora `rarityRank`
+      // pré-computado, que pode estar desatualizado (feedback #218).
       let rankMultiplier = 1.0;
-      const precomputedPos = typeof character.rarityRank === 'number' && character.rarityRank >= 1 ? character.rarityRank : null;
-      if (precomputedPos !== null) {
-        let total = macroRarityTotal;
-        if (!total && typeof this.prisma?.character?.count === 'function') {
-          try {
-            total = await this.prisma.character.count({ where: { baseRarity: character.baseRarity, isActive: true } });
-          } catch {
-            total = null;
-          }
-        }
-        if (total && total > 0) {
-          rankMultiplier = calculateRankMultiplier(precomputedPos, total);
-        }
-      } else if (typeof this.prisma?.character?.count === 'function') {
-        // 3. Fallback exato para personagens sem rarityRank (ex.: recém-criados ou testes unitários com mock)
-        try {
-          const targetRank = character.rank ?? null;
-          const pop = character.popularityScore ?? 0;
-          const claim = character.claimCount ?? 0;
-          const rankBefore = targetRank === null ? { rank: { not: null } } : { rank: { lt: targetRank } };
-          const rankEqual = targetRank === null ? { rank: null } : { rank: targetRank };
-          const [better, total] = await Promise.all([
-            this.prisma.character.count({
-              where: {
-                baseRarity: character.baseRarity,
-                isActive: true,
-                OR: [
-                  rankBefore,
-                  {
-                    AND: [
-                      rankEqual,
-                      {
-                        OR: [
-                          { popularityScore: { gt: pop } },
-                          { popularityScore: pop, claimCount: { gt: claim } },
-                          { popularityScore: pop, claimCount: claim, id: { lt: character.id } },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-            }),
-            this.prisma.character.count({ where: { baseRarity: character.baseRarity, isActive: true } }),
-          ]);
+      try {
+        const [total, better] = await Promise.all([
+          macroRarityTotal !== null
+            ? Promise.resolve(macroRarityTotal)
+            : countActiveInRarity(this.prisma, character.baseRarity),
+          countBetterInRarity(this.prisma, character),
+        ]);
+        if (better !== null && total && total > 0) {
           rankMultiplier = calculateRankMultiplier(better + 1, total);
-        } catch {
-          rankMultiplier = 1.0;
         }
+      } catch {
+        rankMultiplier = 1.0;
       }
       return calculateReferenceDivorcePrice(character.baseRarity, 1, {
         rankMultiplier,

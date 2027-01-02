@@ -5,6 +5,7 @@ import { CharacterService } from './CharacterService.js';
 import { CollectionService } from './CollectionService.js';
 import { config, ravenaMarketHeaders, cotaRarityDays, cotaScarcityBetas } from '../config.js';
 import { calculateRankMultiplier, calculateCharacterSharePricing } from '../utils/rarityCalculator.js';
+import { countBetterInRarity } from '../utils/rarityPosition.js';
 import { withBusinessSpan, chatIdAttr, userIdAttr, setAttrs } from '../telemetry.js';
 
 export const BASE_DAILY_ZINTHOS = config.COTA_BASE_DAILY_ZINTHOS ?? 21000;
@@ -208,7 +209,8 @@ export class MarketInvestmentService {
   }
 
   /**
-   * Obtém a posição (rank) do personagem dentro de sua categoria (raridade) e o multiplicador correspondente
+   * Posição ao vivo do personagem dentro da sua raridade (ignora `rarityRank`
+   * pré-computado; mesma ordenação do `DivorceService`/mapa de pricing).
    */
   async getCharacterRankMultiplier(
     character: {
@@ -222,47 +224,8 @@ export class MarketInvestmentService {
     totalInRarity: number
   ): Promise<{ position: number; total: number; rankMultiplier: number }> {
     const total = Math.max(1, totalInRarity || 1000);
-    let position = character.rarityRank ?? null;
-
-    if (!position && typeof this.prisma?.$queryRaw === 'function') {
-      try {
-        const rarity = character.baseRarity;
-        const countResult = await this.prisma.$queryRaw<{ count: bigint }[]>`
-          SELECT COUNT(*) as count
-          FROM characters
-          WHERE "baseRarity" = ${rarity}::"Rarity"
-            AND "isActive" = true
-            AND (
-              (rank IS NOT NULL AND ${character.rank ?? null} IS NOT NULL AND rank < ${character.rank})
-              OR (${character.rank ?? null} IS NULL AND rank IS NOT NULL)
-              OR (
-                (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-                AND "popularityScore" > ${character.popularityScore ?? 0}
-              )
-              OR (
-                (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-                AND "popularityScore" = ${character.popularityScore ?? 0}
-                AND "claimCount" > ${character.claimCount ?? 0}
-              )
-              OR (
-                (rank = ${character.rank ?? null} OR (rank IS NULL AND ${character.rank ?? null} IS NULL))
-                AND "popularityScore" = ${character.popularityScore ?? 0}
-                AND "claimCount" = ${character.claimCount ?? 0}
-                AND id < ${character.id}
-              )
-            )
-        `;
-        if (Array.isArray(countResult) && countResult[0] && countResult[0].count !== undefined) {
-          position = Number(countResult[0].count) + 1;
-        }
-      } catch {
-        position = null;
-      }
-    }
-
-    if (!position || position < 1) {
-      position = total;
-    }
+    const better = await countBetterInRarity(this.prisma, character);
+    const position = better === null ? total : Math.max(1, better + 1);
 
     const rankMultiplier = calculateRankMultiplier(position, total);
     return { position, total, rankMultiplier };

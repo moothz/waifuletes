@@ -149,9 +149,15 @@ describe('💔 Divórcio de referência (feedback #164)', () => {
   });
 
   describe('CharacterService.getReferenceDivorcePrice (página/popup)', () => {
-    it('usa 1 chave, posição na raridade e inflação injetada', async () => {
+    it('usa 1 chave, posição ao vivo (não rarityRank) e inflação injetada', async () => {
       const mockPrisma: any = {
-        character: { count: vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(10) },
+        character: {
+          count: vi
+            .fn()
+            // Nova ordem: total (sem OR) primeiro, depois "melhores" (com OR)
+            .mockResolvedValueOnce(10)
+            .mockResolvedValueOnce(0),
+        },
       };
       const service = new CharacterService(mockPrisma, undefined as any);
       const price = await service.getReferenceDivorcePrice(
