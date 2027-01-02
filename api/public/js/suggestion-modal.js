@@ -48,6 +48,8 @@
     _photosList: [],
     _photoAction: 'ADD',
     _targetPhoto: null,
+    _pendingPhotos: [],
+    _editingPhotoId: null,
     _cropper: null,
     _countdownTimer: null,
     _countdownRemaining: 30,
@@ -239,7 +241,15 @@
                 <div id="user-photo-upload-form" class="hidden">
                   <div class="form-group" style="margin-bottom: 8px;">
                     <label class="retro-label">Selecione o arquivo da imagem:</label>
-                    <input type="file" id="suggest-file-input" class="retro-input" accept="image/*">
+                    <input type="file" id="suggest-file-input" class="retro-input" accept="image/*" multiple>
+                    <p style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">Em <b>novas fotos</b> você pode selecionar várias ao mesmo tempo — cada foto enviada vira uma sugestão separada. Use <b>✏️ Editar</b> em uma foto para abrir os controles de recorte dela.</p>
+                  </div>
+                  <div id="suggest-pending-photos" class="hidden" style="margin-bottom: 10px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                      <span style="font-weight: 800; font-size: 12px;">Fotos selecionadas (<span id="suggest-pending-count">0</span>)</span>
+                      <button type="button" class="btn-retro btn-sm btn-gold" id="btn-submit-multi-photos">Enviar sugestões</button>
+                    </div>
+                    <div id="suggest-pending-list" style="display: flex; gap: 8px; flex-wrap: wrap;"></div>
                   </div>
 
                   <div id="cropper-container" class="hidden">
@@ -367,47 +377,150 @@
       document.getElementById('btn-suggest-add-photo')?.addEventListener('click', () => this._triggerAddPhoto());
       document.getElementById('btn-suggest-cancel-photo')?.addEventListener('click', () => this._cancelPhotoAction());
       document.getElementById('btn-suggest-submit-delete-photo')?.addEventListener('click', () => this.submitDeletePhoto());
-      document.getElementById('btn-submit-crop')?.addEventListener('click', () => this.submitPhotoCrop());
+      document.getElementById('btn-submit-crop')?.addEventListener('click', () => {
+        if (this._editingPhotoId) this._saveEditedPhoto();
+        else this.submitPhotoCrop();
+      });
+      document.getElementById('btn-submit-multi-photos')?.addEventListener('click', () => this.submitPendingPhotos());
 
       const fileInput = document.getElementById('suggest-file-input');
       if (fileInput) {
         fileInput.addEventListener('change', (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-
-          if (file.size > 10 * 1024 * 1024) {
-            getApi()?.showToast('A imagem enviada é muito grande! Compacte ela antes', '⚠️');
-            fileInput.value = '';
-            return;
+          const files = Array.from(e.target.files || []);
+          if (files.length === 0) return;
+          // Multi-foto só faz sentido em ADD; REPLACE/DELETE continuam com foto única.
+          const accepted = this._photoAction === 'ADD' ? files : files.slice(0, 1);
+          for (const file of accepted) {
+            if (file.size > 10 * 1024 * 1024) {
+              getApi()?.showToast('Uma imagem é muito grande! Compacte ela antes', '⚠️');
+              continue;
+            }
+            this._pendingPhotos.push({
+              id: `photo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              file,
+              blob: null,
+              edited: false,
+            });
           }
-
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const cropperImg = document.getElementById('cropper-img');
-            const cropperContainer = document.getElementById('cropper-container');
-            if (!cropperImg || !cropperContainer) return;
-
-            cropperImg.src = event.target.result;
-            cropperContainer.classList.remove('hidden');
-
-            if (this._cropper) {
-              this._cropper.destroy();
-              this._cropper = null;
-            }
-
-            if (typeof global.Cropper === 'function') {
-              this._cropper = new global.Cropper(cropperImg, {
-                aspectRatio: 225 / 350,
-                viewMode: 1,
-                autoCropArea: 0.95,
-                preview: '#crop-preview',
-                responsive: true,
-              });
-            }
-          };
-          reader.readAsDataURL(file);
+          fileInput.value = '';
+          this._renderPendingPhotos();
         });
       }
+    },
+
+    _renderPendingPhotos() {
+      const box = document.getElementById('suggest-pending-photos');
+      const list = document.getElementById('suggest-pending-list');
+      const count = document.getElementById('suggest-pending-count');
+      const submitBtn = document.getElementById('btn-submit-multi-photos');
+      if (!box || !list) return;
+      if (this._pendingPhotos.length === 0) {
+        box.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      if (count) count.textContent = String(this._pendingPhotos.length);
+      if (submitBtn) submitBtn.textContent = `Enviar ${this._pendingPhotos.length} sugest${this._pendingPhotos.length === 1 ? 'ão' : 'ões'}`;
+      list.innerHTML = this._pendingPhotos.map((entry) => `
+        <div style="width: 96px; border: 2px solid var(--border-retro); border-radius: 6px; overflow: hidden; background: var(--bg-card-subtle);">
+          <img data-photo-preview="${entry.id}" alt="" style="width: 100%; height: 96px; object-fit: cover; display: block; background: #e2e8f0;">
+          <div style="display: flex; gap: 4px; padding: 4px;">
+            <button type="button" class="btn-retro btn-sm" data-photo-edit="${entry.id}" title="Editar (recortar) esta foto" style="flex: 1; padding: 2px 4px; font-size: 11px;">✏️ Editar</button>
+            <button type="button" class="btn-retro btn-sm btn-danger" data-photo-remove="${entry.id}" title="Remover esta foto" style="padding: 2px 6px; font-size: 11px;">🗑️</button>
+          </div>
+          ${entry.edited ? '<div style="font-size: 10px; font-weight: 800; color: #16a34a; padding: 0 4px 4px;">✓ Editada</div>' : ''}
+        </div>
+      `).join('');
+      // Previews via object URL (revogadas ao remover/trocar a entrada).
+      this._pendingPhotos.forEach((entry) => {
+        if (!entry.previewUrl) entry.previewUrl = URL.createObjectURL(entry.blob || entry.file);
+        const img = list.querySelector(`[data-photo-preview="${entry.id}"]`);
+        if (img) img.src = entry.previewUrl;
+      });
+      list.querySelectorAll('[data-photo-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => this._openPhotoEditor(btn.dataset.photoEdit));
+      });
+      list.querySelectorAll('[data-photo-remove]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const entry = this._pendingPhotos.find((e) => e.id === btn.dataset.photoRemove);
+          if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+          this._pendingPhotos = this._pendingPhotos.filter((e) => e.id !== btn.dataset.photoRemove);
+          if (this._editingPhotoId === btn.dataset.photoRemove) this._closePhotoEditor();
+          this._renderPendingPhotos();
+        });
+      });
+    },
+
+    _initCropperFromDataUrl(dataUrl) {
+      const cropperImg = document.getElementById('cropper-img');
+      const cropperContainer = document.getElementById('cropper-container');
+      if (!cropperImg || !cropperContainer) return;
+      cropperImg.src = dataUrl;
+      cropperContainer.classList.remove('hidden');
+      if (this._cropper) {
+        this._cropper.destroy();
+        this._cropper = null;
+      }
+      if (typeof global.Cropper === 'function') {
+        this._cropper = new global.Cropper(cropperImg, {
+          aspectRatio: 225 / 350,
+          viewMode: 1,
+          autoCropArea: 0.95,
+          preview: '#crop-preview',
+          responsive: true,
+        });
+      }
+    },
+
+    _openPhotoEditor(entryId) {
+      const entry = this._pendingPhotos.find((e) => e.id === entryId);
+      if (!entry) return;
+      this._editingPhotoId = entryId;
+      const btnCrop = document.getElementById('btn-submit-crop');
+      if (btnCrop) btnCrop.innerHTML = '<i class="fas fa-save"></i> Salvar edição';
+      const reader = new FileReader();
+      reader.onload = (event) => this._initCropperFromDataUrl(event.target.result);
+      reader.readAsDataURL(entry.blob || entry.file);
+    },
+
+    _closePhotoEditor() {
+      this._editingPhotoId = null;
+      document.getElementById('cropper-container')?.classList.add('hidden');
+      if (this._cropper) {
+        this._cropper.destroy();
+        this._cropper = null;
+      }
+      const btnCrop = document.getElementById('btn-submit-crop');
+      if (btnCrop) btnCrop.innerHTML = '<i class="fas fa-paper-plane"></i> Enviar Sugestão de Foto';
+    },
+
+    _saveEditedPhoto() {
+      const entry = this._pendingPhotos.find((e) => e.id === this._editingPhotoId);
+      if (!entry) { this._closePhotoEditor(); return; }
+      const api = getApi();
+      let imageBlob = null;
+      if (this._cropper) {
+        try {
+          const canvas = this._cropper.getCroppedCanvas({ width: 450, height: 700 });
+          if (canvas) {
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            if (dataUrl && dataUrl.startsWith('data:image/')) {
+              imageBlob = api?.dataURItoBlob ? api.dataURItoBlob(dataUrl) : null;
+            }
+          }
+        } catch (e) {
+          console.warn('Falha ao extrair canvas do Cropper:', e);
+        }
+      }
+      if (imageBlob) {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+        entry.blob = imageBlob;
+        entry.edited = true;
+        entry.previewUrl = URL.createObjectURL(imageBlob);
+      }
+      this._closePhotoEditor();
+      this._renderPendingPhotos();
     },
 
     _isAlreadyLegendary() {
@@ -795,6 +908,10 @@
     },
 
     _triggerAddPhoto() {
+      this._pendingPhotos.forEach((entry) => { if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl); });
+      this._pendingPhotos = [];
+      this._closePhotoEditor();
+      this._renderPendingPhotos();
       this._photoAction = 'ADD';
       this._targetPhoto = null;
       const box = document.getElementById('user-photo-action-box');
@@ -815,6 +932,10 @@
     },
 
     _triggerReplacePhoto(targetPhoto, idx) {
+      this._pendingPhotos.forEach((entry) => { if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl); });
+      this._pendingPhotos = [];
+      this._closePhotoEditor();
+      this._renderPendingPhotos();
       this._photoAction = 'REPLACE';
       this._targetPhoto = targetPhoto;
       const box = document.getElementById('user-photo-action-box');
@@ -870,6 +991,10 @@
       }
       const fileInput = document.getElementById('suggest-file-input');
       if (fileInput) fileInput.value = '';
+      this._pendingPhotos.forEach((entry) => { if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl); });
+      this._pendingPhotos = [];
+      this._closePhotoEditor();
+      this._renderPendingPhotos();
       const photoReason = document.getElementById('suggest-photo-reason');
       if (photoReason) photoReason.value = '';
       this._targetPhoto = null;
@@ -1080,109 +1205,67 @@
       }
     },
 
-    async submitPhotoCrop() {
-      if (this._isSubmitting) return;
+    async submitPendingPhotos() {
+      if (this._isSubmitting || !this._activeCharacter) return;
+      if (this._editingPhotoId) {
+        getApi()?.showToast('Salve ou feche a edição antes de enviar.', '⚠️');
+        return;
+      }
+      if (this._pendingPhotos.length === 0) {
+        getApi()?.showToast('Selecione ao menos uma foto antes de enviar.', '⚠️');
+        return;
+      }
       const api = getApi();
-      if (!this._activeCharacter) {
-        api?.showToast('Personagem não carregado.', '⚠️');
-        return;
-      }
-
-      const fileInput = document.getElementById('suggest-file-input');
-      const file = fileInput?.files?.[0];
-      const btnCrop = document.getElementById('btn-submit-crop');
       const reason = (document.getElementById('suggest-photo-reason')?.value || '').trim();
-
-      const progressContainer = document.getElementById('crop-progress-container');
-      const progressBar = document.getElementById('crop-progress-bar');
-      const progressText = document.getElementById('crop-progress-text');
-
-      // Tenta obter o recorte do canvas de forma síncrona
-      let imageBlob = null;
-      if (this._cropper) {
-        try {
-          const canvas = this._cropper.getCroppedCanvas({ width: 450, height: 700 });
-          if (canvas) {
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-            if (dataUrl && dataUrl.startsWith('data:image/')) {
-              imageBlob = api?.dataURItoBlob ? api.dataURItoBlob(dataUrl) : null;
-            }
-          }
-        } catch (e) {
-          console.warn('Falha ao extrair canvas do Cropper:', e);
-        }
-      }
-
-      // Se o cropper falhou ou não gerou blob, usa o arquivo original
-      if (!imageBlob && file) {
-        imageBlob = file;
-      }
-
-      if (!imageBlob) {
-        api?.showToast('Por favor, selecione uma foto antes de enviar.', '⚠️');
-        return;
-      }
-
       this._isSubmitting = true;
-      if (btnCrop) {
-        btnCrop.disabled = true;
-        btnCrop.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Enviando...';
-      }
-      if (progressContainer) progressContainer.classList.remove('hidden');
-      if (progressBar) progressBar.style.width = '0%';
-      if (progressText) progressText.textContent = 'Aguarde... 0%';
-
-      const formData = new FormData();
-      formData.append('token', this._token);
-      formData.append('type', 'IMAGE');
-      formData.append('characterId', this._activeCharacter.id);
-      formData.append('action', this._photoAction);
-      if (this._targetPhoto) {
-        formData.append('targetPhoto', this._targetPhoto);
-      }
-      formData.append('reason', reason);
-      formData.append('image', imageBlob, 'user_photo.jpg');
-
-      const onProgress = (percent) => {
-        if (progressBar) progressBar.style.width = `${percent}%`;
-        if (progressText) {
-          if (percent < 100) {
-            progressText.textContent = `Aguarde... ${percent}%`;
-          } else {
-            progressText.textContent = 'Processando no servidor... 100%';
-          }
-        }
-      };
-
+      const sent = [];
       try {
-        const res = await (api?.uploadWithProgress
-          ? api.uploadWithProgress(`/api/web/user/${encodeURIComponent(this._publicId)}/suggestions`, formData, onProgress)
-          : api?.post
+        // Uma sugestão por foto, em sequência — como se enviadas separadamente.
+        for (const entry of [...this._pendingPhotos]) {
+          const formData = new FormData();
+          formData.append('token', this._token);
+          formData.append('type', 'IMAGE');
+          formData.append('characterId', this._activeCharacter.id);
+          formData.append('action', this._photoAction);
+          if (this._targetPhoto) formData.append('targetPhoto', this._targetPhoto);
+          formData.append('reason', reason);
+          formData.append('image', entry.blob || entry.file, entry.edited ? 'user_photo.jpg' : (entry.file?.name || 'user_photo.jpg'));
+          const res = await (api?.post
             ? api.post(`/api/web/user/${encodeURIComponent(this._publicId)}/suggestions`, formData)
             : fetch(`/api/web/user/${encodeURIComponent(this._publicId)}/suggestions`, { method: 'POST', body: formData }).then(r => r.json()));
-
-        if (!res?.success) {
-          api?.showToast(res?.error?.message || 'Falha ao enviar foto.', '❌');
-          return;
+          if (!res?.success) {
+            api?.showToast(res?.error?.message || 'Falha ao enviar foto.', '❌');
+            break;
+          }
+          sent.push(entry);
+          if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+          this._pendingPhotos = this._pendingPhotos.filter((e) => e.id !== entry.id);
         }
-
-        const msg = this._photoAction === 'REPLACE'
-          ? 'Sugestão de substituição de foto enviada para a moderação!'
-          : 'Sugestão de nova foto enviada para a moderação!';
-        this.close();
-        api?.showToast(msg, '🖼️');
-        if (this._onSuccess) this._onSuccess(res);
+        if (sent.length > 0 && this._pendingPhotos.length === 0) {
+          this.close();
+          api?.showToast(sent.length > 1
+            ? `${sent.length} sugestões de foto enviadas para a moderação!`
+            : (this._photoAction === 'REPLACE'
+              ? 'Sugestão de substituição de foto enviada para a moderação!'
+              : 'Sugestão de nova foto enviada para a moderação!'), '🖼️');
+          if (this._onSuccess) this._onSuccess(sent[sent.length - 1]);
+        } else if (sent.length > 0) {
+          api?.showToast(`${sent.length} foto(s) enviada(s). Restam ${this._pendingPhotos.length} para enviar.`, '🖼️');
+        }
+        this._renderPendingPhotos();
       } catch (err) {
-        console.error('Erro ao enviar foto de sugestão:', err);
+        console.error('Erro ao enviar fotos de sugestão:', err);
         api?.showToast(err?.message || 'Erro de comunicação ao enviar imagem.', '❌');
       } finally {
-        if (progressContainer) progressContainer.classList.add('hidden');
-        if (btnCrop) {
-          btnCrop.disabled = false;
-          btnCrop.innerHTML = '<i class="fas fa-paper-plane"></i> Enviar Sugestão de Foto';
-        }
         this._isSubmitting = false;
       }
+    },
+
+    async submitPhotoCrop() {
+      // Fluxo antigo (uma foto via cropper): hoje as fotos entram na lista de
+      // pendentes e o envio é feito por submitPendingPhotos.
+      if (this._pendingPhotos.length > 0) return this.submitPendingPhotos();
+      getApi()?.showToast('Selecione uma foto antes de enviar.', '⚠️');
     },
 
     async submitEditInfo() {

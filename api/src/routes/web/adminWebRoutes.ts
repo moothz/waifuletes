@@ -547,6 +547,30 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
   });
 
   /**
+   * "+ Add Foto" da aba Foto Casamento: adiciona a foto à galeria do personagem
+   * (sem virar foto oficial); para o usuário a sugestão aparece como negada.
+   */
+  fastify.post('/api/admin/suggestions/:id/accept-as-gallery', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Aceita sugestão de foto de casamento como foto de personagem (galeria)',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+      body: { type: 'object', nullable: true, additionalProperties: false, properties: {} },
+    },
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const result = await suggestionService.acceptMarriagePhotoAsGallery(id, 'admin');
+      return reply.send(result);
+    },
+  });
+
+  /**
    * Consulta parecer da IA e exibe o prompt completo de avaliação
    */
   fastify.get('/api/admin/suggestions/:id/ai-advisor', {

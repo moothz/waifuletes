@@ -1759,25 +1759,7 @@ export class SuggestionService {
         }
       } else if (suggestion.imageUrl) {
         // ADD normal: adiciona à galeria sem apagar nenhuma foto existente
-        const sourcePath = path.resolve(config.MEDIA_DIR, suggestion.imageUrl);
-        const uploadsDir = path.resolve(config.MEDIA_DIR, 'uploads', 'characters', suggestion.character.id);
-        await fs.mkdir(uploadsDir, { recursive: true });
-
-        const targetFileName = `${Date.now()}_default.png`;
-        const targetFilePath = path.join(uploadsDir, targetFileName);
-
-        try {
-          await fs.copyFile(sourcePath, targetFilePath);
-          const newRelPath = `uploads/characters/${suggestion.character.id}/${targetFileName}`;
-          const updatedImageUrls = [newRelPath, ...(suggestion.character.imageUrls || [])];
-
-          await this.prisma.character.update({
-            where: { id: suggestion.character.id },
-            data: { imageUrls: updatedImageUrls },
-          });
-        } catch (err: any) {
-          throw new DomainError('IMAGE_APPLY_FAILED', `Falha ao mover arquivo de imagem: ${err.message}`, 500);
-        }
+        await this.addImageToGallery(suggestion.character.id, suggestion.imageUrl, suggestion.character.imageUrls);
         changesSummary.push('Nova foto adicionada à galeria');
         successMessage = `Nova foto aplicada a ${suggestion.character.name}!`;
       }
@@ -1937,6 +1919,92 @@ export class SuggestionService {
       success: true,
       data: {
         message: successMessage,
+        suggestion: updated,
+      },
+    };
+  }
+
+  /**
+   * Copia uma imagem de sugestão (relPath em MEDIA_DIR) para a galeria do
+   * personagem e a coloca no topo de imageUrls, sem remover fotos existentes.
+   * Retorna o relPath final.
+   */
+  private async addImageToGallery(characterId: string, sourceRelPath: string, currentImageUrls?: string[] | null): Promise<string> {
+    const sourcePath = path.resolve(config.MEDIA_DIR, sourceRelPath);
+    const uploadsDir = path.resolve(config.MEDIA_DIR, 'uploads', 'characters', characterId);
+    await fs.mkdir(uploadsDir, { recursive: true });
+
+    const targetFileName = `${Date.now()}_default.png`;
+    const targetFilePath = path.join(uploadsDir, targetFileName);
+    try {
+      await fs.copyFile(sourcePath, targetFilePath);
+    } catch (err: any) {
+      throw new DomainError('IMAGE_APPLY_FAILED', `Falha ao mover arquivo de imagem: ${err.message}`, 500);
+    }
+    const newRelPath = `uploads/characters/${characterId}/${targetFileName}`;
+    await this.prisma.character.update({
+      where: { id: characterId },
+      data: { imageUrls: [newRelPath, ...(currentImageUrls || [])] },
+    });
+    return newRelPath;
+  }
+
+  /**
+   * "+ Add Foto" da aba Foto Casamento: adiciona a foto enviada à galeria do
+   * personagem, sem virar foto oficial de casamento. Para o usuário a sugestão
+   * aparece como negada com "Aceita como foto de personagem".
+   */
+  async acceptMarriagePhotoAsGallery(suggestionId: string, reviewedBy = 'admin') {
+    return withBusinessSpan(
+      'suggestion accept-as-gallery',
+      { 'waifu.suggestion.type': 'MARRIAGE_PHOTO' },
+      () => this.acceptMarriagePhotoAsGalleryImpl(suggestionId, reviewedBy)
+    );
+  }
+
+  private async acceptMarriagePhotoAsGalleryImpl(suggestionId: string, reviewedBy = 'admin') {
+    const suggestion = await this.prisma.characterSuggestion.findUnique({
+      where: { id: suggestionId },
+      include: { character: true },
+    });
+
+    if (!suggestion) {
+      throw new DomainError('SUGGESTION_NOT_FOUND', 'Sugestão não encontrada.', 404);
+    }
+    if (suggestion.status !== 'PENDING') {
+      throw new DomainError('SUGGESTION_ALREADY_REVIEWED', `Esta sugestão já foi avaliada anteriormente (${suggestion.status}).`, 400);
+    }
+    if (suggestion.type !== 'MARRIAGE_PHOTO' || !suggestion.character || !suggestion.imageUrl) {
+      throw new DomainError('INVALID_SUGGESTION_TYPE', 'Apenas sugestões de foto de casamento pendentes podem ser aceitas como foto de personagem.', 400);
+    }
+
+    await this.addImageToGallery(suggestion.character.id, suggestion.imageUrl, suggestion.character.imageUrls);
+
+    const updated = await this.prisma.characterSuggestion.update({
+      where: { id: suggestion.id },
+      data: {
+        status: 'REJECTED',
+        rejectionReason: 'Aceita como foto de personagem',
+        reviewedAt: new Date(),
+        reviewedBy,
+      },
+    });
+
+    if (suggestion.userId) {
+      this.notificationService
+        .notifySuggestionReview(suggestion.userId, suggestion.character.name, 'REJECTED', suggestion.type, 'Aceita como foto de personagem')
+        .catch((err) => console.error('Erro ao notificar autor da sugestão:', err));
+    }
+    this.notificationService
+      .notifyCharacterModification(suggestion.character.id, ['Nova foto adicionada à galeria'])
+      .catch((err) => console.error('Erro ao notificar alteração de waifu:', err));
+    this.characterService.updateCharacterScore(suggestion.character.id).catch(() => {});
+    await this.invalidateCharacterCaches();
+
+    return {
+      success: true,
+      data: {
+        message: 'Foto adicionada à galeria do personagem (sem virar foto de casamento).',
         suggestion: updated,
       },
     };

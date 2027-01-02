@@ -1461,6 +1461,20 @@ function createSuggestionItem(s) {
           </button>
         </div>
       `;
+    } else if (s.type === 'MARRIAGE_PHOTO' && s.imageUrl) {
+      actionButtonsHtml = `
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+          <button class="btn-retro btn-sm btn-danger" onclick="rejectSuggestion('${s.id}')">
+            <i class="fas fa-times"></i> Recusar
+          </button>
+          <button class="btn-retro btn-sm" style="background: #2563eb; color: #fff; font-weight: 700;" onclick="acceptAsGallerySuggestion('${s.id}')" title="Adiciona a foto à galeria do personagem, sem virar foto oficial de casamento (para o usuário, aparece negada: Aceita como foto de personagem)">
+            <i class="fas fa-plus"></i> + Add Foto
+          </button>
+          <button class="btn-retro btn-sm btn-gold" onclick="approveSuggestion('${s.id}')" title="Aceita como foto oficial do casamento">
+            <i class="fas fa-check"></i> Aceitar e Aplicar
+          </button>
+        </div>
+      `;
     } else {
       const isRarityChange = s.type === 'RARITY' || (s.type === 'EDIT' && Boolean(s.suggestedRarity)) || s.type === 'NEW_CHARACTER';
       const isMarriedChar = Boolean(s.isMarriedToSuggester || s.marriage || char.wasEverMarried || char.isClaimed);
@@ -1770,6 +1784,36 @@ async function approveSuggestion(suggestionId, options = {}) {
     loadSuggestions();
   } catch (err) {
     Api.showToast('Erro de comunicação ao aprovar.', '❌');
+  } finally {
+    Api.hideLoading();
+  }
+}
+
+async function acceptAsGallerySuggestion(suggestionId) {
+  const confirmed = await Api.showConfirm({
+    icon: '🖼️',
+    title: 'Adicionar como foto de personagem',
+    message: 'Adicionar esta foto à galeria do personagem, sem virar foto oficial de casamento? Para o usuário, a sugestão aparecerá como negada ("Aceita como foto de personagem").',
+    confirmText: 'Adicionar à galeria',
+    confirmClass: 'btn-emerald'
+  });
+  if (!confirmed) return;
+
+  Api.showLoading('Aguarde... Adicionando à galeria...', 'Aplicando alterações e atualizando catálogo...');
+  try {
+    const res = await Api.post(`/api/admin/suggestions/${suggestionId}/accept-as-gallery`, {}, {
+      'Authorization': `Bearer ${adminToken}`
+    });
+
+    if (!res.success) {
+      Api.showToast(res.error?.message || 'Falha ao adicionar à galeria.', '❌');
+      return;
+    }
+
+    Api.showToast('Foto adicionada à galeria do personagem!', '✅');
+    loadSuggestions();
+  } catch (err) {
+    Api.showToast('Erro de comunicação ao adicionar à galeria.', '❌');
   } finally {
     Api.hideLoading();
   }
