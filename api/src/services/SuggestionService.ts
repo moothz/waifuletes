@@ -1934,7 +1934,7 @@ export class SuggestionService {
     const uploadsDir = path.resolve(config.MEDIA_DIR, 'uploads', 'characters', characterId);
     await fs.mkdir(uploadsDir, { recursive: true });
 
-    const targetFileName = `${Date.now()}_default.png`;
+    const targetFileName = `${Date.now()}_${randomUUID().slice(0, 8)}_default.png`;
     const targetFilePath = path.join(uploadsDir, targetFileName);
     try {
       await fs.copyFile(sourcePath, targetFilePath);
@@ -1978,17 +1978,41 @@ export class SuggestionService {
       throw new DomainError('INVALID_SUGGESTION_TYPE', 'Apenas sugestões de foto de casamento pendentes podem ser aceitas como foto de personagem.', 400);
     }
 
-    await this.addImageToGallery(suggestion.character.id, suggestion.imageUrl, suggestion.character.imageUrls);
+    const reviewData = {
+      status: 'REJECTED' as const,
+      rejectionReason: 'Aceita como foto de personagem',
+      reviewedAt: new Date(),
+      reviewedBy,
+    };
 
-    const updated = await this.prisma.characterSuggestion.update({
-      where: { id: suggestion.id },
-      data: {
-        status: 'REJECTED',
-        rejectionReason: 'Aceita como foto de personagem',
-        reviewedAt: new Date(),
-        reviewedBy,
-      },
-    });
+    // Reserva atômica do status PENDING para evitar duplicação da foto em cliques concorrentes.
+    let updated: any;
+    const hasUpdateMany = typeof (this.prisma.characterSuggestion as any).updateMany === 'function';
+    if (hasUpdateMany) {
+      const claim = await this.prisma.characterSuggestion.updateMany({
+        where: { id: suggestion.id, status: 'PENDING' },
+        data: reviewData,
+      });
+      if (claim.count === 0) {
+        throw new DomainError('SUGGESTION_ALREADY_REVIEWED', 'Esta sugestão já foi avaliada anteriormente.', 400);
+      }
+      try {
+        await this.addImageToGallery(suggestion.character.id, suggestion.imageUrl, suggestion.character.imageUrls);
+      } catch (err) {
+        await this.prisma.characterSuggestion.update({
+          where: { id: suggestion.id },
+          data: { status: 'PENDING', rejectionReason: null, reviewedAt: null, reviewedBy: null },
+        }).catch(() => {});
+        throw err;
+      }
+      updated = await this.prisma.characterSuggestion.findUnique({ where: { id: suggestion.id } });
+    } else {
+      await this.addImageToGallery(suggestion.character.id, suggestion.imageUrl, suggestion.character.imageUrls);
+      updated = await this.prisma.characterSuggestion.update({
+        where: { id: suggestion.id },
+        data: reviewData,
+      });
+    }
 
     if (suggestion.userId) {
       this.notificationService

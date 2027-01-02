@@ -93,6 +93,25 @@ describe('🖼️ Foto Casamento: + Add Foto (galeria, não casamento)', () => {
     await expect(service.acceptMarriagePhotoAsGallery('sug_ag_2', 'admin')).rejects.toThrow('Apenas sugestões de foto de casamento');
   });
 
+  it('rejeita sugestão já avaliada concorrentemente via guarda atômica updateMany', async () => {
+    const { SuggestionService } = await import('../src/services/SuggestionService.js');
+    const mockPrisma: any = {
+      character: { update: vi.fn() },
+      characterSuggestion: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'sug_ag_race', type: 'MARRIAGE_PHOTO', status: 'PENDING', imageUrl: 'suggestions/x.jpg', userId: 'u1',
+          character: { id: 'char_ag', name: 'Waifu Teste', imageUrls: [] },
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const service = new SuggestionService(mockPrisma, {} as any, {} as any);
+    await expect(service.acceptMarriagePhotoAsGallery('sug_ag_race', 'admin')).rejects.toMatchObject({
+      code: 'SUGGESTION_ALREADY_REVIEWED',
+    });
+    expect(mockPrisma.character.update).not.toHaveBeenCalled();
+  });
+
   it('admin renderiza botão + Add Foto e chama accept-as-gallery', () => {
     expect(adminSrc).toContain('+ Add Foto');
     expect(adminSrc).toContain('acceptAsGallerySuggestion');
@@ -121,11 +140,14 @@ describe('📸 Sugestão multi-foto (ADD)', () => {
     expect(body).toContain("formData.append('type', 'IMAGE')");
   });
 
-  it('REPLACE continua com foto única no handler de arquivo', () => {
+  it('REPLACE continua com foto única no handler de arquivo e limpa fila anterior', () => {
     const start = modalSrc.indexOf("fileInput.addEventListener('change'");
     const end = modalSrc.indexOf('    },', start);
     const body = modalSrc.slice(start, end);
     expect(body).toContain("this._photoAction === 'ADD' ? files : files.slice(0, 1)");
+    expect(body).toContain("if (this._photoAction !== 'ADD' && accepted.length > 0)");
+    expect(modalSrc).toContain('fileInput.multiple = false;');
+    expect(modalSrc).toContain('fileInput.multiple = true;');
   });
 
   it('rota multipart coleta vários arquivos e valida multi só em ADD', async () => {

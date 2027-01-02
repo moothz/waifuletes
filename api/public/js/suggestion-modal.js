@@ -390,6 +390,11 @@
           if (files.length === 0) return;
           // Multi-foto só faz sentido em ADD; REPLACE/DELETE continuam com foto única.
           const accepted = this._photoAction === 'ADD' ? files : files.slice(0, 1);
+          if (this._photoAction !== 'ADD' && accepted.length > 0) {
+            this._pendingPhotos.forEach((entry) => { if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl); });
+            this._pendingPhotos = [];
+            this._closePhotoEditor();
+          }
           for (const file of accepted) {
             if (file.size > 10 * 1024 * 1024) {
               getApi()?.showToast('Uma imagem é muito grande! Compacte ela antes', '⚠️');
@@ -926,6 +931,7 @@
 
       const fileInput = document.getElementById('suggest-file-input');
       if (fileInput) {
+        fileInput.multiple = true;
         fileInput.value = '';
         fileInput.click();
       }
@@ -950,6 +956,7 @@
 
       const fileInput = document.getElementById('suggest-file-input');
       if (fileInput) {
+        fileInput.multiple = false;
         fileInput.value = '';
         fileInput.click();
       }
@@ -1217,11 +1224,21 @@
       }
       const api = getApi();
       const reason = (document.getElementById('suggest-photo-reason')?.value || '').trim();
+      const submitBtn = document.getElementById('btn-submit-multi-photos');
+      const totalToSend = this._pendingPhotos.length;
       this._isSubmitting = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = `Enviando 1/${totalToSend}...`;
+      }
       const sent = [];
+      let lastRes = null;
       try {
         // Uma sugestão por foto, em sequência — como se enviadas separadamente.
+        let idx = 0;
         for (const entry of [...this._pendingPhotos]) {
+          idx += 1;
+          if (submitBtn) submitBtn.textContent = `Enviando ${idx}/${totalToSend}...`;
           const formData = new FormData();
           formData.append('token', this._token);
           formData.append('type', 'IMAGE');
@@ -1237,6 +1254,7 @@
             api?.showToast(res?.error?.message || 'Falha ao enviar foto.', '❌');
             break;
           }
+          lastRes = res;
           sent.push(entry);
           if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
           this._pendingPhotos = this._pendingPhotos.filter((e) => e.id !== entry.id);
@@ -1248,7 +1266,7 @@
             : (this._photoAction === 'REPLACE'
               ? 'Sugestão de substituição de foto enviada para a moderação!'
               : 'Sugestão de nova foto enviada para a moderação!'), '🖼️');
-          if (this._onSuccess) this._onSuccess(sent[sent.length - 1]);
+          if (this._onSuccess) this._onSuccess(lastRes);
         } else if (sent.length > 0) {
           api?.showToast(`${sent.length} foto(s) enviada(s). Restam ${this._pendingPhotos.length} para enviar.`, '🖼️');
         }
@@ -1257,6 +1275,7 @@
         console.error('Erro ao enviar fotos de sugestão:', err);
         api?.showToast(err?.message || 'Erro de comunicação ao enviar imagem.', '❌');
       } finally {
+        if (submitBtn) submitBtn.disabled = false;
         this._isSubmitting = false;
       }
     },
