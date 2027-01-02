@@ -4903,11 +4903,18 @@ body.dark-mode .harem-bg-don-treasuretide {
 .waifu-card.equipped-border-card.shop-border-donor.shop-donor-tier-3 { --shop-border-width: 5px; --shop-border-pad: 6px; }
 
 /* Modo gradiente: anel ::before da paleta + traço ::after por lado */
-.waifu-card.equipped-border-card.shop-border-donor.border-color-gradient,
-.waifu-card.equipped-border-card.shop-border-donor.border-color-animated_gradient {
+/* animated_gradient fica FORA do background: transparent — o conic animado
+   (regra anterior, mesma especificidade 0,4,0) seria apagado por esta regra
+   posterior. Só gradient precisa de fundo transparente (::before linear). */
+.waifu-card.equipped-border-card.shop-border-donor.border-color-gradient {
   border-color: transparent !important;
   padding: var(--shop-border-pad, 5px) !important;
   background: transparent !important;
+}
+
+.waifu-card.equipped-border-card.shop-border-donor.border-color-animated_gradient {
+  border-color: transparent !important;
+  padding: var(--shop-border-pad, 5px) !important;
 }
 
 .waifu-card.equipped-border-card.shop-border-donor.border-color-gradient::after,

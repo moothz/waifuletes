@@ -19,7 +19,7 @@ describe('Mensagens do harém — frontend (issue #307)', () => {
     expect(settings).toBeGreaterThan(msgs);
     expect(html).toContain('id="harem-messages-list"');
     expect(html).toContain('user.js?v=20270101-harem-ranks');
-    expect(html).toContain('retro-theme.css?v=20261229-bubble-absolute');
+    expect(html).toContain('retro-theme.css?v=20270102-animated-gradient-donor');
   });
 
   it('admin +Msg: botão, modal, select ordenado e insert manual', () => {
