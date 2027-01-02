@@ -29,8 +29,33 @@ describe('feedback #211 — borda animated_gradient não apaga infos do card', (
     expect(css).toMatch(/\.waifu-card\.equipped-border-card > \* \{\s*position: relative;\s*z-index: 1;/);
   });
 
+  it('feedback #219 — nenhuma regra doadora animated_gradient após o conic apaga o background', () => {
+    const conicIdx = css.indexOf('from var(--shop-border-angle, 0deg)');
+    expect(conicIdx).toBeGreaterThan(-1);
+    const after = css.slice(conicIdx);
+    // Regras do bloco doador (selector + { ... }) após o conic: animated não
+    // pode declarar background: transparent !important (era a regressão #219);
+    // gradient continua transparente, pois o anel dele vem do ::before.
+    const donorBlocks = [...after.matchAll(/\.waifu-card\.equipped-border-card\.shop-border-donor\.border-color-(animated_gradient|gradient) \{\s*([^}]*)\}/g)];
+    expect(donorBlocks.length).toBeGreaterThanOrEqual(2);
+    for (const [, mode, body] of donorBlocks) {
+      if (!body.includes('border-color: transparent')) continue; // ex.: prefers-reduced-motion
+      expect(body).toContain('padding: var(--shop-border-pad, 5px) !important;');
+      if (mode === 'animated_gradient') {
+        expect(body).not.toContain('background: transparent !important;');
+      } else {
+        expect(body).toContain('background: transparent !important;');
+      }
+    }
+  });
+
   it('cachebuster do retro-theme.css bumpado nos HTMLs', () => {
-    expect(userHtml).toContain('/css/retro-theme.css?v=20270101-harem-ranks');
+    expect(userHtml).toContain('/css/retro-theme.css?v=20270102-animated-gradient-donor');
     expect(userHtml).not.toContain('retro-theme.css?v=20261230-destaque-pasta');
+    for (const file of fs.readdirSync(path.join(root, 'public')).filter((f) => f.endsWith('.html'))) {
+      const html = fs.readFileSync(path.join(root, 'public', file), 'utf-8');
+      expect(html, file).toContain('/css/retro-theme.css?v=20270102-animated-gradient-donor');
+      expect(html, file).not.toContain('/css/retro-theme.css?v=20270101-harem-ranks');
+    }
   });
 });
