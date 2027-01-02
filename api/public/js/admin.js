@@ -1514,10 +1514,19 @@ function createSuggestionItem(s) {
   } else {
     const isAiAutoApproved = s.reviewedBy && s.reviewedBy.includes('ia-auto-approval');
     const reviewerText = isAiAutoApproved ? '🤖 Consenso com IA' : (s.reviewedBy ? `por ${escapeHtml(s.reviewedBy)}` : '');
+    let extraButtonsHtml = '';
+    if (s.status === 'REJECTED') {
+      extraButtonsHtml = `<button class="btn-retro btn-sm" onclick="restoreSuggestion('${s.id}')" title="Voltar para pendente para nova avaliação"><i class="fas fa-undo"></i> Restaurar</button>`;
+    } else if (s.type === 'DELETE_CHARACTER' && char.isActive === false) {
+      extraButtonsHtml = `<button class="btn-retro btn-sm btn-danger" onclick="openRestoreDeletedModal('${s.id}')" title="Reativar o personagem excluído (com ou sem estorno da bonificação)"><i class="fas fa-undo"></i> Restaurar personagem</button>`;
+    } else if (s.type !== 'DELETE_CHARACTER') {
+      extraButtonsHtml = `<button class="btn-retro btn-sm" onclick="undoApprovedSuggestion('${s.id}')" title="Voltar o personagem ao estado anterior à aprovação e devolver a sugestão para pendente"><i class="fas fa-undo"></i> Desfazer</button>`;
+    }
     actionButtonsHtml = `
-      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: ${s.status === 'APPROVED' ? '#16a34a' : '#dc2626'};">
+      <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: ${s.status === 'APPROVED' ? '#16a34a' : '#dc2626'}; flex-wrap: wrap;">
         ${isAiAutoApproved ? '<span style="background: #fdf4ff; border: 1.5px solid #d946ef; color: #86198f; padding: 2px 8px; border-radius: 4px; font-size: 11px;">🤖 AUTO-APROVADO POR IA</span>' : ''}
         <span>Status: ${s.status === 'APPROVED' ? 'APROVADA E APLICADA ✅' : 'RECUSADA ❌'} ${reviewerText ? `(${reviewerText})` : ''}</span>
+        ${extraButtonsHtml}
       </div>
     `;
   }
@@ -1947,6 +1956,63 @@ async function fetchAiAdvisor(id, refresh = false) {
       refreshBtn.disabled = false;
       refreshBtn.innerHTML = '<i class="fas fa-sync-alt"></i>';
     }
+  }
+}
+
+async function restoreSuggestion(suggestionId) {
+  try {
+    const res = await Api.post(`/api/admin/suggestions/${suggestionId}/restore`, {});
+    if (res.success) {
+      Api.showAlert('Sugestão restaurada para pendente.');
+      loadSuggestions();
+    } else {
+      Api.showAlert(res.error || 'Erro ao restaurar sugestão.');
+    }
+  } catch (err) {
+    Api.showAlert('Erro ao restaurar sugestão: ' + err.message);
+  }
+}
+
+async function undoApprovedSuggestion(suggestionId) {
+  const confirmed = await Api.showConfirm('Desfazer aprovação?', 'O personagem volta ao estado anterior à aprovação e a sugestão retorna para pendente. Continuar?', true);
+  if (!confirmed) return;
+  try {
+    const res = await Api.post(`/api/admin/suggestions/${suggestionId}/undo`, {});
+    if (res.success) {
+      Api.showAlert(res.data?.message || 'Aprovação desfeita.');
+      loadSuggestions();
+    } else {
+      Api.showAlert(res.error || 'Erro ao desfazer aprovação.');
+    }
+  } catch (err) {
+    Api.showAlert('Erro ao desfazer aprovação: ' + err.message);
+  }
+}
+
+function openRestoreDeletedModal(suggestionId) {
+  const input = document.getElementById('restore-deleted-id');
+  if (input) input.value = suggestionId;
+  const onlyRadio = document.getElementById('restore-deleted-only');
+  if (onlyRadio) onlyRadio.checked = true;
+  const modal = document.getElementById('modal-restore-deleted');
+  if (modal) modal.classList.remove('hidden');
+}
+
+async function confirmRestoreDeleted() {
+  const suggestionId = document.getElementById('restore-deleted-id')?.value;
+  if (!suggestionId) return;
+  const deductCompensation = document.getElementById('restore-deleted-deduct')?.checked === true;
+  if (typeof closeModal === 'function') closeModal('modal-restore-deleted');
+  try {
+    const res = await Api.post(`/api/admin/suggestions/${suggestionId}/restore-deleted`, { deductCompensation });
+    if (res.success) {
+      Api.showAlert(res.data?.message || 'Personagem restaurado.');
+      loadSuggestions();
+    } else {
+      Api.showAlert(res.error || 'Erro ao restaurar personagem.');
+    }
+  } catch (err) {
+    Api.showAlert('Erro ao restaurar personagem: ' + err.message);
   }
 }
 

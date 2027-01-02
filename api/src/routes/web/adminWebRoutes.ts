@@ -546,6 +546,72 @@ export const adminWebRoutes: FastifyPluginAsync = async (fastify) => {
     },
   });
 
+  fastify.post('/api/admin/suggestions/:id/restore', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Restaura uma sugestão recusada para pendente',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const result = await suggestionService.restoreSuggestion(id);
+      return reply.send(result);
+    },
+  });
+
+  fastify.post('/api/admin/suggestions/:id/undo', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Desfaz uma aprovação (foto, descrição, dados...) e devolve a sugestão para pendente',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const result = await suggestionService.undoApprovedSuggestion(id);
+      return reply.send(result);
+    },
+  });
+
+  fastify.post('/api/admin/suggestions/:id/restore-deleted', {
+    preHandler: requireAdminAuth,
+    schema: {
+      description: 'Restaura personagem excluído por denúncia aprovada (com ou sem estorno da bonificação)',
+      tags: ['Admin (Web)'],
+      params: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id'],
+        properties: { id: { type: 'string' } },
+      },
+      body: {
+        type: 'object',
+        nullable: true,
+        additionalProperties: false,
+        properties: { deductCompensation: { type: 'boolean' } },
+      },
+    },
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const body = (request.body || {}) as { deductCompensation?: boolean };
+      const result = await suggestionService.restoreDeletedSuggestion(id, {
+        deductCompensation: Boolean(body.deductCompensation),
+      });
+      return reply.send(result);
+    },
+  });
+
   /**
    * Consulta parecer da IA e exibe o prompt completo de avaliação
    */
