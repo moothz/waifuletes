@@ -4132,6 +4132,7 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
         let reason = '';
         let confirmationPhrase = '';
         let imageBuffer: Buffer | null = null;
+        const imageBuffers: Buffer[] = [];
 
         for await (const part of parts) {
           if (part.type === 'field') {
@@ -4166,7 +4167,9 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             if (part.fieldname === 'reason') reason = String(part.value);
             if (part.fieldname === 'confirmationPhrase') confirmationPhrase = String(part.value);
           } else if (part.type === 'file' && (part.fieldname === 'image' || part.fieldname === 'photo')) {
-            imageBuffer = await part.toBuffer();
+            const buf = await part.toBuffer();
+            imageBuffer = buf;
+            imageBuffers.push(buf);
           }
         }
 
@@ -4319,21 +4322,29 @@ export const userWebRoutes: FastifyPluginAsync = async (fastify) => {
             },
           });
         } else if (type === 'IMAGE') {
-          const suggestion = await suggestionService.submitImageSuggestion(
-            session.userId,
-            characterId,
-            imageBuffer,
-            reason,
-            action,
-            targetPhoto
-          );
+          if (imageBuffers.length > 1 && action !== 'ADD') {
+            return reply.status(400).send({
+              success: false,
+              error: { code: 'MULTI_PHOTOS_ADD_ONLY', message: 'Várias fotos só podem ser enviadas como novas fotos (ADD).' },
+            });
+          }
+          // Multi-foto: uma sugestão por imagem, como se enviadas separadamente.
+          const suggestions = [];
+          for (const buf of imageBuffers.length > 0 ? imageBuffers : [imageBuffer]) {
+            suggestions.push(
+              await suggestionService.submitImageSuggestion(session.userId, characterId, buf, reason, action, targetPhoto)
+            );
+          }
           return reply.send({
             success: true,
             data: {
-              message: action === 'DELETE'
-                ? 'Sugestão de exclusão de foto enviada para moderação!'
-                : (action === 'REPLACE' ? 'Sugestão de substituição de foto enviada para moderação!' : 'Sugestão de foto enviada com sucesso!'),
-              suggestion,
+              message: suggestions.length > 1
+                ? `${suggestions.length} sugestões de foto enviadas para moderação!`
+                : (action === 'DELETE'
+                  ? 'Sugestão de exclusão de foto enviada para moderação!'
+                  : (action === 'REPLACE' ? 'Sugestão de substituição de foto enviada para moderação!' : 'Sugestão de foto enviada com sucesso!')),
+              suggestion: suggestions[0],
+              suggestions,
             },
           });
         } else if (type === 'MARRIAGE_PHOTO') {
